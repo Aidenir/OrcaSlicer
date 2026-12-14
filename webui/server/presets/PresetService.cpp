@@ -803,7 +803,7 @@ void PresetService::add_routes(HttpServer& server)
             return HttpResponse::error(400, "bad_request", "Expected {\"type\", \"name\", \"slot\"?}.");
         size_t slot = 0;
         if (body.contains("slot")) {
-            if (!body["slot"].is_number_unsigned())
+            if (!body["slot"].is_number_integer() || body["slot"].get<long long>() < 0)
                 return HttpResponse::error(400, "bad_request", "\"slot\" is the filament slot's index.");
             slot = body["slot"].get<size_t>();
         }

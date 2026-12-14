@@ -34,7 +34,7 @@ bool read_objects(const json& body, std::vector<size_t>& out, std::string& error
         return false;
     }
     for (const json& index : *it) {
-        if (!index.is_number_unsigned()) {
+        if (!index.is_number_integer() || index.get<long long>() < 0) {
             error = "An object is named by its index, a number from 0.";
             return false;
         }
