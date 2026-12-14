@@ -32,6 +32,21 @@ ctest --test-dir build/webui -C Release --output-on-failure
 
 ## Run
 
+### With Docker
+
+CI builds an image of `orca-server` with the client and the resources on every push of `webui/`.
+On `webui/main` it is pushed to `ghcr.io/<owner>/orcaslicer-webui:main`; every run also keeps it for
+a week as the artifact `orca-web-image` (Actions page of the run):
+
+```bash
+zstd -dc orca-web-image.tar.zst | docker load
+docker run --rm -p 8080:8080 -v orca-web-data:/data orca-web:ci
+```
+
+Then open <http://localhost:8080>. The image is described in [docker/Dockerfile](docker/Dockerfile).
+
+### From a build
+
 ```bash
 build/webui/server/Release/orca-server --datadir ~/orca-web-data
 ```

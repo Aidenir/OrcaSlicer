@@ -47,19 +47,19 @@ bool is_gcode(const std::string& path)
     return boost::iends_with(path, ".gcode") || boost::iends_with(path, ".gco") || boost::iends_with(path, ".g");
 }
 
-GCodeProcessorResult process_gcode(const std::string& path, std::vector<std::string>& colors)
+// GCodeProcessorResult can be neither copied nor moved, so the functions below fill one in.
+void process_gcode(const std::string& path, GCodeProcessorResult& result, std::vector<std::string>& colors)
 {
     // as Plater::load_gcode does
     GCodeProcessor processor;
     processor.init_filament_maps_and_nozzle_type_when_import_only_gcode();
     processor.process_file(path);
-    GCodeProcessorResult result = processor.extract_result();
+    result = processor.extract_result();
     colors = result.extruder_colors;
-    return result;
 }
 
-GCodeProcessorResult slice(const std::string& path, const std::vector<std::string>& config_files, const std::string& gcode_path,
-                           std::vector<std::string>& colors)
+void slice(const std::string& path, const std::vector<std::string>& config_files, const std::string& gcode_path,
+           GCodeProcessorResult& result, std::vector<std::string>& colors)
 {
     DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
     for (const std::string& file : config_files) {
@@ -83,10 +83,8 @@ GCodeProcessorResult slice(const std::string& path, const std::vector<std::strin
         throw std::runtime_error(error.string);
     print.set_status_silent();
     print.process();
-    GCodeProcessorResult result;
     print.export_gcode(gcode_path, &result, nullptr);
     colors = config.option<ConfigOptionStrings>("filament_colour")->values;
-    return result;
 }
 
 int usage(int status)
@@ -126,13 +124,13 @@ int main(int argc, char** argv)
         std::vector<std::string> colors;
         GCodeProcessorResult result;
         if (is_gcode(input)) {
-            result = process_gcode(input, colors);
+            process_gcode(input, result, colors);
         } else {
             const bool keep = !gcode_path.empty();
             if (!keep)
                 gcode_path = (boost::filesystem::temp_directory_path() / boost::filesystem::unique_path("toolpath_dump-%%%%%%%%.gcode")).string();
             try {
-                result = slice(input, config_files, gcode_path, colors);
+                slice(input, config_files, gcode_path, result, colors);
             } catch (...) {
                 if (!keep)
                     boost::filesystem::remove(gcode_path);
