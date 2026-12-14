@@ -1,0 +1,250 @@
+.prepare {
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  height: 100%;
+  min-height: 0;
+}
+
+.sidebar {
+  overflow-y: auto;
+  background: var(--orca-sidebar-bg);
+  border-right: 1px solid var(--orca-separator);
+}
+
+.sidebar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 12px;
+}
+
+/* As the desktop's sidebar titles: a strip in the panel colour, the title in bold. */
+.sidebar-title {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  margin: 0 -10px 4px;
+  padding: 0 10px;
+  font-weight: 700;
+  font-size: var(--orca-font-14);
+  color: var(--orca-text-strong);
+  background: var(--orca-panel-bg);
+  border-bottom: 1px solid var(--orca-separator);
+}
+
+.sidebar-title-button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--orca-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.sidebar-title-button:hover {
+  background: var(--orca-button-bg-hover);
+  border-color: var(--orca-input-border);
+}
+
+.preset-select {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.preset-select:hover:not(:disabled),
+.preset-select:focus-visible {
+  border-color: var(--orca-accent);
+  outline: none;
+}
+
+.filament-slot {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.filament-swatch {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 2px rgb(0 0 0 / 0.8);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.sidebar-error,
+.dialog-error {
+  margin: 8px 10px;
+  color: var(--orca-error);
+}
+
+.plate-area {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+  background: var(--orca-window-bg);
+}
+
+.bed-view {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+}
+
+.bed-area {
+  fill: var(--orca-panel-bg);
+}
+
+.bed-outline {
+  fill: none;
+  stroke: var(--orca-separator-strong);
+  stroke-width: 0.8;
+}
+
+.bed-grid {
+  stroke: var(--orca-separator);
+  stroke-width: 0.25;
+}
+
+.bed-grid-major {
+  stroke: var(--orca-separator-strong);
+  stroke-width: 0.4;
+}
+
+.bed-exclude {
+  fill: url(#bed-hatch);
+  stroke: var(--orca-separator-strong);
+  stroke-width: 0.4;
+}
+
+.bed-exclude-hatch {
+  stroke: var(--orca-separator-strong);
+  stroke-width: 1;
+}
+
+.bed-label {
+  font-size: 12px;
+  fill: var(--orca-text-dim);
+}
+
+.printer-dialog {
+  width: min(760px, 92vw);
+  height: min(640px, 86vh);
+  padding: 0;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 6px;
+}
+
+.printer-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.printer-dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--orca-separator);
+}
+
+.dialog-header h2 {
+  margin: 0;
+  font-size: var(--orca-font-14);
+}
+
+.dialog-search {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.dialog-close {
+  height: 28px;
+  padding: 0 14px;
+  font: inherit;
+  color: var(--orca-text);
+  background: var(--orca-button-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.printer-dialog-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 14px 14px;
+}
+
+.printer-dialog-body[aria-busy='true'] {
+  cursor: progress;
+}
+
+.dialog-note {
+  color: var(--orca-text-dim);
+}
+
+.printer-vendor h3 {
+  margin: 14px 0 4px;
+  font-size: var(--orca-font-13);
+  color: var(--orca-accent);
+}
+
+.printer-model {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--orca-separator);
+}
+
+.printer-model-name {
+  flex: 1;
+}
+
+.printer-model-variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.printer-variant {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  accent-color: var(--orca-accent);
+}

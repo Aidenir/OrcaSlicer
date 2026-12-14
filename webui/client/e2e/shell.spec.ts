@@ -74,13 +74,13 @@ test.describe('shell', () => {
     await page.goto('/');
     const tab = page.getByRole('link', { name: 'Prepare' });
     await expect(tab).toHaveCSS('background-color', 'rgb(0, 150, 136)');
-    await expect(page.locator('header')).toHaveCSS('background-color', 'rgb(59, 68, 70)');
+    await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(59, 68, 70)');
     const icon = tab.locator('img');
     await expect(icon).toHaveJSProperty('complete', true);
     expect(await icon.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 
     await page.getByRole('switch', { name: 'Enable dark Mode' }).click();
-    await expect(page.locator('header')).toHaveCSS('background-color', 'rgb(45, 45, 48)');
+    await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(45, 45, 48)');
     await expect(page.locator('footer')).toHaveCSS('background-color', 'rgb(54, 54, 60)');
   });
 

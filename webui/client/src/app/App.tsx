@@ -1,4 +1,5 @@
 import { useServerEvents } from '../api/serverEvents';
+import { PreparePage } from '../prepare/PreparePage';
 import { StatusBar } from './StatusBar';
 import { TopBar } from './TopBar';
 import { useTab } from './routes';
@@ -13,7 +14,9 @@ export function App() {
   return (
     <div className="shell">
       <TopBar />
-      <main className="page" data-tab={tab} aria-label={label(tab)} />
+      <main className="page" data-tab={tab} aria-label={label(tab)}>
+        {tab === 'prepare' && <PreparePage />}
+      </main>
       <StatusBar />
     </div>
   );

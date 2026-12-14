@@ -1,0 +1,94 @@
+import { useState } from 'react';
+
+import { usePresets, useSelectPreset } from '../api/presets';
+import { useT } from '../i18n/store';
+import { BedView } from './BedView';
+import { PresetSelect } from './PresetSelect';
+import { PrinterDialog } from './PrinterDialog';
+import './prepare.css';
+
+/** The Prepare tab: the preset sidebar beside the plate, as the desktop lays them out. */
+export function PreparePage() {
+  const { t } = useT();
+  const presets = usePresets();
+  const select = useSelectPreset();
+  const [printerDialog, setPrinterDialog] = useState(false);
+  const state = presets.data;
+  const busy = select.isPending;
+
+  return (
+    <div className="prepare">
+      <aside className="sidebar" aria-label={t('Printer')}>
+        <section className="sidebar-section">
+          <header className="sidebar-title">
+            <span>{t('Printer')}</span>
+            <button
+              type="button"
+              className="sidebar-title-button"
+              aria-label={t('Add/Remove printers')}
+              title={t('Add/Remove printers')}
+              onClick={() => setPrinterDialog(true)}
+            >
+              +
+            </button>
+          </header>
+          {state && (
+            <PresetSelect
+              label={t('Printer')}
+              presets={state.printer.presets}
+              selected={state.printer.selected}
+              disabled={busy}
+              onSelect={(name) => select.mutate({ type: 'printer', name })}
+            />
+          )}
+        </section>
+
+        <section className="sidebar-section">
+          <header className="sidebar-title">
+            <span>{t('Filament')}</span>
+          </header>
+          {state?.filament.selected.map((name, slot) => (
+            <div className="filament-slot" key={slot}>
+              <span
+                className="filament-swatch"
+                style={{ background: state.filament.colors[slot] || 'transparent' }}
+                aria-hidden="true"
+              >
+                {slot + 1}
+              </span>
+              <PresetSelect
+                label={`${t('Filament')} ${slot + 1}`}
+                presets={state.filament.presets}
+                selected={name}
+                disabled={busy}
+                onSelect={(next) => select.mutate({ type: 'filament', name: next, slot })}
+              />
+            </div>
+          ))}
+        </section>
+
+        <section className="sidebar-section">
+          <header className="sidebar-title">
+            <span>{t('Process')}</span>
+          </header>
+          {state && (
+            <PresetSelect
+              label={t('Process')}
+              presets={state.print.presets}
+              selected={state.print.selected}
+              disabled={busy}
+              onSelect={(name) => select.mutate({ type: 'print', name })}
+            />
+          )}
+        </section>
+
+        {presets.isError && <p className="sidebar-error">{presets.error.message}</p>}
+        {select.isError && <p className="sidebar-error">{select.error.message}</p>}
+      </aside>
+
+      <div className="plate-area">{state && <BedView bed={state.bed} />}</div>
+
+      <PrinterDialog open={printerDialog} onClose={() => setPrinterDialog(false)} />
+    </div>
+  );
+}
