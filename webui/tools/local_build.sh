@@ -69,10 +69,20 @@ for r in sorted(releases, key=lambda r: r["created_at"])[-1:]:
 fi
 [ $deps_only = 1 ] && exit 0
 
+# ccache, when installed, so that a build in a new checkout (a new session) reuses the objects of an
+# earlier one: paths relative to the checkout, and the precompiled headers' timestamps ignored.
+launcher=()
+if command -v ccache >/dev/null; then
+    export CCACHE_BASEDIR="$root" CCACHE_NOHASHDIR=1 CCACHE_COMPILERCHECK=content
+    export CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
+    export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-5G}
+    launcher=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+fi
+
 if [ ! -f "$build/build.ninja" ]; then
-    cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release "${launcher[@]}" \
         -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-        -DSLIC3R_GUI=OFF -DSLIC3R_PCH=OFF -DDEP_BUILD_DIR="$root/deps/build" \
+        -DSLIC3R_GUI=OFF -DSLIC3R_PCH=ON -DDEP_BUILD_DIR="$root/deps/build" \
         -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
 fi
 
