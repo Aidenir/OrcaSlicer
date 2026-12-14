@@ -4,6 +4,7 @@ src/api/schema.gen.ts
 public/icons/
 public/fonts/
 src/ui/*.gen.*
+src/settings/*.gen.*
 test-results/
 playwright-report/
 package-lock.json

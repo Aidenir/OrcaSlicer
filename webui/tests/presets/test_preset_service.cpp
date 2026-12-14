@@ -166,3 +166,83 @@ TEST_CASE("The config to slice with is made of the selected presets", "[PresetSe
     CHECK(config.opt_string("printer_settings_id") == state["printer"]["selected"].get<std::string>());
     CHECK(config.opt_string("print_settings_id") == state["print"]["selected"].get<std::string>());
 }
+
+TEST_CASE("The printer card shows the printer's model, picture and variants", "[PresetService]")
+{
+    DataDir             dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    INFO(error);
+    REQUIRE(service.select("printer", "MyKlipper 0.4 nozzle", 0, error));
+
+    const json printer = service.state()["printer"];
+    CHECK(printer["model"]["vendor"] == "Custom");
+    CHECK(printer["model"]["id"] == "Generic Klipper Printer");
+    CHECK(printer["model"]["cover"] == true);
+    CHECK(printer["variant"] == "0.4");
+    CHECK(printer["variants"] == json::array({"0.2", "0.4", "0.6", "0.8"}));
+    CHECK(printer["dirty"] == false);
+
+    CHECK_FALSE(service.cover_path("Custom", "Generic Klipper Printer").empty());
+    CHECK(service.cover_path("Custom", "../Custom/Generic Klipper Printer").empty());
+    CHECK(service.cover_path("NoSuchVendor", "Generic Klipper Printer").empty());
+}
+
+TEST_CASE("Picking a variant switches to the printer of that nozzle", "[PresetService]")
+{
+    DataDir             dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    INFO(error);
+    REQUIRE(service.select("printer", "MyKlipper 0.4 nozzle", 0, error));
+
+    REQUIRE(service.select_variant("0.6", error));
+    CHECK(service.state()["printer"]["selected"] == "MyKlipper 0.6 nozzle");
+    CHECK(service.state()["printer"]["variant"] == "0.6");
+
+    CHECK_FALSE(service.select_variant("0.9", error));
+    CHECK(service.state()["printer"]["selected"] == "MyKlipper 0.6 nozzle");
+}
+
+TEST_CASE("Settings of the process and the printer can be changed, and are sliced with", "[PresetService]")
+{
+    DataDir             dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    INFO(error);
+
+    json config;
+    REQUIRE(service.edited_config("print", config, error));
+    CHECK(config["preset"] == service.state()["print"]["selected"]);
+    REQUIRE(config["values"].contains("layer_height"));
+    CHECK(config["modified"].empty());
+
+    REQUIRE(service.edit_config("print", json::array({{{"key", "layer_height"}, {"value", "0.12"}}}), error));
+    REQUIRE(service.edited_config("print", config, error));
+    CHECK(config["values"]["layer_height"] == "0.12");
+    CHECK(config["modified"] == json::array({"layer_height"}));
+    CHECK(service.state()["print"]["dirty"] == true);
+    CHECK(service.full_config().opt_float("layer_height") == 0.12);
+
+    // One element of a vector setting.
+    REQUIRE(service.edit_config("printer", json::array({{{"key", "nozzle_diameter"}, {"value", "0.5"}, {"index", 0}}}), error));
+    CHECK(service.full_config().option<ConfigOptionFloats>("nozzle_diameter")->values.front() == 0.5);
+    CHECK(service.state()["printer"]["dirty"] == true);
+
+    // A bad value, an unknown setting or another preset type changes nothing.
+    const uint64_t generation = service.generation();
+    CHECK_FALSE(service.edit_config("print",
+                                    json::array({{{"key", "wall_loops"}, {"value", "7"}}, {{"key", "layer_height"}, {"value", "thick"}}}),
+                                    error));
+    CHECK(error.find("layer_height") != std::string::npos);
+    CHECK_FALSE(service.edit_config("print", json::array({{{"key", "no_such_setting"}, {"value", "1"}}}), error));
+    CHECK_FALSE(service.edit_config("print", json::array({{{"key", "nozzle_diameter"}, {"value", "0.6"}}}), error));
+    CHECK_FALSE(service.edit_config("filament", json::array(), error));
+    CHECK_FALSE(service.edited_config("filament", config, error));
+    CHECK(service.generation() == generation);
+    CHECK(service.full_config().opt_int("wall_loops") != 7);
+    CHECK(service.full_config().opt_float("layer_height") == 0.12);
+}

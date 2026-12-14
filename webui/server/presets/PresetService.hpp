@@ -41,14 +41,32 @@ public:
     // the data and resources directories are set.
     bool load(std::string& error);
 
-    // {"printer"|"print": {"selected", "presets"}, "filament": {"selected": [per slot], "colors": [per
-    // slot], "presets"}, "bed": {"area", "height", "exclude"}}. The lists are those the desktop's
-    // combo boxes offer: visible presets, and of processes and filaments the compatible ones.
+    // {"printer"|"print": {"selected", "dirty", "presets"}, "filament": {"selected": [per slot],
+    // "colors": [per slot], "dirty", "presets"}, "bed": {"area", "height", "exclude"}}. The lists are
+    // those the desktop's combo boxes offer: visible presets, and of processes and filaments the
+    // compatible ones. The printer also has what the sidebar's printer card shows: "model" {"vendor",
+    // "id", "name", "cover"} (null for a printer of no known model), the "variant" selected and the
+    // "variants" of its model, and its "nozzle_type".
     nlohmann::json state() const;
 
     // type is "printer", "print" or "filament"; slot names the filament slot. Selecting a printer
     // re-selects the process and filaments if they are not compatible with it.
     bool select(const std::string& type, const std::string& name, size_t slot, std::string& error);
+
+    // Switches to the printer preset of the selected printer's model with this variant (nozzle), as the
+    // sidebar's variant box does. Keeps the selection when it already has this variant.
+    bool select_variant(const std::string& variant, std::string& error);
+
+    // The settings of the edited preset of `type` ("print" or "printer"): {"type", "preset", "values":
+    // {key: serialized value}, "modified": [keys that differ from the saved preset]}.
+    bool edited_config(const std::string& type, nlohmann::json& out, std::string& error) const;
+    // Changes settings of the edited preset, as the desktop's settings tabs do: [{"key", "value", "index"?}],
+    // each value serialized as in a preset file; "index" changes one element of a vector setting. All or
+    // none of the changes are made. The preset is then dirty until it is saved or another is selected.
+    bool edit_config(const std::string& type, const nlohmann::json& changes, std::string& error);
+
+    // The picture of a printer model that the profiles ship (<model>_cover.png), or "".
+    std::string cover_path(const std::string& vendor, const std::string& model) const;
 
     // Every vendor the resources ship, with its printer models and their variants, and which variants
     // are installed: {"vendors": [{"id", "name", "models": [{"id", "name", "family", "variants",
@@ -67,7 +85,8 @@ public:
     uint64_t generation() const { return m_generation.load(); }
 
     // GET /api/v1/presets, POST /api/v1/presets/select, GET /api/v1/printers/catalog,
-    // PUT /api/v1/printers/catalog/{vendor}/{model}.
+    // PUT /api/v1/printers/catalog/{vendor}/{model}, POST /api/v1/presets/variant,
+    // GET|PATCH /api/v1/presets/{type}/config, GET /api/v1/printers/cover/{vendor}/{model}.
     void add_routes(HttpServer& server);
 
 private:
@@ -75,6 +94,7 @@ private:
     void           save_selections();
     const PresetBundle& catalog_bundle() const;
     nlohmann::json state_locked() const;
+    nlohmann::json printer_card() const;
     void           changed();
 
     EventBus*                             m_events;

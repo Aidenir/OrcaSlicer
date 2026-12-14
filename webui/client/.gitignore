@@ -8,6 +8,7 @@ public/icons/
 public/fonts/
 src/ui/tokens.gen.css
 src/ui/icons.gen.ts
+src/settings/tab-layout.gen.json
 # Playwright
 test-results/
 playwright-report/

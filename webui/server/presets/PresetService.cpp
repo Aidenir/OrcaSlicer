@@ -11,7 +11,10 @@
 #include "libslic3r/PresetBundle.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Thread.hpp"
+#include "libslic3r/Utils.hpp"
 
+#include <boost/filesystem/operations.hpp>
+#include <boost/filesystem/path.hpp>
 #include <boost/log/trivial.hpp>
 
 #include <algorithm>
@@ -20,7 +23,10 @@
 #include <exception>
 #include <functional>
 #include <future>
+#include <iomanip>
+#include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -144,6 +150,20 @@ std::string filament_color(const PresetCollection& filaments, const std::string&
     return colors != nullptr && !colors->values.empty() ? colors->values.front() : std::string();
 }
 
+// A nozzle diameter as the desktop's variant box writes it: "0.4", "0.25", "1.0".
+std::string diameter_string(double diameter)
+{
+    std::ostringstream stream;
+    stream << std::fixed << std::setprecision(2) << diameter;
+    std::string s = stream.str();
+    s.erase(s.find_last_not_of('0') + 1);
+    if (s.back() == '.')
+        s += '0';
+    return s;
+}
+
+const char* const EDITABLE_TYPES = "\"print\" or \"printer\"";
+
 } // namespace
 
 PresetService::PresetService(EventBus* events) : m_events(events) {}
@@ -242,13 +262,185 @@ json PresetService::state_locked() const
     const DynamicPrintConfig& printer = b.printers.get_edited_preset().config;
     const auto*               height  = printer.option<ConfigOptionFloat>("printable_height");
 
-    return {{"printer", {{"selected", b.printers.get_selected_preset_name()}, {"presets", preset_list(b.printers, false)}}},
-            {"print", {{"selected", b.prints.get_selected_preset_name()}, {"presets", preset_list(b.prints, true)}}},
-            {"filament", {{"selected", b.filament_presets}, {"colors", filament_colors}, {"presets", preset_list(b.filaments, true)}}},
+    json printer_state = printer_card();
+    printer_state["selected"] = b.printers.get_selected_preset_name();
+    printer_state["dirty"]    = b.printers.current_is_dirty();
+    printer_state["presets"]  = preset_list(b.printers, false);
+
+    return {{"printer", std::move(printer_state)},
+            {"print",
+             {{"selected", b.prints.get_selected_preset_name()}, {"dirty", b.prints.current_is_dirty()}, {"presets", preset_list(b.prints, true)}}},
+            {"filament",
+             {{"selected", b.filament_presets},
+              {"colors", filament_colors},
+              {"dirty", b.filaments.current_is_dirty()},
+              {"presets", preset_list(b.filaments, true)}}},
             {"bed",
              {{"area", points(printer.option<ConfigOptionPoints>("printable_area"))},
               {"exclude", points(printer.option<ConfigOptionPoints>("bed_exclude_area"))},
               {"height", height != nullptr ? height->value : 0.}}}};
+}
+
+// What the desktop sidebar's printer card and variant box show (Sidebar::update_printer_thumbnail and
+// the variant box's part of Sidebar::update_presets).
+json PresetService::printer_card() const
+{
+    PresetBundle&             b      = *m_bundle;
+    const DynamicPrintConfig& config = b.printers.get_edited_preset().config;
+
+    json              model    = nullptr;
+    const std::string model_id = config.opt_string("printer_model");
+    for (const auto& [vendor_id, vendor] : b.vendors) {
+        for (const VendorProfile::PrinterModel& m : vendor.models)
+            if (!model_id.empty() && (m.id == model_id || m.name == model_id)) {
+                model = {{"vendor", vendor.id}, {"id", model_id}, {"name", m.name}, {"cover", !cover_path(vendor.id, model_id).empty()}};
+                break;
+            }
+        if (!model.is_null())
+            break;
+    }
+
+    // The variants of the model, and the nozzle the printer has if no variant names it.
+    std::vector<std::string> variants   = b.printers.diameters_of_selected_printer();
+    const auto*              nozzles    = config.option<ConfigOptionFloats>("nozzle_diameter");
+    const std::string        nozzle_dia = nozzles != nullptr && !nozzles->values.empty() ? diameter_string(nozzles->values.front()) : "";
+    variants.erase(std::remove(variants.begin(), variants.end(), std::string()), variants.end());
+    if (!nozzle_dia.empty() && std::find(variants.begin(), variants.end(), nozzle_dia) == variants.end())
+        variants.push_back(nozzle_dia);
+    // A named variant ("0.4 High Flow") shows while the nozzle is the one it names.
+    const std::string& printer_variant = config.opt_string("printer_variant");
+    const bool         keep_variant    = printer_variant.substr(0, printer_variant.find_first_not_of("0123456789.")) == nozzle_dia &&
+                              std::find(variants.begin(), variants.end(), printer_variant) != variants.end();
+
+    std::string nozzle_type;
+    if (const ConfigOption* types = config.option("nozzle_type"); types != nullptr) {
+        nozzle_type = types->serialize();
+        nozzle_type = nozzle_type.substr(0, nozzle_type.find(','));
+    }
+
+    return {{"model", model}, {"variant", keep_variant ? printer_variant : nozzle_dia}, {"variants", variants}, {"nozzle_type", nozzle_type}};
+}
+
+std::string PresetService::cover_path(const std::string& vendor_id, const std::string& model_id) const
+{
+    // Only a model of an installed vendor: the names come from a URL.
+    const auto vendor = m_bundle->vendors.find(vendor_id);
+    if (vendor == m_bundle->vendors.end())
+        return {};
+    const bool known = std::any_of(vendor->second.models.begin(), vendor->second.models.end(),
+                                   [&](const VendorProfile::PrinterModel& m) { return m.id == model_id || m.name == model_id; });
+    if (!known || model_id.find_first_of("/\\") != std::string::npos || model_id.find("..") != std::string::npos)
+        return {};
+    const boost::filesystem::path path = boost::filesystem::path(resources_dir()) / "profiles" / vendor->second.id / (model_id + "_cover.png");
+    boost::system::error_code ec;
+    return boost::filesystem::is_regular_file(path, ec) ? path.string() : std::string();
+}
+
+bool PresetService::select_variant(const std::string& variant, std::string& error)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (printer_card()["variant"] == variant)
+            return true;
+        PresetBundle& b      = *m_bundle;
+        Preset*       preset = b.get_similar_printer_preset({}, variant);
+        if (preset == nullptr || preset->config.opt_string("printer_variant") != variant) {
+            error = "The printer has no variant \"" + variant + "\".";
+            return false;
+        }
+        preset->is_visible = true;
+        b.printers.select_preset_by_name(preset->name, false);
+        b.update_compatible(PresetSelectCompatibleType::Always);
+        b.update_multi_material_filament_presets();
+        save_selections();
+    }
+    changed();
+    return true;
+}
+
+namespace {
+
+PresetCollection* editable_collection(PresetBundle& bundle, const std::string& type)
+{
+    if (type == "print")
+        return &bundle.prints;
+    if (type == "printer")
+        return &bundle.printers;
+    return nullptr;
+}
+
+} // namespace
+
+bool PresetService::edited_config(const std::string& type, json& out, std::string& error) const
+{
+    std::lock_guard         lock(m_mutex);
+    const PresetCollection* presets = editable_collection(*m_bundle, type);
+    if (presets == nullptr) {
+        error = std::string("The preset type is ") + EDITABLE_TYPES + ".";
+        return false;
+    }
+    const Preset& edited = presets->get_edited_preset();
+    json          values = json::object();
+    for (const std::string& key : edited.config.keys())
+        values[key] = edited.config.opt_serialize(key);
+    out = {{"type", type}, {"preset", edited.name}, {"values", std::move(values)}, {"modified", presets->current_dirty_options()}};
+    return true;
+}
+
+bool PresetService::edit_config(const std::string& type, const json& changes, std::string& error)
+{
+    {
+        std::lock_guard   lock(m_mutex);
+        PresetCollection* presets = editable_collection(*m_bundle, type);
+        if (presets == nullptr) {
+            error = std::string("The preset type is ") + EDITABLE_TYPES + ".";
+            return false;
+        }
+        if (!changes.is_array()) {
+            error = "Expected [{\"key\", \"value\", \"index\"?}].";
+            return false;
+        }
+        // On a copy, so that a bad value leaves the preset as it was.
+        DynamicPrintConfig        config = presets->get_edited_preset().config;
+        ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::Disable);
+        for (const json& change : changes) {
+            if (!change.is_object() || !change.contains("key") || !change["key"].is_string() || !change.contains("value") ||
+                !change["value"].is_string() || (change.contains("index") && !change["index"].is_number_unsigned())) {
+                error = "Expected [{\"key\", \"value\", \"index\"?}], each value serialized as in a preset file.";
+                return false;
+            }
+            const std::string key   = change["key"].get<std::string>();
+            const std::string value = change["value"].get<std::string>();
+            if (!config.has(key)) {
+                error = "\"" + key + "\" is not a setting of the " + type + " preset.";
+                return false;
+            }
+            try {
+                if (change.contains("index")) {
+                    const size_t                  index  = change["index"].get<size_t>();
+                    auto*                         vector = dynamic_cast<ConfigOptionVectorBase*>(config.optptr(key));
+                    std::unique_ptr<ConfigOption> one(config.def()->get(key)->create_empty_option());
+                    if (vector == nullptr || index >= vector->size() || !one->deserialize(value) ||
+                        static_cast<const ConfigOptionVectorBase*>(one.get())->size() != 1) {
+                        error = "Cannot set element " + std::to_string(index) + " of \"" + key + "\" to \"" + value + "\".";
+                        return false;
+                    }
+                    vector->set_at(one.get(), index, 0);
+                } else {
+                    config.set_deserialize(key, value, substitutions);
+                }
+            } catch (const std::exception& ex) {
+                error = "Cannot set \"" + key + "\" to \"" + value + "\": " + ex.what();
+                return false;
+            }
+        }
+        presets->get_edited_preset().config = std::move(config);
+        presets->update_dirty();
+        if (type == "printer")
+            m_bundle->update_compatible(PresetSelectCompatibleType::Never);
+    }
+    changed();
+    return true;
 }
 
 bool PresetService::select(const std::string& type, const std::string& name, size_t slot, std::string& error)
@@ -396,6 +588,56 @@ void PresetService::add_routes(HttpServer& server)
         if (!select(body["type"].get<std::string>(), body["name"].get<std::string>(), slot, error))
             return HttpResponse::error(422, "invalid_preset", error);
         return HttpResponse::json(200, state().dump());
+    });
+
+    server.route("POST", "/api/v1/presets/variant", [this](const HttpRequest& req) {
+        const json body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("variant") || !body["variant"].is_string())
+            return HttpResponse::error(400, "bad_request", "Expected {\"variant\"}.");
+        std::string error;
+        if (!select_variant(body["variant"].get<std::string>(), error))
+            return HttpResponse::error(422, "invalid_variant", error);
+        return HttpResponse::json(200, state().dump());
+    });
+
+    server.route("GET", "/api/v1/presets/{type}/config", [this](const HttpRequest& req) {
+        json        out;
+        std::string error;
+        if (!edited_config(req.params.at("type"), out, error))
+            return HttpResponse::error(404, "not_found", error);
+        return HttpResponse::json(200, out.dump());
+    });
+
+    server.route("PATCH", "/api/v1/presets/{type}/config", [this](const HttpRequest& req) {
+        const json body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("changes"))
+            return HttpResponse::error(400, "bad_request", "Expected {\"changes\": [{\"key\", \"value\", \"index\"?}]}.");
+        std::string error;
+        if (!edit_config(req.params.at("type"), body["changes"], error))
+            return HttpResponse::error(422, "invalid_value", error);
+        json out;
+        edited_config(req.params.at("type"), out, error);
+        return HttpResponse::json(200, out.dump());
+    });
+
+    server.route("GET", "/api/v1/printers/cover/{vendor}/{model}", [this](const HttpRequest& req) {
+        std::string path;
+        {
+            std::lock_guard lock(m_mutex);
+            path = cover_path(req.params.at("vendor"), req.params.at("model"));
+        }
+        std::string png;
+        try {
+            if (!path.empty())
+                load_string_file(boost::filesystem::path(path), png);
+        } catch (const std::exception& ex) {
+            BOOST_LOG_TRIVIAL(error) << "Cannot read " << path << ": " << ex.what();
+        }
+        if (png.empty())
+            return HttpResponse::error(404, "not_found", "The printer model has no picture.");
+        HttpResponse response{200, "image/png", std::move(png), {}};
+        response.headers.emplace_back("Cache-Control", "public, max-age=86400");
+        return response;
     });
 
     server.route("GET", "/api/v1/printers/catalog", [this](const HttpRequest&) { return HttpResponse::json(200, catalog().dump()); });

@@ -12,7 +12,10 @@ export function useServerEvents(): void {
     const stream = new EventStream({ url: eventsUrl() });
     const unsubscribe = stream.subscribe((event) => {
       useJobs.getState().apply(event);
-      if (event.type === 'presets.changed') void queryClient.invalidateQueries({ queryKey: PRESETS_KEY });
+      if (event.type === 'presets.changed') {
+        void queryClient.invalidateQueries({ queryKey: PRESETS_KEY });
+        void queryClient.invalidateQueries({ queryKey: ['preset-config'] });
+      }
       applyProjectEvent(event.type, event.data);
     });
     const unsync = stream.onSync(() => {

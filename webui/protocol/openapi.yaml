@@ -132,6 +132,88 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/presets/variant:
+    post:
+      operationId: selectPrinterVariant
+      summary: >
+        Switches to the printer of the selected printer's model that has this variant (nozzle), as the
+        sidebar's variant box does. Publishes presets.changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [variant]
+              properties:
+                variant:
+                  type: string
+      responses:
+        "200":
+          description: The preset state after the switch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          description: The printer's model has no such variant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/presets/{type}/config:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/EditableType"
+    get:
+      operationId: getEditedConfig
+      summary: The settings of the edited preset of a type, and which of them differ from the saved preset.
+      responses:
+        "200":
+          description: The edited settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EditedConfig"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: editConfig
+      summary: >
+        Changes settings of the edited preset, as the desktop's settings tabs do; all or none of them.
+        The preset is dirty until another is selected. Publishes presets.changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [changes]
+              properties:
+                changes:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/ConfigChange"
+      responses:
+        "200":
+          description: The edited settings after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EditedConfig"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          description: A value that does not parse, or a setting the preset does not have.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/printers/catalog:
     get:
       operationId: getPrinterCatalog
@@ -187,6 +269,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/printers/cover/{vendor}/{model}:
+    parameters:
+      - name: vendor
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: model
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getPrinterCover
+      summary: The picture of an installed printer model, as its profiles ship it.
+      responses:
+        "200":
+          description: A PNG picture.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/projects:
     get:
       operationId: listProjects
@@ -617,28 +724,52 @@ components:
       properties:
         printer:
           type: object
-          required: [selected, presets]
+          required: [selected, dirty, presets, model, variant, variants, nozzle_type]
           properties:
             selected:
               type: string
+            dirty:
+              description: The selected preset has changes that are not saved.
+              type: boolean
             presets:
               type: array
               items:
                 $ref: "#/components/schemas/PresetSummary"
+            model:
+              description: The printer's model, or null for a printer of no known model.
+              oneOf:
+                - $ref: "#/components/schemas/PrinterModelRef"
+                - type: "null"
+            variant:
+              description: The variant (nozzle) the variant box shows.
+              type: string
+            variants:
+              description: The variants of the printer's model.
+              type: array
+              items:
+                type: string
+            nozzle_type:
+              description: The first nozzle's nozzle_type value, such as "brass"; empty if the printer has none.
+              type: string
         print:
           type: object
-          required: [selected, presets]
+          required: [selected, dirty, presets]
           properties:
             selected:
               type: string
+            dirty:
+              type: boolean
             presets:
               type: array
               items:
                 $ref: "#/components/schemas/PresetSummary"
         filament:
           type: object
-          required: [selected, colors, presets]
+          required: [selected, colors, dirty, presets]
           properties:
+            dirty:
+              description: The first slot's preset has changes that are not saved.
+              type: boolean
             selected:
               description: The filament of each slot.
               type: array
@@ -670,6 +801,54 @@ components:
             height:
               description: The printable height, in millimetres.
               type: number
+    PrinterModelRef:
+      type: object
+      required: [vendor, id, name, cover]
+      properties:
+        vendor:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        cover:
+          description: GET /api/v1/printers/cover/{vendor}/{id} has its picture.
+          type: boolean
+    EditableType:
+      type: string
+      enum: [print, printer]
+    EditedConfig:
+      type: object
+      required: [type, preset, values, modified]
+      properties:
+        type:
+          $ref: "#/components/schemas/EditableType"
+        preset:
+          description: The name of the preset being edited.
+          type: string
+        values:
+          description: Every setting of the preset, serialized as in a preset file.
+          type: object
+          additionalProperties:
+            type: string
+        modified:
+          description: The settings that differ from the saved preset.
+          type: array
+          items:
+            type: string
+    ConfigChange:
+      type: object
+      required: [key, value]
+      properties:
+        key:
+          type: string
+        value:
+          description: Serialized as in a preset file.
+          type: string
+        index:
+          description: Changes only this element of a vector setting.
+          type: integer
+          minimum: 0
     Point2:
       type: array
       items:

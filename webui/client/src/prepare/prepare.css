@@ -6,6 +6,7 @@
 }
 
 .sidebar {
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--orca-sidebar-bg);
   border-right: 1px solid var(--orca-separator);
@@ -55,42 +56,308 @@
   border-color: var(--orca-input-border);
 }
 
-.preset-select {
+/* The desktop's preset combo box and its drop-down (PlaterPresetComboBox, DropDown). */
+.preset-combo {
+  position: relative;
+  min-width: 0;
+}
+
+.preset-combo-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 6px 0 8px;
   font: inherit;
+  text-align: left;
   color: var(--orca-text);
   background: var(--orca-window-bg);
   border: 1px solid var(--orca-input-border);
   border-radius: 4px;
+  cursor: pointer;
 }
 
-.preset-select:hover:not(:disabled),
-.preset-select:focus-visible {
+.preset-combo-box:hover:not(:disabled),
+.preset-combo-box:focus-visible,
+.preset-combo-box[aria-expanded='true'] {
   border-color: var(--orca-accent);
   outline: none;
 }
 
-.filament-slot {
-  display: grid;
-  grid-template-columns: 24px 1fr;
+.preset-combo-box:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.preset-combo-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preset-combo-arrow {
+  flex: none;
+}
+
+.preset-combo-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  max-height: min(420px, 60vh);
+  padding: 4px 0;
+  overflow-y: auto;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+}
+
+/* A group's name, drawn as the desktop draws a split item: dim text over a line. */
+.preset-combo-heading {
+  margin: 4px 8px 2px;
+  padding-bottom: 2px;
+  font-size: var(--orca-font-12);
+  color: var(--orca-text-dim);
+  border-bottom: 1px solid var(--orca-separator);
+  cursor: default;
+}
+
+.preset-combo-item,
+.preset-combo-vendor,
+.preset-combo-action {
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.preset-combo-vendor {
+  justify-content: space-between;
+}
+
+.preset-combo-nested {
+  padding-left: 24px;
+}
+
+.preset-combo-closed {
+  transform: rotate(-90deg);
+}
+
+.preset-combo-item:hover,
+.preset-combo-vendor:hover,
+.preset-combo-action:hover,
+.preset-combo-active {
+  background: var(--orca-dropdown-focused-bg);
+}
+
+.preset-combo-item[aria-selected='true'] {
+  background: var(--orca-dropdown-checked-bg);
+}
+
+.preset-combo-action {
+  font-size: var(--orca-font-12);
+  color: var(--orca-text-label);
+  white-space: normal;
+}
+
+/* The printer card and the variant box beside it (Sidebar's panel_printer_preset, panel_nozzle_dia). */
+/* The printer list opens under the whole row, as wide as it. */
+.printer-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 70px;
+  gap: 6px;
+}
+
+.printer-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 60px;
+  padding: 0 4px 0 8px;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 6px;
+}
+
+.printer-card:hover,
+.printer-card:focus-within,
+.variant-box:hover,
+.variant-box:focus-within {
+  border-color: var(--orca-accent);
+}
+
+.printer-card-picture {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.printer-card-placeholder {
+  display: grid;
+  place-items: center;
+}
+
+.printer-card-combo {
+  position: static;
+  flex: 1;
+}
+
+.printer-card-combo .preset-combo-box {
+  border-color: transparent;
+}
+
+.printer-card-edit {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* As the desktop: the edit button shows while the card is hovered or focused. */
+.printer-card:hover .printer-card-edit,
+.printer-card:focus-within .printer-card-edit {
+  display: grid;
+}
+
+.printer-card-edit:hover {
+  background: var(--orca-button-bg-hover);
+}
+
+@media (hover: none) {
+  .printer-card-edit {
+    display: grid;
+  }
+}
+
+.variant-box {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  height: 60px;
+  padding: 2px 2px 1px;
+  font-size: var(--orca-font-10);
+  color: var(--orca-text-label);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 6px;
+}
+
+.variant-box-select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--orca-font-13);
+  text-align: center;
+  color: var(--orca-text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  cursor: pointer;
+}
+
+.variant-box-type {
+  max-width: 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.printer-row-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.filament-combo .preset-combo-box {
+  padding-left: 3px;
 }
 
 .filament-swatch {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   font-size: 11px;
   font-weight: 700;
   color: #fff;
   text-shadow: 0 0 2px rgb(0 0 0 / 0.8);
   border: 1px solid var(--orca-input-border);
   border-radius: 4px;
+}
+
+/* The Process panel: its title bar holds the Global/Objects switch and the mode switch. */
+.process-panel .sidebar-title {
+  gap: 8px;
+}
+
+.process-panel .mode-switch {
+  margin-left: auto;
+}
+
+.process-objects {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.process-object {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--orca-separator);
+}
+
+.settings-dialog {
+  width: min(720px, 94vw);
+  height: min(780px, 90vh);
+  padding: 0;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 6px;
+}
+
+.settings-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-dialog-preset {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--orca-text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-dialog-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px;
+  overflow-y: auto;
 }
 
 .sidebar-error,

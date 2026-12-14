@@ -5,8 +5,11 @@ import { openProject } from '../api/projects';
 import { useT } from '../i18n/store';
 import { Icon } from '../ui/Icon';
 import { PlateArea } from './PlateArea';
-import { PresetSelect } from './PresetSelect';
+import { PresetCombo } from './PresetCombo';
+import { PrinterCard } from './PrinterCard';
 import { PrinterDialog } from './PrinterDialog';
+import { PrinterSettingsDialog } from './PrinterSettingsDialog';
+import { ProcessPanel } from './ProcessPanel';
 import { SlicedInfo } from './SlicedInfo';
 import './prepare.css';
 
@@ -16,6 +19,7 @@ export function PreparePage() {
   const presets = usePresets();
   const select = useSelectPreset();
   const [printerDialog, setPrinterDialog] = useState(false);
+  const [printerSettings, setPrinterSettings] = useState(false);
   const [sidebar, setSidebar] = useState(true);
   const state = presets.data;
   const busy = select.isPending;
@@ -31,23 +35,13 @@ export function PreparePage() {
           <header className="sidebar-title">
             <Icon name="printer" size={18} />
             <span>{t('Printer')}</span>
-            <button
-              type="button"
-              className="sidebar-title-button"
-              aria-label={t('Add/Remove printers')}
-              title={t('Add/Remove printers')}
-              onClick={() => setPrinterDialog(true)}
-            >
-              <Icon name="add" size={16} />
-            </button>
           </header>
           {state && (
-            <PresetSelect
-              label={t('Printer')}
-              presets={state.printer.presets}
-              selected={state.printer.selected}
-              disabled={busy}
-              onSelect={(name) => select.mutate({ type: 'printer', name })}
+            <PrinterCard
+              printer={state.printer}
+              busy={busy}
+              onAddRemove={() => setPrinterDialog(true)}
+              onEdit={() => setPrinterSettings(true)}
             />
           )}
         </section>
@@ -58,40 +52,30 @@ export function PreparePage() {
             <span>{t('Filament')}</span>
           </header>
           {state?.filament.selected.map((name, slot) => (
-            <div className="filament-slot" key={slot}>
-              <span
-                className="filament-swatch"
-                style={{ background: state.filament.colors[slot] || 'transparent' }}
-                aria-hidden="true"
-              >
-                {slot + 1}
-              </span>
-              <PresetSelect
-                label={`${t('Filament')} ${slot + 1}`}
-                presets={state.filament.presets}
-                selected={name}
-                disabled={busy}
-                onSelect={(next) => select.mutate({ type: 'filament', name: next, slot })}
-              />
-            </div>
+            <PresetCombo
+              key={slot}
+              label={`${t('Filament')} ${slot + 1}`}
+              className="filament-combo"
+              presets={state.filament.presets}
+              selected={name}
+              dirty={slot === 0 && state.filament.dirty}
+              disabled={busy}
+              byVendor
+              before={
+                <span
+                  className="filament-swatch"
+                  style={{ background: state.filament.colors[slot] || 'transparent' }}
+                  aria-hidden="true"
+                >
+                  {slot + 1}
+                </span>
+              }
+              onSelect={(next) => select.mutate({ type: 'filament', name: next, slot })}
+            />
           ))}
         </section>
 
-        <section className="sidebar-section">
-          <header className="sidebar-title">
-            <Icon name="process" size={18} />
-            <span>{t('Process')}</span>
-          </header>
-          {state && (
-            <PresetSelect
-              label={t('Process')}
-              presets={state.print.presets}
-              selected={state.print.selected}
-              disabled={busy}
-              onSelect={(name) => select.mutate({ type: 'print', name })}
-            />
-          )}
-        </section>
+        {state && <ProcessPanel print={state.print} busy={busy} />}
 
         {presets.isError && <p className="sidebar-error">{presets.error.message}</p>}
         {select.isError && <p className="sidebar-error">{select.error.message}</p>}
@@ -111,6 +95,11 @@ export function PreparePage() {
       )}
 
       <PrinterDialog open={printerDialog} onClose={() => setPrinterDialog(false)} />
+      <PrinterSettingsDialog
+        open={printerSettings}
+        preset={state?.printer.selected ?? ''}
+        onClose={() => setPrinterSettings(false)}
+      />
     </div>
   );
 }

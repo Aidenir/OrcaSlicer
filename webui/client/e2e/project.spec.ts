@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { encodeMesh } from '../src/prepare/meshBlob';
+import { fakeConfigs, fakeSettings, KLIPPER_CARD } from './fakeSettings';
 
 const HEALTH = {
   status: 'ok',
@@ -14,9 +15,14 @@ const HEALTH = {
 const preset = (name: string) => ({ name, label: name, vendor: 'Custom Printer', kind: 'system' });
 
 const PRESETS = {
-  printer: { selected: 'MyKlipper 0.4 nozzle', presets: [preset('MyKlipper 0.4 nozzle')] },
-  print: { selected: '0.20mm Standard @MyKlipper', presets: [preset('0.20mm Standard @MyKlipper')] },
+  printer: { ...KLIPPER_CARD, selected: 'MyKlipper 0.4 nozzle', presets: [preset('MyKlipper 0.4 nozzle')] },
+  print: {
+    dirty: false,
+    selected: '0.20mm Standard @MyKlipper',
+    presets: [preset('0.20mm Standard @MyKlipper')],
+  },
   filament: {
+    dirty: false,
     selected: ['Generic PLA @System'],
     colors: ['#F2754E'],
     presets: [preset('Generic PLA @System')],
@@ -106,6 +112,7 @@ async function fakeServer(page: Page) {
 
   await page.route('**/api/v1/health', (route) => route.fulfill({ json: HEALTH }));
   await page.route('**/api/v1/presets', (route) => route.fulfill({ json: PRESETS }));
+  await fakeSettings(page, fakeConfigs());
   await page.route('**/api/v1/jobs', (route) => route.fulfill({ json: { jobs: [] } }));
   await page.route('**/api/v1/projects', (route) =>
     route.fulfill({ json: { projects: [{ id: '1', name: project.name, revision: project.revision }] } }),

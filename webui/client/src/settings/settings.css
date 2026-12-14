@@ -1,0 +1,184 @@
+/* The settings pages, as the desktop's settings tabs draw them in the sidebar. */
+.settings {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.settings-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--orca-separator);
+}
+
+.settings-page-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--orca-font-13);
+  color: var(--orca-text);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.settings-page-tab:hover {
+  color: var(--orca-accent);
+}
+
+.settings-page-tab[aria-selected='true'] {
+  color: var(--orca-accent);
+  border-bottom-color: var(--orca-accent);
+}
+
+.settings-page {
+  padding: 4px 0 12px;
+}
+
+.settings-group {
+  margin-top: 8px;
+}
+
+.settings-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: var(--orca-font-13);
+  font-weight: 700;
+  color: var(--orca-text-strong);
+}
+
+.settings-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 22px;
+}
+
+.settings-line-multi > .setting-label {
+  padding-top: 4px;
+}
+
+.setting-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+
+.setting-field:has(> .setting-text) {
+  grid-template-columns: 1fr;
+}
+
+.setting-label {
+  overflow: hidden;
+  font-size: var(--orca-font-13);
+  color: var(--orca-text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setting-label-modified {
+  color: var(--orca-label-modified);
+}
+
+.setting-input {
+  display: inline-flex;
+  align-items: center;
+  width: 140px;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.setting-input:focus-within,
+.setting-input:hover,
+.setting-select:hover,
+.setting-select:focus-visible,
+.setting-text:hover,
+.setting-text:focus-visible {
+  border-color: var(--orca-accent);
+  outline: none;
+}
+
+.setting-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  font-size: var(--orca-font-13);
+  color: var(--orca-text);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.setting-sidetext {
+  margin-left: 4px;
+  font-size: var(--orca-font-12);
+  color: var(--orca-text-sidetext);
+  white-space: nowrap;
+}
+
+.setting-select {
+  width: 140px;
+  height: 26px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: var(--orca-font-13);
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.setting-checkbox {
+  justify-self: start;
+  width: 16px;
+  height: 16px;
+  margin: 0 124px 0 0;
+  accent-color: var(--orca-accent);
+}
+
+.setting-text {
+  width: 100%;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: var(--orca-font-13);
+  color: var(--orca-text);
+  resize: vertical;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.setting-code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: var(--orca-font-12);
+}
+
+.settings-note,
+.settings-error {
+  margin: 8px 0;
+  color: var(--orca-text-dim);
+}
+
+.settings-error {
+  color: var(--orca-error);
+}
+
+/* The dark accent is a fill colour: too dark for text on the dark panel. */
+[data-theme='dark'] .settings-page-tab[aria-selected='true'],
+[data-theme='dark'] .settings-page-tab:hover {
+  color: var(--orca-topbar-tab-selected);
+}
