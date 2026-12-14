@@ -1,0 +1,6 @@
+dist/
+public/locales/
+src/api/schema.gen.ts
+test-results/
+playwright-report/
+package-lock.json

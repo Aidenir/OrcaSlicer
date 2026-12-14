@@ -1,0 +1,48 @@
+/*
+ * Colours of the desktop's light and dark themes (src/slic3r/GUI/Widgets/StateColor.cpp keeps
+ * the light → dark pairs). The full token set is generated in a later step (theme_extract.py);
+ * these are the ones the shell needs.
+ */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --orca-accent: #009688;
+  --orca-accent-hover: #26a69a;
+  --orca-window-bg: #ffffff;
+  --orca-panel-bg: #f8f8f8;
+  --orca-text: #262e30;
+  --orca-text-dim: #6b6b6b;
+  --orca-separator: #eeeeee;
+  --orca-input-border: #dbdbdb;
+  --orca-button-bg: #dfdfdf;
+  --orca-button-bg-hover: #d4d4d4;
+  --orca-topbar-bg: #3b4446;
+  --orca-topbar-text: #ffffff;
+  --orca-topbar-hover: rgb(255 255 255 / 0.1);
+  --orca-error: #d01b1b;
+  --orca-warning: #ff6f00;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --orca-accent: #00675b;
+  --orca-accent-hover: #008172;
+  --orca-window-bg: #2d2d31;
+  --orca-panel-bg: #36363c;
+  --orca-text: #efeff0;
+  --orca-text-dim: #818183;
+  --orca-separator: #4c4c55;
+  --orca-input-border: #4a4a51;
+  --orca-button-bg: #3e3e45;
+  --orca-button-bg-hover: #4d4d54;
+  --orca-topbar-bg: #2d2d30;
+  --orca-topbar-text: #efeff0;
+  --orca-topbar-hover: rgb(255 255 255 / 0.08);
+  --orca-error: #bb2a3a;
+  --orca-warning: #d15b00;
+}
+
+:root {
+  --orca-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', sans-serif;
+  --orca-font-size: 13px;
+}

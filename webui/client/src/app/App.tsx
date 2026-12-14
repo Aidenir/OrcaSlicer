@@ -1,0 +1,18 @@
+import { StatusBar } from './StatusBar';
+import { TopBar } from './TopBar';
+import { useTab } from './routes';
+import { useTabLabel } from './tabLabels';
+import { useApplyTheme } from './theme';
+
+export function App() {
+  useApplyTheme();
+  const tab = useTab();
+  const label = useTabLabel();
+  return (
+    <div className="shell">
+      <TopBar />
+      <main className="page" data-tab={tab} aria-label={label(tab)} />
+      <StatusBar />
+    </div>
+  );
+}

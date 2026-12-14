@@ -35,7 +35,7 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `--listen host:port` | `127.0.0.1:8080`. The server has no login yet (M9-1), so listen on other addresses only on a network you trust. |
 | `--datadir dir` | `OrcaSlicer-web` in the per-user config directory (`~/.config` on Linux, `%APPDATA%` on Windows). It has the desktop's datadir layout, so it can also point at the desktop's datadir, but not while the desktop app is running. |
 | `--resources dir` | `resources` beside the binary's directory, else the source tree's. |
-| `--www dir` | `www` beside the binary: the web client. The build copies `server/www`, a placeholder page, there. |
+| `--www dir` | `www` beside the binary: the web client. The build copies `server/www`, a placeholder page, there; pass `--www webui/client/dist` to serve the client's build ([client/README.md](client/README.md)). |
 | `--http-threads n`, `--loglevel 0-5` | `2`, `3` (info) |
 
 ## Layout
@@ -46,8 +46,10 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `server/http/` | HTTP front on Boost.Beast: API routes under `/api/`, static files for everything else. No libslic3r. |
 | `server/schema/` | The settings schema built from libslic3r's option table ([protocol/config-schema.md](protocol/config-schema.md)). |
 | `server/services/` | API endpoints: `GET /api/v1/health` (version, number of settings libslic3r knows), `GET /api/v1/schema/config`. |
-| `server/www/` | Placeholder page served until the client has a build of its own. |
-| `protocol/` | The formats the server and client share. |
+| `server/www/` | Placeholder page, served when no client build is given. |
+| `client/` | The browser client ([client/README.md](client/README.md)). |
+| `protocol/` | The formats the server and client share; `openapi.yaml` describes the REST API. |
 | `tools/tab_layout_extract.py` | Writes the desktop's settings tab layout to `tab-layout.json` ([protocol/tab-layout.md](protocol/tab-layout.md)). `tab_layout_overrides.json` lists the statements it skips and the custom widgets. Tests: `python3 -m unittest discover -s webui/tools/tests`. |
+| `tools/po2json.py` | Converts the desktop's `.po` catalogs to JSON for the client ([protocol/i18n.md](protocol/i18n.md)). |
 | `tools/schema_dump/` | Writes the settings schema to a file; target `webui_config_schema` writes `<build>/webui/config-schema.json`. |
 | `tests/server/`, `tests/schema/` | Catch2 tests of `server/http` and `server/schema`. |

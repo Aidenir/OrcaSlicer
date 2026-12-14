@@ -7,4 +7,4 @@ the list short; prefer a change that could be sent upstream as a PR of its own.
 | File | Change | Why |
 |---|---|---|
 | `CMakeLists.txt` | `option(ORCA_BUILD_WEBUI … OFF)` and `add_subdirectory(webui)` when it is on, after the `tests/` block | The only way into the build. Off by default, so the desktop build is unchanged. Placed after `tests/` so the web UI's tests reuse its Catch2 target when `BUILD_TESTS` is on. |
-| `.github/workflows/webui.yml` | New workflow (a new file, no upstream file edited) | Builds `orca-server` and runs its tests on Linux when `webui/` changes. |
+| `.github/workflows/webui.yml` | New workflow (a new file, no upstream file edited) | Builds `orca-server` and runs its tests on Linux, and tests the client, when `webui/`, the files the generators read or the translation catalogs change. |

@@ -1,0 +1,133 @@
+openapi: 3.1.0
+info:
+  title: orca-server
+  version: v1
+  description: >
+    The REST surface of orca-server, the headless OrcaSlicer back end of the web UI.
+    The client's typed API module is generated from this file (webui/client, `npm run gen:api`),
+    so a route is described here when it is added to the server.
+servers:
+  - url: /
+paths:
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      summary: Liveness, and which OrcaSlicer build answers.
+      responses:
+        "200":
+          description: The server is up and libslic3r is linked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /api/v1/schema/config:
+    get:
+      operationId: getConfigSchema
+      summary: Metadata of every setting (webui/protocol/config-schema.md).
+      responses:
+        "200":
+          description: The schema of libslic3r's option table.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigSchema"
+components:
+  schemas:
+    Error:
+      description: Body of every error response.
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          description: Machine-readable code, such as not_found or method_not_allowed.
+          type: string
+        message:
+          type: string
+    Health:
+      type: object
+      required: [status, app, version, build_id, api, config_options]
+      properties:
+        status:
+          type: string
+          const: ok
+        app:
+          type: string
+        version:
+          description: The OrcaSlicer version the server was built from.
+          type: string
+        build_id:
+          type: string
+        api:
+          type: string
+          const: v1
+        config_options:
+          description: Number of options in libslic3r's option table.
+          type: integer
+    ConfigSchema:
+      type: object
+      required: [format, version, options]
+      properties:
+        format:
+          type: integer
+        version:
+          type: string
+        options:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/ConfigOption"
+    ConfigOption:
+      type: object
+      required: [type, label, full_label, category, tooltip, sidetext, mode, printer_technology, nullable, default, presets]
+      properties:
+        type:
+          type: string
+          enum: [none, float, floats, int, ints, string, strings, percent, percents, float_or_percent,
+                 floats_or_percents, point, points, point3, bool, bools, enum, enums, points_groups, ints_groups]
+        label: {type: string}
+        full_label: {type: string}
+        category: {type: string}
+        tooltip: {type: string}
+        sidetext: {type: string}
+        mode:
+          type: string
+          enum: [simple, advanced, expert, develop]
+        printer_technology:
+          type: string
+          enum: [FFF, SLA, any, unknown]
+        nullable: {type: boolean}
+        default:
+          type: [string, "null"]
+        presets:
+          type: array
+          items:
+            type: string
+            enum: [print, filament, printer]
+        per_extruder: {type: boolean}
+        min: {type: number}
+        max: {type: number}
+        max_literal: {type: number}
+        enum_values:
+          type: array
+          items: {type: string}
+        enum_labels:
+          type: array
+          items: {type: string}
+        gui_type:
+          type: string
+          enum: [i_enum_open, f_enum_open, color, select_open, slider, legend, one_string, plugin_picker,
+                 plugin_config, printer_agent_select, curve]
+        gui_flags: {type: string}
+        ratio_over: {type: string}
+        aliases:
+          type: array
+          items: {type: string}
+        shortcut:
+          type: array
+          items: {type: string}
+        plugin_type: {type: string}
+        multiline: {type: boolean}
+        full_width: {type: boolean}
+        is_code: {type: boolean}
+        readonly: {type: boolean}
+        height: {type: integer}
+        width: {type: integer}

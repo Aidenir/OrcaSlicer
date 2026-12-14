@@ -1,0 +1,91 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const HEALTH = {
+  status: 'ok',
+  app: 'OrcaSlicer',
+  version: '2.6.0-dev',
+  build_id: 'test',
+  api: 'v1',
+  config_options: 1200,
+};
+
+async function serverUp(page: Page) {
+  await page.route('**/api/v1/health', (route) => route.fulfill({ json: HEALTH }));
+}
+
+test.describe('shell', () => {
+  test.use({ locale: 'en-US', colorScheme: 'light' });
+
+  test('opens on Prepare and shows the server', async ({ page }) => {
+    await serverUp(page);
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'Prepare' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('status')).toHaveText('Online');
+    await expect(page.getByText('OrcaSlicer 2.6.0-dev')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  });
+
+  test('switches tabs through the address bar', async ({ page }) => {
+    await serverUp(page);
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Preview' }).click();
+    await expect(page).toHaveURL(/\/preview$/);
+    await expect(page.getByRole('link', { name: 'Preview' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('main', { name: 'Preview' })).toBeVisible();
+
+    await page.goBack();
+    await expect(page.getByRole('link', { name: 'Prepare' })).toHaveAttribute('aria-current', 'page');
+
+    await page.goto('/device');
+    await expect(page.getByRole('link', { name: 'Device' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('switches language and remembers it', async ({ page }) => {
+    await serverUp(page);
+    await page.goto('/');
+    const language = page.getByRole('combobox', { name: 'Language' });
+    await expect(language).toHaveValue('en');
+    await language.selectOption({ label: 'Deutsch' });
+    await expect(page.getByRole('link', { name: 'Vorbereiten' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'Vorbereiten' })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Sprache' }).selectOption({ label: '日本語' });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+    await expect(page.getByRole('link', { name: 'Prepare' })).toHaveCount(0);
+  });
+
+  test('switches to the dark theme and remembers it', async ({ page }) => {
+    await serverUp(page);
+    await page.goto('/');
+    const toggle = page.getByRole('switch', { name: 'Enable dark Mode' });
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await toggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(45, 45, 49)');
+
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  });
+
+  test('shows when the server is offline', async ({ page }) => {
+    await page.route('**/api/v1/health', (route) =>
+      route.fulfill({ status: 502, json: { error: 'bad_gateway', message: 'down' } }),
+    );
+    await page.goto('/');
+    await expect(page.getByRole('status')).toHaveText('Offline');
+  });
+});
+
+test.describe('first visit', () => {
+  test.use({ locale: 'fr-FR', colorScheme: 'dark' });
+
+  test("follows the browser's language and colour scheme", async ({ page }) => {
+    await serverUp(page);
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'Préparer' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  });
+});

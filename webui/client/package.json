@@ -1,0 +1,52 @@
+{
+  "name": "orca-webui-client",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Browser client of the OrcaSlicer web UI",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "gen:api": "openapi-typescript ../protocol/openapi.yaml --output src/api/schema.gen.ts",
+    "gen:i18n": "node scripts/run-python.mjs ../tools/po2json.py --output public/locales",
+    "generate": "npm run gen:api && npm run gen:i18n",
+    "predev": "npm run generate",
+    "dev": "vite",
+    "prebuild": "npm run generate",
+    "build": "tsc --build && vite build",
+    "preview": "vite preview",
+    "pretypecheck": "npm run gen:api",
+    "typecheck": "tsc --build",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write . && eslint --fix .",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "openapi-fetch": "^0.17.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0",
+    "openapi-typescript": "^7.13.0",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}

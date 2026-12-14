@@ -1,7 +1,8 @@
 name: Web UI
 
 # Builds orca-server (webui/) against libslic3r without the GUI, runs its tests, and checks that
-# the binary starts and answers. The desktop build is not touched: ORCA_BUILD_WEBUI is off by default.
+# the binary starts and answers; tests the generators and the browser client. The desktop build is
+# not touched: ORCA_BUILD_WEBUI is off by default.
 on:
   push:
     paths:
@@ -11,6 +12,7 @@ on:
       - 'src/slic3r/GUI/Tab.cpp'
       - 'src/libslic3r/PrintConfig.*'
       - 'src/libslic3r/Preset.cpp'
+      - 'localization/i18n/**'
   pull_request:
     paths:
       - 'webui/**'
@@ -19,6 +21,7 @@ on:
       - 'src/slic3r/GUI/Tab.cpp'
       - 'src/libslic3r/PrintConfig.*'
       - 'src/libslic3r/Preset.cpp'
+      - 'localization/i18n/**'
   workflow_dispatch:
 
 concurrency:
@@ -39,6 +42,46 @@ jobs:
       # Fails on any statement in Tab.cpp it does not understand, so a new construct upstream is noticed here.
       - name: Extract the tab layout
         run: python3 webui/tools/tab_layout_extract.py --output tab-layout.json
+
+  client:
+    name: Client
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: webui/client
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: webui/client/package-lock.json
+      - name: Install
+        run: npm ci
+      # Generates the API types and the catalogs (po2json.py), which the later steps need.
+      - name: Generate
+        run: npm run generate
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end tests
+        run: npm run e2e
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-report
+          path: webui/client/playwright-report
 
   server_linux:
     name: orca-server (Linux)
