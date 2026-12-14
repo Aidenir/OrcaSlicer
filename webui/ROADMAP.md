@@ -10,6 +10,13 @@ releases stays routine.
 - **One user.** A self-hosted server for one person (home server / NAS), with several open projects. No accounts,
   roles or collaboration.
 - **Bambu Lab printers first.** Printing to and monitoring Bambu printers comes before any other printer family.
+  - **Every Bambu model is supported.** The test printer is a P2S (model id `N7`), but no code may assume it: model
+    differences come from the per-model capability files (§1) and are tested against recorded reports from other
+    models (M5-9).
+  - **Firmware is unknown and varies.** The server detects what the printer allows (normal LAN mode, LAN-only,
+    Developer mode) and tells the user what to change, instead of assuming one mode.
+- **Local network only.** The server talks to printers on the LAN; Bambu cloud (account login, cloud relay, remote
+  camera) is out of scope. Remote access, if wanted, is the user's VPN or reverse proxy to the server.
 - **Touch and phones later, but designed in now.** The first UI targets desktop browsers. Every component must still
   work with touch and narrow screens being added later without a rewrite (see §7, "Touch-ready rules").
 
@@ -30,7 +37,8 @@ Surveyed on the current `main` (Dec 2026). These findings drive the architecture
 | **libvgcode** (the G-code preview renderer) is standalone, has a GLES path and already supports `EMSCRIPTEN` in its CMake | `src/libvgcode/CMakeLists.txt:5,64`, `src/libvgcode/src/ShadersES.hpp` | The preview can be the **same renderer compiled to WebAssembly + WebGL2**, so it looks identical to the desktop. |
 | GCodeProcessorResult → libvgcode input conversion | `src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp` (only GUI dep: one `3DScene.hpp` include) | Server converts, ships compact binary vertex arrays to the browser. |
 | Printer protocols sit behind an agent interface | `src/slic3r/Utils/IPrinterAgent.hpp`, `NetworkAgent`, `docs/HLSD/printer-agent.md` | Server can host the same agents. `Http.cpp`, `Bonjour.cpp`, `NetworkAgent.cpp`, `OrcaPrinterAgent.cpp`, `BBLNetworkPlugin.cpp` have no wx dependency. |
-| **Bambu printers are driven through Bambu's proprietary network plugin**, a shared library downloaded at runtime and loaded with `dlopen` | `slic3r/Utils/BBLNetworkPlugin.cpp` (wx-free), `BBLPrinterAgent.cpp` / `BBLCloudServiceAgent.cpp` (only a `GUI_App` include each), download logic in `GUI_App::download_plugin` | The server can load the same plugin and talk to Bambu printers exactly as the desktop does, LAN and cloud. The plugin decides the server's CPU architecture and OS (Linux x86-64 is the known-good target). |
+| **Bambu printers are driven through Bambu's proprietary network plugin**, a shared library downloaded at runtime and loaded with `dlopen` | `slic3r/Utils/BBLNetworkPlugin.cpp` (wx-free), `BBLPrinterAgent.cpp` / `BBLCloudServiceAgent.cpp` (only a `GUI_App` include each), download logic in `GUI_App::download_plugin` | The server can load the same plugin and talk to Bambu printers exactly as the desktop does (we use only its LAN side). The plugin decides the server's CPU architecture and OS (Linux x86-64 is the known-good target). |
+| **Per-model Bambu capabilities are data**: one JSON file per model id (camera, fans, chamber, AMS type, calibrations, temperature ranges, `support_*` flags), read by `DeviceCore/DevConfigUtil.cpp` | `resources/printers/<model_id>.json` (e.g. `N7.json` = P2S) | The web UI shows or hides each control from these flags, exactly as desktop, so new models arrive with upstream merges and no web code change. |
 | The Bambu printer state model and the print/monitor screens are GUI-heavy | `GUI/DeviceManager.cpp` (`MachineObject`, parses the printer's JSON reports), `GUI/DeviceCore/*` (mostly wx-free), `GUI/Jobs/PrintJob.cpp`, `GUI/SelectMachine.cpp`, `GUI/StatusPanel.cpp` | The report parsing and state are the biggest piece of logic to reuse. Prefer reusing `DeviceCore` directly and porting `MachineObject`'s parsing (bucket B, §3). The screens are rebuilt in React. |
 | Bambu printers print a *sliced 3MF* (`.gcode.3mf`: G-code + plate thumbnails + slice info), not bare G-code | `Format/bbs_3mf.cpp`; CLI `--slice` + `--export-3mf` produces it | The server must produce the same file. The golden test compares sliced 3MFs, not only G-code. |
 | An MQTT client already exists (async_mqtt + Beast) | `slic3r/Utils/OrcaMqttConnection.cpp`, `deps/AsyncMqtt` | Available for a plugin-free Bambu LAN path if needed (§8). |
@@ -204,7 +212,7 @@ what it depends on. Packages in the same milestone without a dependency arrow ca
 | **M0-7** | Client scaffold: Vite + React + TS, ESLint/Prettier, Zustand, TanStack Query, generated API client from `openapi.yaml`, i18n loader using `po2json.py` output, Playwright set-up. | `npm run dev` shows an empty shell in the Orca theme, language switch works. |
 | **M0-8** *(optional)* | Dev bridge: a throwaway page that talks to the desktop app's MCP server to sanity-check UX flows before the server exists. | Only if useful; never shipped. |
 | **M0-9** | CI + sync tooling: `upstream-watch.json` checker, `sync-upstream.sh`, workflow that builds server + client and runs the extractors. | Green pipeline; failing check demo. |
-| **M0-10** | **Bambu connectivity spike (critical path):** inside a Linux x86-64 container with no display, download and load the Bambu network plugin through `BBLNetworkPlugin`, connect to a real printer in LAN mode (IP + serial + access code), receive and log the push reports, send one harmless command (chamber light). Record which plugin version, printer models and firmware work, and whether the printer needs Developer/LAN-only mode. | Written findings in `webui/docs/bambu-spike.md` + the throwaway program. Decides between plugin path and plugin-free path (§8). |
+| **M0-10** | **Bambu connectivity spike (critical path):** inside a Linux x86-64 container with no display, download and load the Bambu network plugin through `BBLNetworkPlugin`, connect to the P2S in LAN mode (IP + serial + access code), receive and log the push reports, send one harmless command (chamber light), upload a file, and open the local camera stream. Record the plugin version, the printer's firmware version, which of these worked in normal LAN mode, LAN-only mode and Developer mode, and **save the raw reports as fixtures** for M5-9. | Written findings in `webui/docs/bambu-spike.md` + the throwaway program + report fixtures. Decides between plugin path and plugin-free path (§8). |
 
 ### M1 — Walking skeleton: upload → choose presets → slice → download (depends on M0-1, M0-2, M0-7)
 
@@ -259,11 +267,12 @@ what it depends on. Packages in the same milestone without a dependency arrow ca
 | **M5-1** | Plugin manager in the server: download / version / install the Bambu network plugin into the datadir (port of `GUI_App::download_plugin` logic), show the plugin's licence/consent the way desktop does, load it via `BBLNetworkPlugin`. |
 | **M5-2** | Printer-agent host: `NetworkAgent` + Bambu printer agent in the server (port `BBLPrinterAgent`'s two GUI touch points, bucket B), callbacks → server event bus. |
 | **M5-3** | Device state: reuse `DeviceCore` and port `MachineObject`'s report parsing (bucket B) into a server-side `PrinterState`, streamed to the client as JSON diffs. |
-| **M5-4** | Binding: LAN mode first — discovered printers (SSDP via the plugin) plus manual add (IP, serial, access code), stored in the datadir. Bambu cloud login comes later (M6-6). |
+| **M5-4** | Binding (LAN only): discovered printers (SSDP via the plugin) plus manual add (IP, serial, access code), stored in the datadir. Detect the printer's mode and firmware restrictions and explain any setting the user must change on the printer. |
 | **M5-5** | Sliced-3MF export: produce `.gcode.3mf` per plate exactly as desktop (G-code, thumbnails from M2-7, slice_info, filament info). Golden test vs desktop/CLI output. |
 | **M5-6** | Print request: port the request-building parts of `PrintJob` / `SelectMachineDialog` (bucket B): upload, plate index, bed levelling, flow calibration, timelapse, vibration compensation, bed type check, nozzle check. |
 | **M5-7** | Client: "Print plate" dialog modelled on desktop's Send-to-printer dialog: printer picker, plate thumbnail, **filament → AMS slot mapping** (with colour/type matching from the printer's AMS state), options, progress of upload, errors in the desktop's wording. |
 | **M5-8** | "Send to printer" (upload to SD/storage without printing). |
+| **M5-9** | **Model coverage without owning the printers:** a capability endpoint built from `resources/printers/*.json` via `DevConfigUtil`; a fixture set of recorded push reports per model family (the P2S from M0-10, others recorded by volunteers or built from the desktop's parsing tests); server tests that parse every fixture; and a small **fake Bambu printer** for CI and demos that replays fixtures over the same LAN protocol the plugin speaks (MQTT over TLS, FTPS upload). |
 
 ### M6 — Bambu: device monitor (depends on M5)
 
@@ -272,10 +281,10 @@ what it depends on. Packages in the same milestone without a dependency arrow ca
 | **M6-1** | Device tab layout modelled on desktop's Device page: printer list, status card (progress, layer, remaining time, plate thumbnail), pause / resume / stop. |
 | **M6-2** | Controls: nozzle/bed/chamber temperatures, fans, light, speed profile, jog/home, extrude/retract. |
 | **M6-3** | AMS view: trays with colour/type/remaining, edit tray filament (`AMSMaterialsSetting` equivalent), load/unload, dryer controls where supported. |
-| **M6-4** | Camera: proxy the printer's stream to the browser (RTSPS on X1-class, the JPEG stream on P1/A1-class), transcoded or repackaged server-side to something a browser plays (MJPEG first, WebRTC/HLS later). Use the plugin's camera tools where needed. |
+| **M6-4** | Camera (LAN only): proxy the printer's local stream to the browser, repackaged or transcoded server-side to something a browser plays (MJPEG first, WebRTC/HLS later). The stream type differs by model (RTSPS on some, a JPEG stream on others); pick it from the capability file, and confirm the P2S's in M0-10. Use the plugin's camera tools where needed. |
 | **M6-5** | HMS errors and notifications from `resources/hms`, print-finished/failed notifications (browser notifications). |
-| **M6-6** | Storage browser (SD card / internal storage: files, timelapses) and Bambu cloud login (open question: the desktop captures login in an embedded WebView; the web needs another flow — see §8). |
-| **M6-7** | Firmware info, calibration history (`CaliHistoryDialog`), print options (AI monitoring, first-layer inspection). |
+| **M6-6** | Storage browser (SD card / internal storage over LAN: files, timelapses, reprint). |
+| **M6-7** | Firmware info, calibration history (`CaliHistoryDialog`), print options (AI monitoring, first-layer inspection), each shown only when the model's capability file says it is supported. |
 
 ### M7 — Other printers (lower priority; each WP independent)
 
@@ -376,13 +385,11 @@ The phone layout ships in M10, but nothing built before it may block it:
 | Orca-specific libvgcode features (shadows, translucency) may not work in WebGL2 | M0-4 spike checks this first; fall back to disabling those features in the web build. |
 | Painting latency over the network | Run `TriangleSelector` in WASM client-side, sync strokes to server. |
 | The Bambu network plugin is proprietary, downloaded at runtime, and only built for some OS/CPU combinations | Server image targets Linux x86-64. M0-10 verifies headless loading early. The user accepts its licence on first use, as on desktop. |
-| Bambu firmware may restrict third-party LAN control (authorization/Developer mode) | M0-10 records what works per model/firmware. Fallback: a plugin-free LAN path (MQTT over TLS on port 8883 + FTPS upload, using the existing async_mqtt dependency), which needs the printer in Developer mode. |
-| Bambu cloud login relies on an embedded WebView capturing the login page | LAN mode first. For cloud, investigate a server-side login flow (or a one-time token paste) in M6-6. |
+| Bambu firmware may restrict third-party LAN control (authorization/Developer mode) | M0-10 records what works on the P2S per mode; M5-4 detects the mode and guides the user. Fallback: a plugin-free LAN path (MQTT over TLS on port 8883 + FTPS upload, using the existing async_mqtt dependency), which needs the printer in Developer mode. |
+| Only one physical printer (P2S) to test against | Capability-file driven UI, recorded report fixtures and the fake printer (M5-9); ask other owners to run a "record reports" mode of the server and share fixtures. |
 | `MachineObject` parsing is large and changes often upstream | Port in small pieces with `upstream-watch.json` hashes; long-term, propose an upstream split of parsing from wx code. |
 | Server must be on printer LAN; Docker networking | Document `network_mode: host`; discovery optional. |
 | Memory per open project (big 3MFs, many plates) | Per-session limits, eviction of idle sessions to disk. |
 | Large G-code files in the browser | Chunked streaming + libvgcode's reduced-detail modes. |
 
-Still open:
-1. Which Bambu models and firmware must work first (decides M0-10's test matrix and camera handling)?
-2. Is Bambu cloud (remote access away from home) needed, or is LAN enough?
+Still open: nothing blocking. M0-10 will answer the firmware/mode questions on the P2S.
