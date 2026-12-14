@@ -86,5 +86,5 @@ Dockerfile.
   indices with `is_number_integer()` and `>= 0`, not `is_number_unsigned()`.
 - `gh release download` and other gh porcelain use GraphQL, which these sessions block. Use `gh api`
   (REST).
-- A new data directory selects the first printer and its default process (currently MyBeltPrinter
-  0.2 with 0.12mm Fine). In a test, change a setting to a value the preset doesn't already have.
+- A new data directory selects MyKlipper 0.4 nozzle and its default process (`FIRST_START_PRINTER`
+  in `PresetService.cpp`). In a test, change a setting to a value the preset doesn't already have.

@@ -41,6 +41,9 @@ namespace {
 
 const ForwardCompatibilitySubstitutionRule SUBSTITUTION_RULE = ForwardCompatibilitySubstitutionRule::EnableSystemSilent;
 
+// The printer a first start selects (see load()).
+const char* const FIRST_START_PRINTER = "MyKlipper 0.4 nozzle";
+
 // AppConfig::save() refuses to run on any thread but the one save_main_thread_id() named: the
 // desktop's UI thread. The server has no UI thread and handles requests on many, so its saves run
 // on this one thread, which names itself the main thread. Nothing else in libslic3r asks.
@@ -250,6 +253,9 @@ bool PresetService::load(std::string& error)
             for (const VendorProfile::PrinterModel& model : it->second.models)
                 for (const VendorProfile::PrinterVariant& variant : model.variants)
                     m_app_config->set_variant(it->second.id, model.id, variant.name, true);
+        // Selected where the desktop's setup wizard would have the user pick: a plain printer, not the
+        // first of the list (a belt printer, which arranges and slices unlike most).
+        m_app_config->set("presets", PRESET_PRINTER_NAME, FIRST_START_PRINTER);
     }
     return reload(error);
 }

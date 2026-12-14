@@ -74,7 +74,9 @@ TEST_CASE("A new data directory offers the generic printers, with a process and 
     const json state    = service.state();
     const auto printers = names(state["printer"]["presets"]);
     CHECK(contains(printers, "MyKlipper 0.4 nozzle"));
-    CHECK(contains(printers, state["printer"]["selected"].get<std::string>()));
+    // A plain printer, with its default process, where the desktop's wizard would have the user pick.
+    CHECK(state["printer"]["selected"] == "MyKlipper 0.4 nozzle");
+    CHECK(state["print"]["selected"] == "0.20mm Standard @MyKlipper");
     CHECK(contains(names(state["print"]["presets"]), state["print"]["selected"].get<std::string>()));
     REQUIRE(state["filament"]["selected"].size() == 1);
     CHECK(contains(names(state["filament"]["presets"]), state["filament"]["selected"][0].get<std::string>()));
