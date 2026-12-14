@@ -405,7 +405,7 @@ bool PresetService::edit_config(const std::string& type, const json& changes, st
         ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::Disable);
         for (const json& change : changes) {
             if (!change.is_object() || !change.contains("key") || !change["key"].is_string() || !change.contains("value") ||
-                !change["value"].is_string() || (change.contains("index") && !change["index"].is_number_unsigned())) {
+                !change["value"].is_string() || (change.contains("index") && !(change["index"].is_number_integer() && change["index"].get<long long>() >= 0))) {
                 error = "Expected [{\"key\", \"value\", \"index\"?}], each value serialized as in a preset file.";
                 return false;
             }

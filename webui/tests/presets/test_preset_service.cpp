@@ -212,7 +212,6 @@ TEST_CASE("Settings of the process and the printer can be changed, and are slice
     Web::PresetService service;
     load(service);
     std::string error;
-    INFO(error);
 
     json config;
     REQUIRE(service.edited_config("print", config, error));
@@ -220,15 +219,18 @@ TEST_CASE("Settings of the process and the printer can be changed, and are slice
     REQUIRE(config["values"].contains("layer_height"));
     CHECK(config["modified"].empty());
 
-    REQUIRE(service.edit_config("print", json::array({{{"key", "layer_height"}, {"value", "0.12"}}}), error));
+    // A height that the selected process does not already have.
+    const std::string height = config["values"]["layer_height"] == "0.12" ? "0.16" : "0.12";
+    REQUIRE(service.edit_config("print", json::array({{{"key", "layer_height"}, {"value", height}}}), error));
     REQUIRE(service.edited_config("print", config, error));
-    CHECK(config["values"]["layer_height"] == "0.12");
+    CHECK(config["values"]["layer_height"] == height);
     CHECK(config["modified"] == json::array({"layer_height"}));
     CHECK(service.state()["print"]["dirty"] == true);
-    CHECK(service.full_config().opt_float("layer_height") == 0.12);
+    CHECK(service.full_config().opt_float("layer_height") == std::stod(height));
 
     // One element of a vector setting.
-    REQUIRE(service.edit_config("printer", json::array({{{"key", "nozzle_diameter"}, {"value", "0.5"}, {"index", 0}}}), error));
+    CHECK(service.edit_config("printer", json::array({{{"key", "nozzle_diameter"}, {"value", "0.5"}, {"index", 0}}}), error));
+    CHECK(error.empty());
     CHECK(service.full_config().option<ConfigOptionFloats>("nozzle_diameter")->values.front() == 0.5);
     CHECK(service.state()["printer"]["dirty"] == true);
 
@@ -244,5 +246,5 @@ TEST_CASE("Settings of the process and the printer can be changed, and are slice
     CHECK_FALSE(service.edited_config("filament", config, error));
     CHECK(service.generation() == generation);
     CHECK(service.full_config().opt_int("wall_loops") != 7);
-    CHECK(service.full_config().opt_float("layer_height") == 0.12);
+    CHECK(service.full_config().opt_float("layer_height") == std::stod(height));
 }
