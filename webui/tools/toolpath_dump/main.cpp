@@ -62,6 +62,9 @@ void slice(const std::string& path, const std::vector<std::string>& config_files
            GCodeProcessorResult& result, std::vector<std::string>& colors)
 {
     DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    // The defaults address the extruder relatively without resetting it at each layer, which
+    // Print::validate() refuses; the printer profiles reset it as this does.
+    config.set_key_value("layer_change_gcode", new ConfigOptionString("G92 E0"));
     for (const std::string& file : config_files) {
         DynamicPrintConfig loaded;
         loaded.load(file, ForwardCompatibilitySubstitutionRule::Enable);
