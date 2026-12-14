@@ -52,6 +52,10 @@ jobs:
           lfs: 'false'
       - name: Test
         run: python3 -m unittest discover -s webui/tools/tests -v
+      # Fails when an upstream file that webui/server/ported/ copies logic from has changed
+      # (webui/upstream-watch.json). Those files must be among the push paths above.
+      - name: Check the ported files
+        run: python3 webui/tools/upstream_watch.py check
       # Fails on any statement in Tab.cpp it does not understand, so a new construct upstream is noticed here.
       - name: Extract the tab layout
         run: python3 webui/tools/tab_layout_extract.py --output tab-layout.json

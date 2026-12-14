@@ -60,7 +60,26 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `tools/po2json.py` | Converts the desktop's `.po` catalogs to JSON for the client ([protocol/i18n.md](protocol/i18n.md)). |
 | `tools/theme_extract.py`, `theme_tokens.json` | The desktop's light and dark colours as CSS variables for the client. |
 | `tools/icons_build.py` | The desktop's icons and their per-theme colour replacements for the client. |
+| `tools/upstream_watch.py`, `upstream-watch.json` | Checks the ports in `server/ported/` against the upstream files they copy ([server/ported/README.md](server/ported/README.md)). |
+| `tools/sync-upstream.sh` | Merges an upstream ref and checks the web UI on the result; see [Upstream merges](#upstream-merges). |
 | `tools/schema_dump/` | Writes the settings schema to a file; target `webui_config_schema` writes `<build>/webui/config-schema.json`. |
 | `common/toolpaths/` | The toolpath wire format, shared by the server and the WebAssembly viewer ([protocol/binary.md](protocol/binary.md)). |
 | `wasm/vgcode/` | libvgcode built with Emscripten, its JavaScript binding and a demo page ([wasm/vgcode/README.md](wasm/vgcode/README.md)). |
 \1
+
+## Upstream merges
+
+`webui/tools/sync-upstream.sh` merges an upstream OrcaSlicer ref into the current branch, then
+builds `orca-server`, regenerates everything the web UI takes from the desktop (tab layout,
+catalogs, theme, icons, settings schema), checks the ported files, and runs the server's, the
+tools' and the client's tests. Every check runs even when one fails, and the merge is committed
+only when all pass:
+
+```bash
+webui/tools/sync-upstream.sh --ref v2.4.0 --build-dir build
+```
+
+`--no-merge` checks the tree as it is (after resolving conflicts, say); `--no-build` and
+`--no-client` skip those parts. The workflow `webui-sync.yml` does the same on `webui/main` each
+week, or when started by hand with a ref, and pushes the merge to `webui/sync/<date>`; GitHub
+runs it only once the workflow file is on the repository's default branch.

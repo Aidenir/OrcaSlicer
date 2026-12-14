@@ -1,0 +1,126 @@
+name: Web UI upstream sync
+
+# Merges upstream OrcaSlicer into webui/main and runs webui/tools/sync-upstream.sh on the result:
+# build, regenerate what the web UI takes from the desktop, check the ported files, run the tests.
+# The merge is pushed to webui/sync/<date> whether or not the checks pass, so it can be finished
+# and merged into webui/main by hand; the run fails when a check does.
+on:
+  schedule:
+    - cron: '17 3 * * 1' # Mondays
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Upstream tag or branch to merge
+        default: main
+
+concurrency:
+  group: webui-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge upstream and check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to push the merge to webui/sync/<date>
+    env:
+      UPSTREAM: https://github.com/OrcaSlicer/OrcaSlicer.git
+      REF: ${{ inputs.ref || 'main' }}
+    steps:
+      - name: Checkout webui/main
+        uses: actions/checkout@v7
+        with:
+          ref: webui/main
+          fetch-depth: 0
+          lfs: 'false'
+
+      - name: Merge upstream
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags "$UPSTREAM" "$REF"
+          if [ "$(git merge-base HEAD FETCH_HEAD)" = "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "webui/main already has $REF"
+            echo "up_to_date=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git merge --no-ff --no-edit -m "Merge $REF from upstream" FETCH_HEAD; then
+            echo "::error::The merge has conflicts:"
+            git diff --name-only --diff-filter=U
+            exit 1
+          fi
+          echo "branch=webui/sync/$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      # The dependencies of the merged tree: the cache server_linux saves, else the release asset
+      # webui.yml publishes from webui/main, else built here (an hour).
+      - name: Restore dependencies
+        id: deps
+        if: steps.merge.outputs.branch
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep
+          key: linux-clang-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}
+
+      - name: Fetch the published dependencies
+        id: asset
+        if: steps.merge.outputs.branch && steps.deps.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: webui-deps-linux-${{ hashFiles('deps/**') }}
+        run: |
+          if gh release download "${TAG:0:36}" -p OrcaSlicer_dep-linux-x64.tar.zst -D "$RUNNER_TEMP"; then
+            mkdir -p deps/build
+            tar -C deps/build -I zstd -xf "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Apt-Install Dependencies
+        if: steps.merge.outputs.branch
+        uses: ./.github/actions/apt-install-deps
+
+      - uses: lukka/get-cmake@latest
+        if: steps.merge.outputs.branch
+        with:
+          cmakeVersion: "~4.3.0"
+          useLocalCache: true
+          useCloudCache: true
+
+      - name: Build dependencies
+        if: steps.merge.outputs.branch && steps.deps.outputs.cache-hit != 'true' && steps.asset.outputs.found != 'true'
+        run: ./build_linux.sh -drlL
+
+      - name: Configure
+        if: steps.merge.outputs.branch
+        run: |
+          cmake -S . -B build -G "Ninja Multi-Config" \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DSLIC3R_GUI=OFF -DSLIC3R_PCH=OFF \
+            -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
+
+      - uses: actions/setup-node@v7
+        if: steps.merge.outputs.branch
+        with:
+          node-version: 22
+
+      - name: Install the browser
+        if: steps.merge.outputs.branch
+        working-directory: webui/client
+        run: npm ci && npx playwright install --with-deps chromium
+
+      - name: Check
+        id: check
+        if: steps.merge.outputs.branch
+        run: webui/tools/sync-upstream.sh --no-merge --build-dir build
+
+      - name: Push the merge
+        if: always() && steps.merge.outputs.branch
+        env:
+          BRANCH: ${{ steps.merge.outputs.branch }}
+        run: |
+          git push origin "HEAD:refs/heads/$BRANCH"
+          if [ "${{ steps.check.outcome }}" = success ]; then
+            echo "Merged $REF; the checks pass. Merge $BRANCH into webui/main." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Merged $REF; the checks fail (see the Check step). Fix them on $BRANCH." >> "$GITHUB_STEP_SUMMARY"
+          fi
