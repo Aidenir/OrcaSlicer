@@ -36,7 +36,8 @@ on:
 
 concurrency:
   group: webui-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Only superseded pull request runs: a push run may be building the dependencies, which takes an hour.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   tools:
