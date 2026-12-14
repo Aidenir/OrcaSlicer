@@ -31,11 +31,13 @@ ctest --test-dir build-webui/webui --output-on-failure -R "<test name>"
   Boost), clang, lld, ninja, zstd, ccache and the dev packages `build_linux.sh -u` installs. The
   `orcaslicer` cloud environment's setup script installs all of these, fetches the dependencies and
   pulls the compiler cache, so in a session on that environment you can go straight to `local_build.sh`.
-- **Compiler cache.** `webui/tools/ccache_store.sh pull` fetches the cache stored in the release
-  `webui-ccache-linux`, so a new session's first build reuses earlier objects instead of compiling
-  all of libslic3r. After a full build that compiled much that is new (an upstream merge, a `deps/`
-  change), run `webui/tools/ccache_store.sh push` to replace the stored cache (it needs `gh` signed in
-  and network access to `uploads.github.com`).
+- **Compiler cache.** The branch `webui/ccache` holds local_build.sh's ccache, and
+  `webui/tools/ccache_store.sh pull` restores it. With it, a new session's first build takes under a
+  minute (configure, build and all tests: 49 s); without it, compiling libslic3r takes about 20
+  minutes on 4 cores. After a full build that compiled much that is new (an upstream merge, a `deps/`
+  change), run `webui/tools/ccache_store.sh push`. It adds a commit of about 190 MB to that branch,
+  so push only then. These sessions may not create or change GitHub releases, which is why the cache
+  is kept on a branch.
 - For a quick check without building: `webui/tools/syntax_check.sh <files>`.
 - These containers cannot build the dependencies themselves, because some of their download sites
   are blocked.

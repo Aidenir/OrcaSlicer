@@ -1,50 +1,57 @@
 #!/usr/bin/env bash
-# Keeps local_build.sh's ccache between machines as the asset of a GitHub release, so that the first
-# build in a new session reuses the objects of an earlier one instead of compiling all of libslic3r.
+# Keeps local_build.sh's ccache between machines on the branch webui/ccache, so that the first build
+# in a new session reuses the objects of an earlier one instead of compiling all of libslic3r
+# (20 minutes on 4 cores; with the cache, under a minute).
 #
 #   webui/tools/ccache_store.sh pull   # fetch the stored cache into ccache's directory (a setup script's step)
-#   webui/tools/ccache_store.sh push   # store this machine's cache, replacing the stored one
+#   webui/tools/ccache_store.sh push   # store this machine's cache as a new commit on webui/ccache
 #
-# pull needs curl and zstd and works without signing in (a public repository); push needs gh,
-# signed in with write access, and uploads.github.com. Push after a full build on a new upstream
-# merge or deps/ version: objects compiled from older sources only cost space.
+# The branch holds one compressed tar of ccache's directory, split under GitHub's 100 MB file limit.
+# Each push adds a commit (about 190 MB), so push only after a full build compiled much that is new: an
+# upstream merge or a deps/ change. pull needs only curl and zstd (a public repository); push needs
+# git push access. Nothing else clones the branch: CI and webui/main checkouts fetch one branch.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 repo=${ORCA_WEBUI_REPO:-$(git remote get-url origin | sed -E 's#.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##')}
-tag=webui-ccache-linux
-asset=ccache-linux-x64.tar.zst
+branch=webui/ccache
 dir=$(ccache -k cache_dir)
 
 case ${1:-} in
 pull)
-    url=https://github.com/$repo/releases/download/$tag/$asset
-    mkdir -p "$dir"
-    if curl -fsSL "$url" | tar -C "$dir" -I zstd -xf -; then
-        ccache -s | grep -iE "cache size" || true
-    else
-        echo "No stored cache at $url: the first build compiles everything." >&2
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    if ! curl -fsSL "https://codeload.github.com/$repo/tar.gz/refs/heads/$branch" | tar -C "$tmp" -xzf -; then
+        echo "No stored cache on $branch: the first build compiles everything." >&2
+        exit 0
     fi
+    mkdir -p "$dir"
+    cat "$tmp"/*/ccache.tar.zst.* | tar -C "$dir" -I zstd -xf -
+    ccache -s | grep -iE "cache size" || true
     ;;
 push)
     ccache -c >/dev/null # drop what is over the size limit
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    tar -C "$dir" -cf - . | zstd -T0 -10 -o "$tmp/$asset"
-    ls -l "$tmp/$asset"
-    id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id 2>/dev/null) ||
-        id=$(gh api -X POST "repos/$repo/releases" -f tag_name="$tag" -f target_commitish="$(git rev-parse HEAD)" \
-            -f name="Web UI: Linux x64 compiler cache" -F prerelease=true \
-            -f body="ccache of webui/tools/local_build.sh, stored by webui/tools/ccache_store.sh push." --jq .id)
-    for old in $(gh api "repos/$repo/releases/$id/assets" --jq ".[] | select(.name == \"$asset\") | .id"); do
-        gh api -X DELETE "repos/$repo/releases/assets/$old"
+    tar -C "$dir" -cf - . | zstd -T0 -10 -q -o "$tmp/ccache.tar.zst"
+    (cd "$tmp" && split -b 90M -d ccache.tar.zst ccache.tar.zst. && rm ccache.tar.zst)
+    export GIT_INDEX_FILE="$tmp/index"
+    for part in "$tmp"/ccache.tar.zst.*; do
+        git update-index --add --cacheinfo "100644,$(git hash-object -w "$part"),$(basename "$part")"
     done
-    gh api -X POST "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$asset" \
-        -H "Content-Type: application/zstd" --input "$tmp/$asset" --jq .browser_download_url
+    printf '%s\n' "The ccache of webui/tools/local_build.sh: webui/tools/ccache_store.sh pull restores it." \
+        "Stored from $(git rev-parse --short HEAD) of $(git rev-parse --abbrev-ref HEAD)." >"$tmp/README"
+    git update-index --add --cacheinfo "100644,$(git hash-object -w "$tmp/README"),README"
+    tree=$(git write-tree)
+    unset GIT_INDEX_FILE
+    parent=()
+    if git fetch -q --depth=1 origin "$branch" 2>/dev/null; then parent=(-p FETCH_HEAD); fi
+    commit=$(git commit-tree "$tree" "${parent[@]}" -m "Store the compiler cache of $(git rev-parse --short HEAD)")
+    git push origin "$commit:refs/heads/$branch"
     ;;
 *)
-    sed -n '2,11p' "$0"
+    sed -n '2,12p' "$0"
     exit 2
     ;;
 esac
