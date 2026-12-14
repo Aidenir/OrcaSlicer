@@ -117,6 +117,8 @@ paths:
                   description: The filament slot, from 0. Only for filaments; 0 when left out.
                   type: integer
                   minimum: 0
+                unsaved:
+                  $ref: "#/components/schemas/UnsavedAction"
       responses:
         "200":
           description: The preset state after the selection.
@@ -126,6 +128,8 @@ paths:
                 $ref: "#/components/schemas/PresetState"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/UnsavedChanges"
         "422":
           description: The preset is not one the sidebar offers, or the slot does not exist.
           content:
@@ -148,6 +152,8 @@ paths:
               properties:
                 variant:
                   type: string
+                unsaved:
+                  $ref: "#/components/schemas/UnsavedAction"
       responses:
         "200":
           description: The preset state after the switch.
@@ -157,6 +163,8 @@ paths:
                 $ref: "#/components/schemas/PresetState"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/UnsavedChanges"
         "422":
           description: The printer's model has no such variant.
           content:
@@ -186,7 +194,7 @@ paths:
       operationId: editConfig
       summary: >
         Changes settings of the edited preset, as the desktop's settings tabs do; all or none of them.
-        The preset is dirty until another is selected. Publishes presets.changed.
+        The preset is dirty until it is saved or its changes are discarded. Publishes presets.changed.
       requestBody:
         required: true
         content:
@@ -210,6 +218,146 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "422":
           description: A value that does not parse, or a setting the preset does not have.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/presets/{type}/check-name:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/EditableType"
+    post:
+      operationId: checkPresetName
+      summary: Whether the edited preset may be saved under a name, as the desktop's save dialog tells while the name is typed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        "200":
+          description: The verdict on the name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetNameCheck"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/presets/{type}/save:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/EditableType"
+    post:
+      operationId: savePreset
+      summary: >
+        Saves the edited preset, as the desktop's save button does. Without a name it is saved over the
+        selected preset, which only a user preset allows. Under a new name it becomes a user preset that
+        inherits from the selected one (from none with detach) and is selected; the name of another user
+        preset overwrites that preset. Publishes presets.changed.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                detach:
+                  description: Save the preset without a parent, with all of its settings.
+                  type: boolean
+      responses:
+        "200":
+          description: The preset state after the save.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: The name is invalid (see check-name), or the preset could not be written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/presets/{type}/discard:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/EditableType"
+    post:
+      operationId: discardPresetChanges
+      summary: Drops the unsaved changes of the edited preset. Publishes presets.changed.
+      responses:
+        "200":
+          description: The preset state after the changes are dropped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/presets/{type}/delete:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/EditableType"
+    post:
+      operationId: deletePreset
+      summary: >
+        Deletes the selected preset, which must be a user preset, and selects its parent or the next
+        preset, as the desktop's delete button does. Publishes presets.changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  description: The selected preset's name, so that no other preset is deleted.
+                  type: string
+      responses:
+        "200":
+          description: The preset state after the deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: >
+            Other presets inherit from the preset, or (of a printer) were made for this printer alone;
+            the desktop does not delete such a preset either.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetInUse"
+        "422":
+          description: The preset is not the selected one, or is not a user preset.
           content:
             application/json:
               schema:
@@ -566,6 +714,14 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    UnsavedChanges:
+      description: >
+        The edited preset has unsaved changes, and the request did not say what becomes of them
+        ("unsaved"); nothing was selected.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/UnsavedChanges"
   schemas:
     Matrix4:
       description: A 4×4 transformation matrix, column-major, as WebGL takes it.
@@ -833,6 +989,70 @@ components:
             type: string
         modified:
           description: The settings that differ from the saved preset.
+          type: array
+          items:
+            type: string
+    UnsavedAction:
+      description: >
+        What becomes of unsaved changes of the edited preset when another preset is selected, as the
+        desktop's "Transfer or discard changes" dialog asks: dropped, or applied to the newly selected
+        preset (processes only). Without it, the selection is refused with 409.
+      type: string
+      enum: [discard, transfer]
+    UnsavedChanges:
+      type: object
+      required: [error, message, modified]
+      properties:
+        error:
+          type: string
+          enum: [unsaved_changes]
+        message:
+          type: string
+        modified:
+          description: The settings of the edited preset that differ from the saved preset.
+          type: array
+          items:
+            type: string
+    PresetNameCheck:
+      type: object
+      required: [status, reason, message]
+      properties:
+        status:
+          description: A warning name may be used, but overwrites another user preset.
+          type: string
+          enum: [valid, warning, invalid]
+        reason:
+          description: Which of the save dialog's messages applies; empty when the name is valid.
+          type: string
+          enum:
+            - ""
+            - illegal_characters
+            - illegal_suffix
+            - unavailable
+            - system_overwrite
+            - exists
+            - exists_incompatible
+            - empty
+            - control_characters
+            - reserved
+            - too_long
+            - leading_space
+            - trailing_space
+            - alias
+        message:
+          description: The message in English.
+          type: string
+    PresetInUse:
+      type: object
+      required: [error, message, presets]
+      properties:
+        error:
+          type: string
+          enum: [preset_in_use]
+        message:
+          type: string
+        presets:
+          description: The presets that inherit from the preset, or that were made for the printer alone.
           type: array
           items:
             type: string

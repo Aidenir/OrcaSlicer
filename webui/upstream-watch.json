@@ -37,6 +37,20 @@
         }
       }
     },
+    "server/ported/PresetName.cpp": {
+      "sources": {
+        "src/slic3r/GUI/SavePresetDialog.cpp": {
+          "sha256": "8ee40e38c3cf8e1fc2e69d141200071630a1ef8be19f4ae4df0caf6cb4e66233",
+          "regions": [
+            {
+              "from": "PresetNameStatus check_preset_name(",
+              "to": "}"
+            }
+          ],
+          "commit": "a0a65d99d5a6678d58b56ca5cdedb6b8aca339de"
+        }
+      }
+    },
     "server/ported/PresetUpdater.cpp": {
       "sources": {
         "src/slic3r/Utils/PresetUpdater.cpp": {

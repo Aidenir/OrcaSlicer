@@ -2,8 +2,10 @@
 # (/api/v1/presets, /api/v1/printers/catalog). Shared by orca-server and its tests.
 add_library(orca_web_presets STATIC
     InstalledVendors.hpp
+    PresetName.hpp
     PresetService.cpp
     PresetService.hpp
+    ../ported/PresetName.cpp
     ../ported/PresetUpdater.cpp
     )
 target_include_directories(orca_web_presets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)

@@ -28,6 +28,9 @@ class HttpServer;
 // wizard does; its vendor's profiles are then copied from the resources into data_dir()/system and
 // loaded. A data directory that has no printer yet gets the generic printers of the default bundle.
 //
+// The process and printer presets can be edited, then saved, saved as user presets, or discarded, as
+// in the desktop's settings tabs; user presets can be deleted.
+//
 // Every method may be called from any thread.
 class PresetService
 {
@@ -49,13 +52,30 @@ public:
     // "variants" of its model, and its "nozzle_type".
     nlohmann::json state() const;
 
+    // What becomes of the unsaved changes of the edited preset when another is selected, as the
+    // desktop's "Transfer or discard changes" dialog asks: Refuse keeps the selection and reports the
+    // changed settings, so that the caller can ask; Transfer applies them to the newly selected preset,
+    // which the desktop offers for processes only.
+    enum class Unsaved { Refuse, Discard, Transfer };
+
     // type is "printer", "print" or "filament"; slot names the filament slot. Selecting a printer
-    // re-selects the process and filaments if they are not compatible with it.
-    bool select(const std::string& type, const std::string& name, size_t slot, std::string& error);
+    // re-selects the process and filaments if they are not compatible with it. When the edited preset
+    // of the type has unsaved changes and `unsaved` is Refuse, nothing is selected and `modified` (if
+    // given) lists the changed settings.
+    bool select(const std::string& type,
+                const std::string& name,
+                size_t             slot,
+                std::string&       error,
+                Unsaved            unsaved  = Unsaved::Refuse,
+                std::vector<std::string>* modified = nullptr);
 
     // Switches to the printer preset of the selected printer's model with this variant (nozzle), as the
-    // sidebar's variant box does. Keeps the selection when it already has this variant.
-    bool select_variant(const std::string& variant, std::string& error);
+    // sidebar's variant box does. Keeps the selection when it already has this variant. Unsaved changes
+    // of the printer are handled as by select(), but cannot be transferred.
+    bool select_variant(const std::string&        variant,
+                        std::string&              error,
+                        Unsaved                   unsaved  = Unsaved::Refuse,
+                        std::vector<std::string>* modified = nullptr);
 
     // The settings of the edited preset of `type` ("print" or "printer"): {"type", "preset", "values":
     // {key: serialized value}, "modified": [keys that differ from the saved preset]}.
@@ -64,6 +84,23 @@ public:
     // each value serialized as in a preset file; "index" changes one element of a vector setting. All or
     // none of the changes are made. The preset is then dirty until it is saved or another is selected.
     bool edit_config(const std::string& type, const nlohmann::json& changes, std::string& error);
+
+    // Whether `name` may be given to the edited preset of `type` ("print" or "printer") when it is
+    // saved, as the desktop's save dialog tells: {"status": "valid"|"warning"|"invalid", "reason",
+    // "message"} (see PresetNameCheck).
+    bool check_name(const std::string& type, const std::string& name, nlohmann::json& out, std::string& error) const;
+    // Saves the edited preset of `type`, as the desktop's save button does: under `name`, or with an
+    // empty name over the selected preset, which only a user preset allows. A new name makes a user
+    // preset inheriting from the selected one (none with `detach`) and selects it; the name of another
+    // user preset overwrites that one. The preset is no longer dirty.
+    bool save_preset(const std::string& type, const std::string& name, bool detach, std::string& error);
+    // Drops the unsaved changes of the edited preset of `type`.
+    bool discard_changes(const std::string& type, std::string& error);
+    // Deletes the selected preset of `type`, which must be the user preset `name`, and selects its
+    // parent or the next preset, as the desktop's delete button does. A preset that others inherit,
+    // or a printer that has user presets made for it alone, is not deleted; `blocking` (if given) then
+    // lists those presets.
+    bool delete_preset(const std::string& type, const std::string& name, std::string& error, std::vector<std::string>* blocking = nullptr);
 
     // The picture of a printer model that the profiles ship (<model>_cover.png), or "".
     std::string cover_path(const std::string& vendor, const std::string& model) const;
@@ -86,7 +123,9 @@ public:
 
     // GET /api/v1/presets, POST /api/v1/presets/select, GET /api/v1/printers/catalog,
     // PUT /api/v1/printers/catalog/{vendor}/{model}, POST /api/v1/presets/variant,
-    // GET|PATCH /api/v1/presets/{type}/config, GET /api/v1/printers/cover/{vendor}/{model}.
+    // GET|PATCH /api/v1/presets/{type}/config, POST /api/v1/presets/{type}/check-name,
+    // POST /api/v1/presets/{type}/save, POST /api/v1/presets/{type}/discard,
+    // POST /api/v1/presets/{type}/delete, GET /api/v1/printers/cover/{vendor}/{model}.
     void add_routes(HttpServer& server);
 
 private:
