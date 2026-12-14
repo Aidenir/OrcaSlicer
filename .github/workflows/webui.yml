@@ -57,10 +57,21 @@ jobs:
             -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
 
       - name: Build
-        run: cmake --build build --config Release --target orca-server webui_server_tests
+        run: |
+          cmake --build build --config Release --target \
+            orca-server webui_schema_dump webui_server_tests webui_schema_tests
 
       - name: Test
         run: ctest --test-dir build/webui -C Release --output-on-failure
+
+      - name: Generate the config schema
+        run: cmake --build build --config Release --target webui_config_schema
+
+      - name: Upload the generated files
+        uses: actions/upload-artifact@v6
+        with:
+          name: webui-generated
+          path: build/webui/config-schema.json
 
       - name: Smoke test
         run: |
@@ -76,5 +87,6 @@ jobs:
           cat health.json
           jq -e '.status == "ok" and .config_options > 500' health.json
           curl -fsS http://127.0.0.1:18080/ | grep -q "OrcaSlicer"
+          curl -fsS http://127.0.0.1:18080/api/v1/schema/config | jq -e '.options.layer_height.type == "float"'
           kill -TERM $pid
           wait $pid

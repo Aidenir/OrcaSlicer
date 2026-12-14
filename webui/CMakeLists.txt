@@ -6,10 +6,22 @@ project(orca_webui CXX)
 find_package(Threads REQUIRED)
 
 add_subdirectory(server/http)
+add_subdirectory(server/schema)
 add_subdirectory(server)
+add_subdirectory(tools/schema_dump)
 
-option(ORCA_BUILD_WEBUI_TESTS "Build the web UI server's tests (webui_server_tests)" ${BUILD_TESTS})
+option(ORCA_BUILD_WEBUI_TESTS "Build the web UI's tests" ${BUILD_TESTS})
 if (ORCA_BUILD_WEBUI_TESTS)
     enable_testing()
-    add_subdirectory(tests/server)
+    # With BUILD_TESTS on, tests/ (added before webui/) has already set Catch2 up.
+    if (NOT TARGET Catch2::Catch2WithMain)
+        add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../tests/catch2 ${CMAKE_CURRENT_BINARY_DIR}/catch2)
+        if (MSVC)
+            target_compile_definitions(Catch2WithMain PRIVATE DO_NOT_USE_WMAIN)
+        endif ()
+    endif ()
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../tests/catch2/extras/Catch.cmake)
+
+    add_subdirectory(tests/server) # the HTTP layer alone
+    add_subdirectory(tests/schema) # needs libslic3r
 endif ()

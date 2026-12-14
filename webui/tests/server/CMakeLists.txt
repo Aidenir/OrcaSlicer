@@ -1,15 +1,4 @@
-# Tests of orca-server. They link the HTTP front only, so they build without libslic3r.
-set(ORCA_SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/../../..)
-
-# With BUILD_TESTS on, tests/ (added before webui/) has already set Catch2 up.
-if (NOT TARGET Catch2::Catch2WithMain)
-    add_subdirectory(${ORCA_SOURCE_DIR}/tests/catch2 ${CMAKE_CURRENT_BINARY_DIR}/catch2)
-    if (MSVC)
-        target_compile_definitions(Catch2WithMain PRIVATE DO_NOT_USE_WMAIN)
-    endif ()
-endif ()
-include(${ORCA_SOURCE_DIR}/tests/catch2/extras/Catch.cmake)
-
+# Tests of orca-server's HTTP layer. They link it alone, without libslic3r.
 add_executable(webui_server_tests
     webui_test_utils.hpp
     test_static_files.cpp

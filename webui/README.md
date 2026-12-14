@@ -12,11 +12,11 @@ libslic3r, so the GUI can be left out. With the dependencies built as for the de
 
 ```bash
 cmake -S . -B build -G "Ninja Multi-Config" -DSLIC3R_GUI=OFF -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
-cmake --build build --config Release --target orca-server webui_server_tests
+cmake --build build --config Release --target orca-server webui_schema_dump webui_server_tests webui_schema_tests
 ```
 
-`ORCA_BUILD_WEBUI_TESTS` follows `BUILD_TESTS` unless set. The tests link only the HTTP layer
-(`server/http`), not libslic3r:
+`ORCA_BUILD_WEBUI_TESTS` follows `BUILD_TESTS` unless set. `webui_server_tests` link only the HTTP
+layer (`server/http`), not libslic3r; `webui_schema_tests` check the schema against libslic3r.
 
 ```bash
 ctest --test-dir build/webui -C Release --output-on-failure
@@ -44,6 +44,9 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 |---|---|
 | `server/main.cpp` | Options, libslic3r directory set-up, start and stop. |
 | `server/http/` | HTTP front on Boost.Beast: API routes under `/api/`, static files for everything else. No libslic3r. |
-| `server/services/` | API endpoints. `GET /api/v1/health` reports the version and the number of settings libslic3r knows. |
+| `server/schema/` | The settings schema built from libslic3r's option table ([protocol/config-schema.md](protocol/config-schema.md)). |
+| `server/services/` | API endpoints: `GET /api/v1/health` (version, number of settings libslic3r knows), `GET /api/v1/schema/config`. |
 | `server/www/` | Placeholder page served until the client has a build of its own. |
-| `tests/server/` | Catch2 tests of `server/http`. |
+| `protocol/` | The formats the server and client share. |
+| `tools/schema_dump/` | Writes the settings schema to a file; target `webui_config_schema` writes `<build>/webui/config-schema.json`. |
+| `tests/server/`, `tests/schema/` | Catch2 tests of `server/http` and `server/schema`. |

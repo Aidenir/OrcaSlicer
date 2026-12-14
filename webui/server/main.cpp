@@ -10,6 +10,7 @@
 
 #include "http/HttpServer.hpp"
 #include "services/HealthService.hpp"
+#include "services/SchemaService.hpp"
 
 #include "libslic3r/Utils.hpp"
 #include "libslic3r_version.h"
@@ -166,6 +167,7 @@ int main(int argc, char** argv)
 
     Web::HttpServer server(http);
     Web::register_health_service(server);
+    Web::register_schema_service(server);
 
     std::string error;
     if (!server.start(error)) {
