@@ -351,6 +351,8 @@ then fills in towards desktop parity.
 
 ## 7. How agents should pick up work
 
+Building, testing and checking a change (locally, not in CI): [AGENTS.md](AGENTS.md).
+
 - One WP per branch/PR. PR title starts with the WP id (`[M2-3] Arrange and orient ops`).
 - Every WP PR states: which upstream files it reuses (bucket A), ports (bucket B, with `upstream-watch.json`
   entries) or patches (bucket C, with a `CORE_PATCHES.md` entry and justification).
