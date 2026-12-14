@@ -97,6 +97,9 @@ TEST_CASE("Options are marked with the presets that hold them", "[ConfigSchema]"
     CHECK(filament_type.at("gui_type") == "f_enum_open");
     CHECK(contains(filament_type.at("presets"), "filament"));
     CHECK_FALSE(contains(filament_type.at("presets"), "print"));
+
+    // Listed twice by Preset::printer_options(), marked once.
+    CHECK(option("nozzle_type").at("presets") == json::array({"printer"}));
 }
 
 TEST_CASE("Percent options carry max_literal, the check for a missing %", "[ConfigSchema]")

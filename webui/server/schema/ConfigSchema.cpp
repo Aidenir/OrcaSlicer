@@ -5,6 +5,7 @@
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r_version.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <set>
 #include <stdexcept>
@@ -149,8 +150,12 @@ nlohmann::json config_schema()
     // Which presets hold the option: the settings tabs, and what "save preset" writes, follow this.
     const auto mark = [&options](const std::vector<std::string>& keys, const char* preset) {
         for (const std::string& key : keys)
-            if (auto it = options.find(key); it != options.end())
-                (*it)["presets"].push_back(preset);
+            // A key may be listed twice (Preset::printer_options() lists nozzle_type twice).
+            if (auto it = options.find(key); it != options.end()) {
+                nlohmann::json& presets = (*it)["presets"];
+                if (std::find(presets.begin(), presets.end(), preset) == presets.end())
+                    presets.push_back(preset);
+            }
     };
     mark(Preset::print_options(), "print");
     mark(Preset::filament_options(), "filament");
