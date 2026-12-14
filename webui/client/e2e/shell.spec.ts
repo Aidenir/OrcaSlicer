@@ -69,6 +69,21 @@ test.describe('shell', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   });
 
+  test("draws the desktop's icons and colours in both themes", async ({ page }) => {
+    await serverUp(page);
+    await page.goto('/');
+    const tab = page.getByRole('link', { name: 'Prepare' });
+    await expect(tab).toHaveCSS('background-color', 'rgb(0, 150, 136)');
+    await expect(page.locator('header')).toHaveCSS('background-color', 'rgb(59, 68, 70)');
+    const icon = tab.locator('img');
+    await expect(icon).toHaveJSProperty('complete', true);
+    expect(await icon.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+
+    await page.getByRole('switch', { name: 'Enable dark Mode' }).click();
+    await expect(page.locator('header')).toHaveCSS('background-color', 'rgb(45, 45, 48)');
+    await expect(page.locator('footer')).toHaveCSS('background-color', 'rgb(54, 54, 60)');
+  });
+
   test('shows when the server is offline', async ({ page }) => {
     await page.route('**/api/v1/health', (route) =>
       route.fulfill({ status: 502, json: { error: 'bad_gateway', message: 'down' } }),

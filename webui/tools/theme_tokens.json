@@ -1,0 +1,46 @@
+{
+  "//": "Colours the web client uses, by name. 'light' is the desktop's light-theme colour; its dark partner comes from StateColor.cpp's gDarkColors, unless 'dark' is 'same' (the desktop draws it unchanged in both themes). 'label_colour' takes both from GUI_App::init_label_colours. Read by theme_extract.py.",
+  "tokens": {
+    "accent": { "light": "#009688", "description": "Orca colour: primary buttons, selection, checked boxes" },
+    "accent-hover": { "light": "#26A69A", "description": "Primary button hover" },
+    "secondary": { "light": "#FF6F00", "description": "Secondary accent, warnings" },
+    "error": { "light": "#D01B1B", "description": "Errors" },
+    "info": { "light": "#1F8EEA", "description": "Links and information" },
+
+    "window-bg": { "light": "#FFFFFF", "description": "Window and dialog background" },
+    "panel-bg": { "light": "#F8F8F8", "description": "Sidebar title bar, monitor title bar" },
+    "panel-bg-end": { "light": "#F1F1F1", "description": "Sidebar title bar gradient end" },
+    "sidebar-bg": { "light": "#CECECE", "description": "Sidebar panel background" },
+    "side-tabbar-bg": { "light": "#FEFFFF", "description": "Side tab bar background" },
+    "disabled-bg": { "light": "#F0F0F1", "description": "Disabled element background" },
+    "highlight-bg": { "label_colour": "m_color_highlight_default", "description": "Highlighted row" },
+
+    "text": { "light": "#262E30", "description": "Button and input text" },
+    "text-strong": { "light": "#000000", "description": "Default text (wxBLACK)" },
+    "text-soft": { "light": "#323A3D", "description": "Softer text" },
+    "text-label": { "light": "#363636", "description": "Setting labels, sidebar tab text" },
+    "text-sidetext": { "light": "#6B6B6A", "description": "Unit after an input" },
+    "text-dim": { "light": "#6B6B6B", "description": "Disabled text" },
+    "text-dim-button": { "light": "#6B6A6A", "description": "Dimmed button text" },
+    "text-disabled-box": { "light": "#ACACAC", "description": "Disabled text on boxes, dimmed elements" },
+    "text-table-header": { "light": "#303A3C", "description": "Object list column header, static box border" },
+    "label-modified": { "label_colour": "m_color_label_modified", "description": "Label of a value that differs from the saved preset" },
+    "label-system": { "label_colour": "m_color_label_sys", "description": "Label of a value equal to the system preset" },
+
+    "separator": { "light": "#EEEEEE", "description": "Separator and title lines" },
+    "separator-strong": { "light": "#A6A9AA", "description": "Separators" },
+    "input-border": { "light": "#DBDBDB", "description": "Input and combo box border" },
+    "button-bg": { "light": "#DFDFDF", "description": "Button background" },
+    "button-bg-hover": { "light": "#D4D4D4", "description": "Button background on hover" },
+    "button-selected-bg": { "label_colour": "m_color_selected_btn_bg", "description": "Selected toggle button" },
+    "dropdown-checked-bg": { "light": "#BFE1DE", "description": "Checked item in a drop-down" },
+    "dropdown-focused-bg": { "light": "#E5F0EE", "description": "Focused combo box or drop-down item" },
+    "toggle-track": { "light": "#D9D9D9", "description": "Switch track" },
+    "toggle-thumb": { "light": "#FFFEFE", "description": "Switch thumb" },
+
+    "topbar-bg": { "light": "#3B4446", "description": "Top bar and main tab bar" },
+    "topbar-text": { "light": "#FEFEFE", "dark": "same", "description": "Main tab text" },
+    "topbar-tab-hover": { "light": "#6B6B6B", "dark": "same", "description": "Main tab on hover" },
+    "topbar-tab-selected": { "light": "#009688", "dark": "same", "description": "Selected main tab" }
+  }
+}

@@ -1,48 +1,76 @@
 /*
- * Colours of the desktop's light and dark themes (src/slic3r/GUI/Widgets/StateColor.cpp keeps
- * the light → dark pairs). The full token set is generated in a later step (theme_extract.py);
- * these are the ones the shell needs.
+ * The desktop's look: colours come from tokens.gen.css (generated from the desktop's sources by
+ * webui/tools/theme_extract.py; the names are in webui/tools/theme_tokens.json), fonts from
+ * resources/fonts. data-theme on <html> picks the light or dark colours.
  */
-:root,
-[data-theme='light'] {
-  color-scheme: light;
-  --orca-accent: #009688;
-  --orca-accent-hover: #26a69a;
-  --orca-window-bg: #ffffff;
-  --orca-panel-bg: #f8f8f8;
-  --orca-text: #262e30;
-  --orca-text-dim: #6b6b6b;
-  --orca-separator: #eeeeee;
-  --orca-input-border: #dbdbdb;
-  --orca-button-bg: #dfdfdf;
-  --orca-button-bg-hover: #d4d4d4;
-  --orca-topbar-bg: #3b4446;
-  --orca-topbar-text: #ffffff;
-  --orca-topbar-hover: rgb(255 255 255 / 0.1);
-  --orca-error: #d01b1b;
-  --orca-warning: #ff6f00;
+@import './tokens.gen.css';
+
+/* The desktop's UI font (Label::sysFont), with its Korean and Thai alternatives. */
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('/fonts/HarmonyOS_Sans_SC_Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
 }
 
-[data-theme='dark'] {
-  color-scheme: dark;
-  --orca-accent: #00675b;
-  --orca-accent-hover: #008172;
-  --orca-window-bg: #2d2d31;
-  --orca-panel-bg: #36363c;
-  --orca-text: #efeff0;
-  --orca-text-dim: #818183;
-  --orca-separator: #4c4c55;
-  --orca-input-border: #4a4a51;
-  --orca-button-bg: #3e3e45;
-  --orca-button-bg-hover: #4d4d54;
-  --orca-topbar-bg: #2d2d30;
-  --orca-topbar-text: #efeff0;
-  --orca-topbar-hover: rgb(255 255 255 / 0.08);
-  --orca-error: #bb2a3a;
-  --orca-warning: #d15b00;
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('/fonts/HarmonyOS_Sans_SC_Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'NanumGothic';
+  src: url('/fonts/NanumGothic-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'NanumGothic';
+  src: url('/fonts/NanumGothic-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Sarabun';
+  src: url('/fonts/Sarabun-Medium.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Sarabun';
+  src: url('/fonts/Sarabun-SemiBold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
 }
 
 :root {
-  --orca-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', sans-serif;
-  --orca-font-size: 13px;
+  --orca-font-system: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', sans-serif;
+  --orca-font: 'HarmonyOS Sans SC', var(--orca-font-system);
+  /*
+   * Text sizes, named as the desktop's Label::Body_N / Head_N fonts. The desktop draws an N point
+   * font at 4/5 of N points on Windows and Linux (N px on macOS); at 96 dpi that is N × 16/15 px.
+   */
+  --orca-font-10: calc(10px * 16 / 15);
+  --orca-font-11: calc(11px * 16 / 15);
+  --orca-font-12: calc(12px * 16 / 15);
+  --orca-font-13: calc(13px * 16 / 15);
+  --orca-font-14: calc(14px * 16 / 15);
+  --orca-font-15: calc(15px * 16 / 15);
+  --orca-font-16: calc(16px * 16 / 15);
+  --orca-font-18: calc(18px * 16 / 15);
+  --orca-font-20: calc(20px * 16 / 15);
+  --orca-font-24: calc(24px * 16 / 15);
+}
+
+:root:lang(ko) {
+  --orca-font: 'NanumGothic', var(--orca-font-system);
+}
+
+:root:lang(th) {
+  --orca-font: 'Sarabun', var(--orca-font-system);
 }

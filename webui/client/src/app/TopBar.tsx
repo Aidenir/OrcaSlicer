@@ -1,9 +1,20 @@
 import type { MouseEvent } from 'react';
 
 import { useI18n, useT } from '../i18n/store';
+import { Icon } from '../ui/Icon';
+import type { IconName } from '../ui/icons.gen';
 import { navigate, TABS, tabPath, useTab, type TabId } from './routes';
 import { useTabLabel } from './tabLabels';
 import { useDarkMode, useThemePreference } from './theme';
+
+// The desktop's tab icons (MainFrame.cpp).
+const TAB_ICONS: Record<TabId, IconName> = {
+  home: 'tab_home_active',
+  prepare: 'tab_3d_active',
+  preview: 'tab_preview_active',
+  device: 'tab_monitor_active',
+  project: 'tab_auxiliary_active',
+};
 
 function LanguageSelect() {
   const { t } = useT();
@@ -74,7 +85,9 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <span className="topbar-logo" aria-hidden="true" />
+      <span className="topbar-logo">
+        <Icon name="OrcaSlicer" size={24} />
+      </span>
       <nav className="topbar-tabs">
         {TABS.map((tab) => (
           <a
@@ -84,6 +97,7 @@ export function TopBar() {
             aria-current={tab === current ? 'page' : undefined}
             onClick={follow(tab)}
           >
+            <Icon name={TAB_ICONS[tab]} size={20} />
             {label(tab)}
           </a>
         ))}

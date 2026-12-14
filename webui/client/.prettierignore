@@ -1,6 +1,9 @@
 dist/
 public/locales/
 src/api/schema.gen.ts
+public/icons/
+public/fonts/
+src/ui/*.gen.*
 test-results/
 playwright-report/
 package-lock.json

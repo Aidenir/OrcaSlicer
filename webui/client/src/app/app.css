@@ -13,7 +13,7 @@ body,
 
 body {
   font-family: var(--orca-font);
-  font-size: var(--orca-font-size);
+  font-size: var(--orca-font-13);
   color: var(--orca-text);
   background: var(--orca-window-bg);
 }
@@ -27,20 +27,15 @@ body {
 .topbar {
   display: flex;
   align-items: stretch;
-  height: 40px;
-  padding: 0 8px;
-  gap: 8px;
+  height: 36px;
   background: var(--orca-topbar-bg);
   color: var(--orca-topbar-text);
 }
 
 .topbar-logo {
-  align-self: center;
-  width: 22px;
-  height: 22px;
-  margin: 0 8px 0 4px;
-  border-radius: 5px;
-  background: var(--orca-accent);
+  display: grid;
+  place-items: center;
+  width: 44px;
 }
 
 .topbar-tabs {
@@ -48,30 +43,32 @@ body {
   align-items: stretch;
 }
 
+/* As the desktop's main tabs: 136 px wide, the selected one filled with the Orca colour. */
 .topbar-tab {
   display: flex;
   align-items: center;
-  padding: 0 16px;
+  justify-content: center;
+  gap: 8px;
+  min-width: 136px;
+  padding: 0 12px;
   color: inherit;
+  font-size: var(--orca-font-14);
   text-decoration: none;
-  border-bottom: 3px solid transparent;
-  border-top: 3px solid transparent;
 }
 
 .topbar-tab:hover {
-  background: var(--orca-topbar-hover);
+  background: var(--orca-topbar-tab-hover);
 }
 
 .topbar-tab[aria-current='page'] {
-  border-bottom-color: var(--orca-accent);
-  font-weight: 600;
+  background: var(--orca-topbar-tab-selected);
 }
 
 .topbar-tab:focus-visible,
 .topbar-icon-button:focus-visible,
 .topbar-select:focus-visible {
-  outline: 2px solid var(--orca-accent-hover);
-  outline-offset: -2px;
+  outline: 2px solid var(--orca-topbar-text);
+  outline-offset: -3px;
 }
 
 .topbar-tools {
@@ -79,6 +76,7 @@ body {
   align-items: center;
   gap: 6px;
   margin-left: auto;
+  padding-right: 8px;
 }
 
 .topbar-select {
@@ -110,7 +108,13 @@ body {
 }
 
 .topbar-icon-button:hover {
-  background: var(--orca-topbar-hover);
+  background: var(--orca-topbar-tab-hover);
+}
+
+.orca-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
 }
 
 .page {

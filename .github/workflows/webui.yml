@@ -12,6 +12,11 @@ on:
       - 'src/slic3r/GUI/Tab.cpp'
       - 'src/libslic3r/PrintConfig.*'
       - 'src/libslic3r/Preset.cpp'
+      - 'src/slic3r/GUI/Widgets/StateColor.cpp'
+      - 'src/slic3r/GUI/GUI_App.cpp'
+      - 'src/slic3r/GUI/BitmapCache.cpp'
+      - 'resources/images/**'
+      - 'resources/fonts/**'
       - 'localization/i18n/**'
   pull_request:
     paths:
@@ -21,6 +26,11 @@ on:
       - 'src/slic3r/GUI/Tab.cpp'
       - 'src/libslic3r/PrintConfig.*'
       - 'src/libslic3r/Preset.cpp'
+      - 'src/slic3r/GUI/Widgets/StateColor.cpp'
+      - 'src/slic3r/GUI/GUI_App.cpp'
+      - 'src/slic3r/GUI/BitmapCache.cpp'
+      - 'resources/images/**'
+      - 'resources/fonts/**'
       - 'localization/i18n/**'
   workflow_dispatch:
 

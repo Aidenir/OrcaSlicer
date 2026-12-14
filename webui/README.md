@@ -57,5 +57,7 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `protocol/` | The formats the server and client share; `openapi.yaml` describes the REST API. |
 | `tools/tab_layout_extract.py` | Writes the desktop's settings tab layout to `tab-layout.json` ([protocol/tab-layout.md](protocol/tab-layout.md)). `tab_layout_overrides.json` lists the statements it skips and the custom widgets. Tests: `python3 -m unittest discover -s webui/tools/tests`. |
 | `tools/po2json.py` | Converts the desktop's `.po` catalogs to JSON for the client ([protocol/i18n.md](protocol/i18n.md)). |
+| `tools/theme_extract.py`, `theme_tokens.json` | The desktop's light and dark colours as CSS variables for the client. |
+| `tools/icons_build.py` | The desktop's icons and their per-theme colour replacements for the client. |
 | `tools/schema_dump/` | Writes the settings schema to a file; target `webui_config_schema` writes `<build>/webui/config-schema.json`. |
 | `tests/server/`, `tests/schema/` | Catch2 tests of `server/http` and `server/schema`. |

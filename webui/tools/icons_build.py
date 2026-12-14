@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Prepare the desktop's icons (resources/images/*.svg) for the web client.
+
+Writes, for the client's <Icon> component:
+
+  <icons dir>/<name>.svg   the SVG files, copied unchanged
+  <module>                 a TypeScript module: the icon names as a type, and the colour
+                           replacements the desktop applies to an icon's source before drawing it
+
+The desktop has no separate light and dark icons for most images: BitmapCache::load_svg
+(src/slic3r/GUI/BitmapCache.cpp) replaces colours in the SVG text, with one table for the light
+theme and one for the dark theme, applied in the order of their keys. This script reads those
+tables from the C++ source, so the client draws each icon as the desktop does. It fails when
+load_svg no longer has the shape it expects, so an upstream change there is noticed.
+
+Usage: icons_build.py [--source DIR] --icons DIR --module FILE.ts
+"""
+
+import argparse
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+
+BITMAP_CACHE = "src/slic3r/GUI/BitmapCache.cpp"
+IMAGES = "resources/images"
+
+ASSIGN = re.compile(r'replaces\[\s*("(?:[^"\\]|\\.)*")\s*\]\s*=\s*("(?:[^"\\]|\\.)*")\s*;')
+NAME = re.compile(r'[A-Za-z0-9_.+ -]+')
+
+
+class IconError(Exception):
+    pass
+
+
+def c_string(literal):
+    """The value of a C string literal with simple escapes."""
+    body = literal[1:-1]
+    return re.sub(r'\\(.)', lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), body)
+
+
+def assignments(code):
+    """The replaces[key] = value assignments of a code fragment, comments removed."""
+    code = re.sub(r'//[^\n]*', '', code)
+    return [(c_string(k), c_string(v)) for k, v in ASSIGN.findall(code)]
+
+
+def _block(text, start):
+    """The text inside the braces that open at or after start, and the index after them."""
+    open_at = text.index("{", start)
+    depth = 0
+    for i in range(open_at, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_at + 1:i], i + 1
+    raise IconError(f"{BITMAP_CACHE}: unbalanced braces")
+
+
+def replacement_tables(bitmap_cache_cpp):
+    """The light, dark and dark toggle_on replacement lists, each in the order the desktop applies them."""
+    m = re.search(r'wxBitmap\*\s*BitmapCache::load_svg\(', bitmap_cache_cpp)
+    if not m:
+        raise IconError(f"{BITMAP_CACHE}: cannot find BitmapCache::load_svg")
+    body, _ = _block(bitmap_cache_cpp, m.end())
+    end = body.find("nsvgParseFromFileWithReplace")
+    if end < 0:
+        raise IconError(f"{BITMAP_CACHE}: load_svg no longer calls nsvgParseFromFileWithReplace")
+    body = re.sub(r'//[^\n]*', '', body[:end])
+
+    def expect(pattern, what, pos):
+        found = re.compile(pattern).search(body, pos)
+        if not found:
+            raise IconError(f"{BITMAP_CACHE}: load_svg has changed shape; cannot find {what}")
+        return found
+
+    declared = expect(r'std::map<std::string,\s*std::string>\s+replaces\s*;', "the replaces map", 0)
+    dark_if = expect(r'if\s*\(\s*dark_mode\s*\)', "if (dark_mode)", declared.end())
+    common = assignments(body[declared.end():dark_if.start()])
+    dark_body, after_dark = _block(body, dark_if.end())
+    else_kw = expect(r'\s*else\s*', "the else of if (dark_mode)", after_dark)
+    if else_kw.start() != after_dark:
+        raise IconError(f"{BITMAP_CACHE}: load_svg has changed shape; if (dark_mode) has no else")
+    light_body, after_light = _block(body, else_kw.end())
+    toggle = expect(r'if\s*\(\s*strstr\(bitmap_name\.c_str\(\),\s*"toggle_on"\)\s*!=\s*NULL\s*&&\s*dark_mode\s*\)\s*'
+                    r'(replaces\[[^;]*;)', 'the toggle_on rule', after_light)
+    new_color = expect(r'if\s*\(\s*!new_color\.empty\(\)\s*\)', "the new_color rule", toggle.end())
+    rest = assignments(body[toggle.end():new_color.start()])
+    if rest:
+        raise IconError(f"{BITMAP_CACHE}: load_svg has replacements this script does not know: {rest}")
+
+    def ordered(pairs):
+        # Later assignments win; std::map applies them sorted by key (byte order).
+        table = dict(pairs)
+        return sorted(table.items(), key=lambda kv: kv[0].encode("utf-8"))
+
+    dark = common + assignments(dark_body)
+    return {
+        "light": ordered(common + assignments(light_body)),
+        "dark": ordered(dark),
+        "darkToggleOn": ordered(dark + assignments(toggle.group(1))),
+    }
+
+
+def icon_names(images_dir):
+    names = sorted(p.stem for p in Path(images_dir).glob("*.svg"))
+    if not names:
+        raise IconError(f"{images_dir}: no SVG files")
+    for name in names:
+        if not NAME.fullmatch(name):
+            raise IconError(f"{images_dir}/{name}.svg: unexpected characters in the name")
+    return names
+
+
+def render_module(names, tables):
+    lines = [
+        "// Generated by webui/tools/icons_build.py from resources/images and",
+        f"// {BITMAP_CACHE} (BitmapCache::load_svg). Do not edit.",
+        "",
+        "/** The desktop's icons, by file name without .svg. */",
+        "export type IconName =",
+    ]
+    lines += [f"  | {json.dumps(n)}" for n in names]
+    lines[-1] += ";"
+    lines += [
+        "",
+        "export const ICON_NAMES: readonly IconName[] = " + json.dumps(names, indent=2) + ";",
+        "",
+        "/**",
+        " * Text replacements the desktop applies to an icon's SVG source before drawing it, in order.",
+        " * darkToggleOn is used for icons whose name contains toggle_on; icons whose name contains",
+        " * printer_thumbnail are drawn unchanged.",
+        " */",
+        "export const ICON_REPLACEMENTS: Record<'light' | 'dark' | 'darkToggleOn', readonly (readonly [string, string])[]> = "
+        + json.dumps(tables, indent=2) + ";",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def build(source_root, icons_dir, module_file):
+    root = Path(source_root)
+    tables = replacement_tables((root / BITMAP_CACHE).read_text(encoding="utf-8"))
+    images = root / IMAGES
+    names = icon_names(images)
+    icons_dir = Path(icons_dir)
+    if icons_dir.exists():
+        shutil.rmtree(icons_dir)
+    icons_dir.mkdir(parents=True)
+    for name in names:
+        shutil.copyfile(images / f"{name}.svg", icons_dir / f"{name}.svg")
+    module_file = Path(module_file)
+    module_file.parent.mkdir(parents=True, exist_ok=True)
+    module_file.write_text(render_module(names, tables), encoding="utf-8")
+    return names, tables
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--source", default=REPO, help="root of the OrcaSlicer source tree")
+    parser.add_argument("--icons", required=True, help="directory to copy the SVG files to (replaced)")
+    parser.add_argument("--module", required=True, help="TypeScript module to write")
+    args = parser.parse_args(argv)
+    try:
+        names, _ = build(args.source, args.icons, args.module)
+    except (IconError, OSError) as e:
+        print(f"icons_build: {e}", file=sys.stderr)
+        return 1
+    print(f"icons_build: {len(names)} icons")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
