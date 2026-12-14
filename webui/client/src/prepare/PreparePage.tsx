@@ -97,7 +97,7 @@ export function PreparePage() {
       <PrinterDialog open={printerDialog} onClose={() => setPrinterDialog(false)} />
       <PrinterSettingsDialog
         open={printerSettings}
-        preset={state?.printer.selected ?? ''}
+        printer={state?.printer}
         onClose={() => setPrinterSettings(false)}
       />
     </div>

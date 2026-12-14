@@ -719,6 +719,163 @@
   color: var(--orca-text);
 }
 
+/* The preset box of a settings tab with the tab's save, reset and delete buttons beside it. */
+.preset-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.preset-row .preset-combo {
+  flex: 1;
+}
+
+.preset-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.preset-action {
+  display: grid;
+  place-items: center;
+  width: var(--orca-target);
+  height: var(--orca-target);
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.preset-action:hover {
+  background: var(--orca-button-bg-hover);
+  border-color: var(--orca-input-border);
+}
+
+.preset-action:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* The save, unsaved changes and delete dialogs. */
+.preset-dialog {
+  width: min(460px, 92vw);
+  padding: 0;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 6px;
+}
+
+.preset-dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.unsaved-dialog {
+  width: min(620px, 92vw);
+}
+
+.preset-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.preset-dialog-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.preset-dialog-input {
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.preset-dialog-input:focus {
+  border-color: var(--orca-accent);
+  outline: none;
+}
+
+/* The desktop draws the name's message in orange (SavePresetDialog's m_valid_label). */
+.preset-dialog-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: #ff6f00;
+  white-space: pre-line;
+}
+
+.preset-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.preset-dialog-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 72px;
+  height: 28px;
+  justify-content: center;
+  padding: 0 14px;
+  font: inherit;
+  color: var(--orca-text);
+  background: var(--orca-button-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.preset-dialog-primary {
+  color: #fff;
+  background: var(--orca-accent);
+  border-color: var(--orca-accent);
+}
+
+.preset-dialog-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.unsaved-dialog-message {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.unsaved-dialog-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.unsaved-dialog-list th,
+.unsaved-dialog-list td {
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--orca-separator);
+}
+
+.unsaved-dialog-list th {
+  font-weight: 400;
+  color: var(--orca-text-dim);
+}
+
+.unsaved-dialog-value {
+  color: var(--orca-label-modified);
+  overflow-wrap: anywhere;
+}
+
 .clone-dialog {
   min-width: min(360px, 92vw);
   padding: 0;

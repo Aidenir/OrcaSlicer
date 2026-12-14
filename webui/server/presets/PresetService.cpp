@@ -1,6 +1,7 @@
 #include "PresetService.hpp"
 
 #include "InstalledVendors.hpp"
+#include "PresetName.hpp"
 #include "events/EventBus.hpp"
 #include "http/HttpServer.hpp"
 
@@ -163,6 +164,62 @@ std::string diameter_string(double diameter)
 }
 
 const char* const EDITABLE_TYPES = "\"print\" or \"printer\"";
+
+PresetCollection* editable_collection(PresetBundle& bundle, const std::string& type)
+{
+    if (type == "print")
+        return &bundle.prints;
+    if (type == "printer")
+        return &bundle.printers;
+    return nullptr;
+}
+
+const PresetCollection* editable_collection(const PresetBundle& bundle, const std::string& type)
+{
+    return editable_collection(const_cast<PresetBundle&>(bundle), type);
+}
+
+// Whether the edited preset of `presets` may be left for the preset `name`, as the desktop's Tab::select_preset
+// asks before it switches (may_discard_current_dirty_preset). Changes of a printer cannot be transferred
+// (Tab::can_transfer_changes_to).
+bool may_leave_edited(const PresetCollection&   presets,
+                      const std::string&        name,
+                      PresetService::Unsaved    unsaved,
+                      std::string&              error,
+                      std::vector<std::string>* modified)
+{
+    if (!presets.current_is_dirty() || name == presets.get_selected_preset_name())
+        return true;
+    if (unsaved == PresetService::Unsaved::Refuse) {
+        if (modified != nullptr)
+            *modified = presets.current_dirty_options();
+        error = "Preset \"" + presets.get_edited_preset().name + "\" has unsaved changes.";
+        return false;
+    }
+    if (unsaved == PresetService::Unsaved::Transfer && presets.type() == Preset::TYPE_PRINTER) {
+        error = "The changes of a printer preset cannot be transferred to another printer preset.";
+        return false;
+    }
+    return true;
+}
+
+// Selects the preset `name` of `presets`, after may_leave_edited() agreed: drops the unsaved changes, or
+// with Transfer applies them to the preset selected (Tab::transfer_dirty_options, apply_config_from_cache).
+void select_leaving_edited(PresetCollection& presets, const std::string& name, PresetService::Unsaved unsaved)
+{
+    if (!presets.current_is_dirty() || name == presets.get_selected_preset_name()) {
+        presets.select_preset_by_name(name, false);
+        return;
+    }
+    const DynamicPrintConfig       edited = presets.get_edited_preset().config;
+    const std::vector<std::string> keys   = presets.current_dirty_options();
+    presets.discard_current_changes();
+    presets.select_preset_by_name(name, false);
+    if (unsaved == PresetService::Unsaved::Transfer) {
+        presets.get_edited_preset().config.apply_only(edited, keys);
+        presets.update_dirty();
+    }
+}
 
 } // namespace
 
@@ -336,7 +393,7 @@ std::string PresetService::cover_path(const std::string& vendor_id, const std::s
     return boost::filesystem::is_regular_file(path, ec) ? path.string() : std::string();
 }
 
-bool PresetService::select_variant(const std::string& variant, std::string& error)
+bool PresetService::select_variant(const std::string& variant, std::string& error, Unsaved unsaved, std::vector<std::string>* modified)
 {
     {
         std::lock_guard lock(m_mutex);
@@ -348,8 +405,10 @@ bool PresetService::select_variant(const std::string& variant, std::string& erro
             error = "The printer has no variant \"" + variant + "\".";
             return false;
         }
+        if (!may_leave_edited(b.printers, preset->name, unsaved, error, modified))
+            return false;
         preset->is_visible = true;
-        b.printers.select_preset_by_name(preset->name, false);
+        select_leaving_edited(b.printers, preset->name, unsaved);
         b.update_compatible(PresetSelectCompatibleType::Always);
         b.update_multi_material_filament_presets();
         save_selections();
@@ -358,18 +417,6 @@ bool PresetService::select_variant(const std::string& variant, std::string& erro
     return true;
 }
 
-namespace {
-
-PresetCollection* editable_collection(PresetBundle& bundle, const std::string& type)
-{
-    if (type == "print")
-        return &bundle.prints;
-    if (type == "printer")
-        return &bundle.printers;
-    return nullptr;
-}
-
-} // namespace
 
 bool PresetService::edited_config(const std::string& type, json& out, std::string& error) const
 {
@@ -443,7 +490,155 @@ bool PresetService::edit_config(const std::string& type, const json& changes, st
     return true;
 }
 
-bool PresetService::select(const std::string& type, const std::string& name, size_t slot, std::string& error)
+bool PresetService::check_name(const std::string& type, const std::string& name, json& out, std::string& error) const
+{
+    std::lock_guard         lock(m_mutex);
+    const PresetCollection* presets = editable_collection(*m_bundle, type);
+    if (presets == nullptr) {
+        error = std::string("The preset type is ") + EDITABLE_TYPES + ".";
+        return false;
+    }
+    const PresetNameCheck check  = check_preset_name(*presets, name);
+    const char*           status = check.status == PresetNameCheck::Status::Valid   ? "valid" :
+                                   check.status == PresetNameCheck::Status::Warning ? "warning" :
+                                                                                      "invalid";
+    out = {{"status", status}, {"reason", check.reason}, {"message", check.message}};
+    return true;
+}
+
+// As the desktop's Tab::save_preset, after its SavePresetDialog accepted the name.
+bool PresetService::save_preset(const std::string& type, const std::string& name_in, bool detach, std::string& error)
+{
+    {
+        std::lock_guard   lock(m_mutex);
+        PresetCollection* presets = editable_collection(*m_bundle, type);
+        if (presets == nullptr) {
+            error = std::string("The preset type is ") + EDITABLE_TYPES + ".";
+            return false;
+        }
+        std::string name = name_in;
+        if (name.empty())
+            name = presets->get_selected_preset_name();
+        if (const PresetNameCheck check = check_preset_name(*presets, name); check.status == PresetNameCheck::Status::Invalid) {
+            error = check.message;
+            return false;
+        }
+        const bool existed = presets->find_preset(name, false) != nullptr;
+        try {
+            presets->save_current_preset(name, detach);
+        } catch (const std::exception& ex) {
+            error = "Cannot save the preset \"" + name + "\": " + ex.what();
+            return false;
+        }
+        Preset* saved = presets->find_preset(name, false, true);
+        if (saved == nullptr || presets->get_selected_preset_name() != name) {
+            error = "Cannot save the preset \"" + name + "\".";
+            return false;
+        }
+        // What the desktop's preset sync reads, should this data directory be used by the desktop app.
+        saved->sync_info = existed ? "update" : "create";
+        saved->save_info();
+        // A saved preset can change which presets are compatible; keep the selected ones, as the desktop does.
+        m_bundle->update_compatible(PresetSelectCompatibleType::Never);
+        save_selections();
+    }
+    changed();
+    return true;
+}
+
+bool PresetService::discard_changes(const std::string& type, std::string& error)
+{
+    {
+        std::lock_guard   lock(m_mutex);
+        PresetCollection* presets = editable_collection(*m_bundle, type);
+        if (presets == nullptr) {
+            error = std::string("The preset type is ") + EDITABLE_TYPES + ".";
+            return false;
+        }
+        presets->discard_current_changes();
+        if (type == "printer")
+            m_bundle->update_compatible(PresetSelectCompatibleType::Never);
+    }
+    changed();
+    return true;
+}
+
+// As the desktop's Tab::delete_preset, then Tab::select_preset("", true).
+bool PresetService::delete_preset(
+    const std::string& type, const std::string& name, std::string& error, std::vector<std::string>* blocking, std::string* reason)
+{
+    {
+        std::lock_guard   lock(m_mutex);
+        PresetBundle&     b       = *m_bundle;
+        PresetCollection* presets = editable_collection(b, type);
+        if (presets == nullptr) {
+            error = std::string("The preset type is ") + EDITABLE_TYPES + ".";
+            return false;
+        }
+        Preset& selected = presets->get_selected_preset();
+        if (selected.name != name) {
+            error = "\"" + name + "\" is not the selected preset.";
+            return false;
+        }
+        if (!selected.can_overwrite()) {
+            error = "\"" + name + "\" is a system preset, which cannot be deleted.";
+            return false;
+        }
+        std::vector<std::string> others;
+        if (presets->get_preset_base(selected) == &selected) {
+            for (const Preset& other : *presets)
+                if (other.inherits() == selected.name)
+                    others.push_back(other.name);
+            if (!others.empty()) {
+                error = "Presets inherited by other presets cannot be deleted!";
+                if (blocking != nullptr)
+                    *blocking = std::move(others);
+                if (reason != nullptr)
+                    *reason = "inherited";
+                return false;
+            }
+            // The desktop deletes a custom printer's own processes and filaments along with it, after asking.
+            if (type == "printer") {
+                for (const Preset* preset : b.filaments.get_user_presets_for_printer(selected.name))
+                    others.push_back(preset->name);
+                for (const Preset* preset : b.prints.get_user_presets_for_printer(selected.name))
+                    others.push_back(preset->name);
+                if (!others.empty()) {
+                    error = "Presets are attached to this printer. Those presets would be deleted if the printer is deleted.";
+                    if (blocking != nullptr)
+                        *blocking = std::move(others);
+                    if (reason != nullptr)
+                        *reason = "attached";
+                    return false;
+                }
+            }
+        }
+
+        // The preset to select after: the parent, else the next visible preset (Tab::select_preset).
+        const std::string parent = selected.inherits();
+        presets->discard_current_changes();
+        try {
+            if (!presets->delete_current_preset()) {
+                error = "Cannot delete the preset \"" + name + "\".";
+                return false;
+            }
+        } catch (const std::exception& ex) {
+            error = "Cannot delete the preset \"" + name + "\": " + ex.what();
+            return false;
+        }
+        if (!parent.empty())
+            presets->select_preset_by_name(parent, false);
+        b.update_compatible(PresetSelectCompatibleType::Always);
+        if (type == "printer")
+            b.update_multi_material_filament_presets();
+        save_selections();
+    }
+    changed();
+    return true;
+}
+
+bool PresetService::select(
+    const std::string& type, const std::string& name, size_t slot, std::string& error, Unsaved unsaved, std::vector<std::string>* modified)
 {
     {
         std::lock_guard lock(m_mutex);
@@ -454,7 +649,9 @@ bool PresetService::select(const std::string& type, const std::string& name, siz
                 error = "No printer preset \"" + name + "\".";
                 return false;
             }
-            b.printers.select_preset_by_name(name, false);
+            if (!may_leave_edited(b.printers, name, unsaved, error, modified))
+                return false;
+            select_leaving_edited(b.printers, name, unsaved);
             // As the desktop's plater does when the printer changes: keep the process and filaments that
             // suit the new printer, replace the others.
             b.update_compatible(PresetSelectCompatibleType::Always);
@@ -465,7 +662,9 @@ bool PresetService::select(const std::string& type, const std::string& name, siz
                 error = "No process preset \"" + name + "\" for this printer.";
                 return false;
             }
-            b.prints.select_preset_by_name(name, false);
+            if (!may_leave_edited(b.prints, name, unsaved, error, modified))
+                return false;
+            select_leaving_edited(b.prints, name, unsaved);
         } else if (type == "filament") {
             const Preset* preset = b.filaments.find_preset(name);
             if (preset == nullptr || !preset->is_visible || !preset->is_compatible) {
@@ -570,6 +769,30 @@ DynamicPrintConfig PresetService::full_config() const
     return m_bundle->full_config();
 }
 
+namespace {
+
+// The "unsaved" member of a select request: what to do with the unsaved changes of the edited preset.
+bool parse_unsaved(const json& body, PresetService::Unsaved& unsaved)
+{
+    if (!body.contains("unsaved"))
+        return true;
+    if (body["unsaved"] == "discard")
+        unsaved = PresetService::Unsaved::Discard;
+    else if (body["unsaved"] == "transfer")
+        unsaved = PresetService::Unsaved::Transfer;
+    else
+        return false;
+    return true;
+}
+
+// A selection refused because the edited preset has unsaved changes: 409, with the changed settings.
+HttpResponse unsaved_changes(const std::string& message, const std::vector<std::string>& modified)
+{
+    return HttpResponse::json(409, json{{"error", "unsaved_changes"}, {"message", message}, {"modified", modified}}.dump());
+}
+
+} // namespace
+
 void PresetService::add_routes(HttpServer& server)
 {
     server.route("GET", "/api/v1/presets", [this](const HttpRequest&) { return HttpResponse::json(200, state().dump()); });
@@ -584,9 +807,13 @@ void PresetService::add_routes(HttpServer& server)
                 return HttpResponse::error(400, "bad_request", "\"slot\" is the filament slot's index.");
             slot = body["slot"].get<size_t>();
         }
-        std::string error;
-        if (!select(body["type"].get<std::string>(), body["name"].get<std::string>(), slot, error))
-            return HttpResponse::error(422, "invalid_preset", error);
+        Unsaved unsaved = Unsaved::Refuse;
+        if (!parse_unsaved(body, unsaved))
+            return HttpResponse::error(400, "bad_request", "\"unsaved\" is \"discard\" or \"transfer\".");
+        std::vector<std::string> modified;
+        std::string              error;
+        if (!select(body["type"].get<std::string>(), body["name"].get<std::string>(), slot, error, unsaved, &modified))
+            return modified.empty() ? HttpResponse::error(422, "invalid_preset", error) : unsaved_changes(error, modified);
         return HttpResponse::json(200, state().dump());
     });
 
@@ -594,9 +821,13 @@ void PresetService::add_routes(HttpServer& server)
         const json body = json::parse(req.body, nullptr, false);
         if (!body.is_object() || !body.contains("variant") || !body["variant"].is_string())
             return HttpResponse::error(400, "bad_request", "Expected {\"variant\"}.");
-        std::string error;
-        if (!select_variant(body["variant"].get<std::string>(), error))
-            return HttpResponse::error(422, "invalid_variant", error);
+        Unsaved unsaved = Unsaved::Refuse;
+        if (!parse_unsaved(body, unsaved))
+            return HttpResponse::error(400, "bad_request", "\"unsaved\" is \"discard\" or \"transfer\".");
+        std::vector<std::string> modified;
+        std::string              error;
+        if (!select_variant(body["variant"].get<std::string>(), error, unsaved, &modified))
+            return modified.empty() ? HttpResponse::error(422, "invalid_variant", error) : unsaved_changes(error, modified);
         return HttpResponse::json(200, state().dump());
     });
 
@@ -618,6 +849,57 @@ void PresetService::add_routes(HttpServer& server)
         json out;
         edited_config(req.params.at("type"), out, error);
         return HttpResponse::json(200, out.dump());
+    });
+
+    server.route("POST", "/api/v1/presets/{type}/check-name", [this](const HttpRequest& req) {
+        const json body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("name") || !body["name"].is_string())
+            return HttpResponse::error(400, "bad_request", "Expected {\"name\"}.");
+        json        out;
+        std::string error;
+        if (!check_name(req.params.at("type"), body["name"].get<std::string>(), out, error))
+            return HttpResponse::error(404, "not_found", error);
+        return HttpResponse::json(200, out.dump());
+    });
+
+    server.route("POST", "/api/v1/presets/{type}/save", [this](const HttpRequest& req) {
+        const json body = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+        if (!body.is_object() || (body.contains("name") && !body["name"].is_string()) || (body.contains("detach") && !body["detach"].is_boolean()))
+            return HttpResponse::error(400, "bad_request", "Expected {\"name\"?, \"detach\"?}.");
+        const std::string type = req.params.at("type");
+        std::string       error;
+        if (!save_preset(type, body.value("name", std::string()), body.value("detach", false), error))
+            return HttpResponse::error(type == "print" || type == "printer" ? 422 : 404, "invalid_name", error);
+        return HttpResponse::json(200, state().dump());
+    });
+
+    server.route("POST", "/api/v1/presets/{type}/discard", [this](const HttpRequest& req) {
+        std::string error;
+        if (!discard_changes(req.params.at("type"), error))
+            return HttpResponse::error(404, "not_found", error);
+        return HttpResponse::json(200, state().dump());
+    });
+
+    server.route("POST", "/api/v1/presets/{type}/delete", [this](const HttpRequest& req) {
+        const json body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("name") || !body["name"].is_string())
+            return HttpResponse::error(400, "bad_request", "Expected {\"name\"}.");
+        const std::string        type = req.params.at("type");
+        std::vector<std::string> blocking;
+        std::string              blocking_reason;
+        std::string              error;
+        if (!delete_preset(type, body["name"].get<std::string>(), error, &blocking, &blocking_reason)) {
+            if (type != "print" && type != "printer")
+                return HttpResponse::error(404, "not_found", error);
+            if (blocking.empty())
+                return HttpResponse::error(422, "invalid_preset", error);
+            return HttpResponse::json(409, json{{"error", "preset_in_use"},
+                                                {"reason", blocking_reason},
+                                                {"message", error},
+                                                {"presets", blocking}}
+                                               .dump());
+        }
+        return HttpResponse::json(200, state().dump());
     });
 
     server.route("GET", "/api/v1/printers/cover/{vendor}/{model}", [this](const HttpRequest& req) {

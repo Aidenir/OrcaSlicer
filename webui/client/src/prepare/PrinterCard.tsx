@@ -1,9 +1,10 @@
 import { useState } from 'react';
 
-import { printerCoverUrl, useSelectPreset, useSelectVariant, type PresetState } from '../api/presets';
+import { printerCoverUrl, type PresetState } from '../api/presets';
 import { useT } from '../i18n/store';
 import { Icon } from '../ui/Icon';
 import { PresetCombo } from './PresetCombo';
+import { usePresetSwitch } from './usePresetSwitch';
 
 interface Props {
   printer: PresetState['printer'];
@@ -27,13 +28,12 @@ const NOZZLE_TYPES: Record<string, string> = {
  */
 export function PrinterCard({ printer, busy, onAddRemove, onEdit }: Props) {
   const { t } = useT();
-  const select = useSelectPreset();
-  const variant = useSelectVariant();
+  const select = usePresetSwitch('printer', printer);
   const [coverFailed, setCoverFailed] = useState<string>();
   const model = printer.model;
   const cover = model?.cover ? printerCoverUrl(model.vendor, model.id) : undefined;
   const nozzleType = NOZZLE_TYPES[printer.nozzle_type];
-  const disabled = busy || select.isPending || variant.isPending;
+  const disabled = busy || select.isPending;
 
   return (
     <div className="printer-row">
@@ -61,7 +61,7 @@ export function PrinterCard({ printer, busy, onAddRemove, onEdit }: Props) {
           disabled={disabled}
           byVendor
           actions={[{ label: t('Select/Remove printers (system presets)'), onSelect: onAddRemove }]}
-          onSelect={(name) => select.mutate({ type: 'printer', name })}
+          onSelect={select.selectPreset}
         />
         <button
           type="button"
@@ -81,7 +81,7 @@ export function PrinterCard({ printer, busy, onAddRemove, onEdit }: Props) {
             aria-label={t('Variant')}
             value={printer.variant}
             disabled={disabled}
-            onChange={(e) => variant.mutate(e.target.value)}
+            onChange={(e) => select.selectVariant(e.target.value, e.target.value)}
           >
             {printer.variants.map((v) => (
               <option key={v} value={v}>
@@ -92,9 +92,8 @@ export function PrinterCard({ printer, busy, onAddRemove, onEdit }: Props) {
           <span className="variant-box-type">{nozzleType ? t(nozzleType) : '-'}</span>
         </label>
       )}
-      {(select.isError || variant.isError) && (
-        <p className="sidebar-error printer-row-error">{(select.error ?? variant.error)?.message}</p>
-      )}
+      {select.error && <p className="sidebar-error printer-row-error">{select.error.message}</p>}
+      {select.dialogs}
     </div>
   );
 }
