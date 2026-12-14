@@ -34,6 +34,17 @@ ctest --test-dir build/webui -C Release --output-on-failure
 
 ### With Docker
 
+To build the image from this source tree, from the repository's root:
+
+```bash
+docker build -f webui/docker/Dockerfile.build -t orca-web .
+docker run --rm -p 8080:8080 -v orca-web-data:/data orca-web
+```
+
+The first build compiles OrcaSlicer's dependencies, which takes an hour or more; Docker keeps them,
+and rebuilds them only when `deps/` changes. The steps are in
+[docker/Dockerfile.build](docker/Dockerfile.build).
+
 CI builds an image of `orca-server` with the client and the resources on every push of `webui/`.
 On `webui/main` it is pushed to `ghcr.io/<owner>/orcaslicer-webui:main`; every run also keeps it for
 a week as the artifact `orca-web-image` (Actions page of the run):

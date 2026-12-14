@@ -1,0 +1,13 @@
+# The build context of Dockerfile.build: the source tree without what builds and checkouts add.
+.git
+**/node_modules
+/build
+/build-*
+/build_*
+/deps/build
+/deps/DL_CACHE
+/webui/client/dist
+/webui/client/test-results
+/webui/client/playwright-report
+**/__pycache__
+**/.DS_Store

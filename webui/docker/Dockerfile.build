@@ -1,0 +1,67 @@
+# syntax=docker/dockerfile:1
+#
+# orca-server and the web client, built from this source tree. From the repository's root:
+#
+#   docker build -f webui/docker/Dockerfile.build -t orca-web .
+#   docker run --rm -p 8080:8080 -v orca-web-data:/data orca-web
+#
+# then open http://localhost:8080. The first build compiles OrcaSlicer's dependencies (deps/), which
+# takes an hour or more; Docker keeps that layer, and rebuilds it only when deps/ changes. The server
+# has no login yet: publish the port only on a network you trust.
+#
+# webui/docker/Dockerfile packages the same files when CI has already built them.
+
+# --- System packages, then OrcaSlicer's dependencies, as ./build_linux.sh builds them --------------
+FROM ubuntu:24.04 AS deps
+ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-c"]
+RUN apt-get update && apt-get install -y --no-install-recommends sudo ca-certificates curl tar lsb-release
+WORKDIR /src
+COPY build_linux.sh version.inc ./
+COPY scripts/linux.d scripts/linux.d
+RUN ./build_linux.sh -ur
+COPY cmake cmake
+COPY deps deps
+RUN ./build_linux.sh -drlL
+
+# --- orca-server -----------------------------------------------------------------------------------
+FROM deps AS server
+COPY . .
+RUN cmake -S . -B build -G "Ninja Multi-Config" \
+        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+        -DSLIC3R_GUI=OFF -DSLIC3R_PCH=OFF -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=OFF \
+    && cmake --build build --config Release --target orca-server \
+    && mkdir -p /out/bin \
+    && cp build/webui/server/Release/orca-server /out/bin/ \
+    && strip /out/bin/orca-server
+# The packages of the shared libraries it links, for the runtime image to install.
+RUN for lib in $(ldd /out/bin/orca-server | awk '$3 ~ /^\// { print $3 }'); do \
+        dpkg -S "$lib" 2>/dev/null || dpkg -S "$(realpath "$lib")" 2>/dev/null || dpkg -S "${lib#/usr}" 2>/dev/null || true; \
+    done | cut -d: -f1 | sort -u > /out/packages.txt \
+    && cat /out/packages.txt
+
+# --- The web client --------------------------------------------------------------------------------
+FROM node:22-bookworm AS client
+WORKDIR /src
+# What the client's generators read: the API description, the catalogs, the desktop's colours, icons
+# and fonts.
+COPY webui webui
+COPY localization/i18n localization/i18n
+COPY resources/images resources/images
+COPY resources/fonts resources/fonts
+COPY src/slic3r/GUI src/slic3r/GUI
+RUN cd webui/client && npm ci && npm run build
+
+# --- The image -------------------------------------------------------------------------------------
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+COPY --from=server /out/packages.txt /tmp/packages.txt
+RUN apt-get update \
+    && xargs -a /tmp/packages.txt apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* /tmp/packages.txt
+COPY --from=server /out/bin/orca-server /opt/orca/bin/orca-server
+COPY --from=client /src/webui/client/dist /opt/orca/bin/www
+COPY resources /opt/orca/resources
+VOLUME /data
+EXPOSE 8080
+ENTRYPOINT ["/opt/orca/bin/orca-server", "--listen", "0.0.0.0:8080", "--datadir", "/data"]
