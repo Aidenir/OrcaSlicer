@@ -23,7 +23,7 @@ Instead of building the dependencies, a Linux x64 machine can fetch the ones CI 
 as CI does (`-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++`).
 
 `ORCA_BUILD_WEBUI_TESTS` follows `BUILD_TESTS` unless set. `webui_server_tests` link only the HTTP
-layer (`server/http`), not libslic3r; `webui_schema_tests` check the schema against libslic3r; `webui_toolpaths_tests` the toolpath format
+layer, the event bus and the job registry, not libslic3r; `webui_schema_tests` check the schema against libslic3r; `webui_toolpaths_tests` the toolpath format
 ([protocol/binary.md](protocol/binary.md)), and `webui_toolpath_export_tests` the toolpaths of a slice.
 
 ```bash
@@ -51,7 +51,8 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | Path | What |
 |---|---|
 | `server/main.cpp` | Options, libslic3r directory set-up, start and stop. |
-| `server/http/` | HTTP front on Boost.Beast: API routes under `/api/`, static files for everything else. No libslic3r. |
+| `server/http/` | HTTP front on Boost.Beast: API routes under `/api/` (with `{name}` path parameters), WebSocket endpoints, static files for everything else. No libslic3r. |
+| `server/events/` | The event bus at `/api/v1/events` and the job registry at `/api/v1/jobs` ([protocol/events.md](protocol/events.md)). No libslic3r. |
 | `server/schema/` | The settings schema built from libslic3r's option table ([protocol/config-schema.md](protocol/config-schema.md)). |
 | `server/services/` | API endpoints: `GET /api/v1/health` (version, number of settings libslic3r knows), `GET /api/v1/schema/config`. |
 | `server/www/` | Placeholder page, served when no client build is given. |

@@ -31,8 +31,112 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ConfigSchema"
+  /api/v1/jobs:
+    get:
+      operationId: listJobs
+      summary: The running jobs and the latest finished ones, oldest first.
+      responses:
+        "200":
+          description: The jobs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Job"
+  /api/v1/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/JobId"
+    get:
+      operationId: getJob
+      summary: One job.
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/jobs/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/JobId"
+    post:
+      operationId: cancelJob
+      summary: Asks a running job to stop. It ends as cancelled once its work has stopped (job.finished).
+      responses:
+        "202":
+          description: Cancelling; the job as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The job has finished.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
+  parameters:
+    JobId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    NotFound:
+      description: No such resource.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
   schemas:
+    Job:
+      description: Long-running work, such as slicing a plate (webui/protocol/events.md).
+      type: object
+      required: [id, kind, info, state, percent, message, warnings, created]
+      properties:
+        id:
+          type: string
+        kind:
+          description: What the job does, such as slice.
+          type: string
+        info:
+          description: What the client needs to show the job; its shape depends on the kind.
+          type: object
+          additionalProperties: true
+        state:
+          type: string
+          enum: [running, done, failed, cancelled]
+        percent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        message:
+          description: What the job is doing now.
+          type: string
+        warnings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        created:
+          description: When the job started, in milliseconds since the Unix epoch.
+          type: integer
+        result:
+          description: What a job that is done produced; its shape depends on the kind.
+        error:
+          description: Why a failed job failed.
+          type: string
     Error:
       description: Body of every error response.
       type: object

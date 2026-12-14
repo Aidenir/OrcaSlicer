@@ -2,7 +2,9 @@
 
 #include "StaticFiles.hpp"
 
+#include <boost/asio/buffer.hpp>
 #include <boost/asio/dispatch.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address.hpp>
@@ -10,7 +12,9 @@
 #include <boost/asio/socket_base.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/beast/core/error.hpp>
+#include <boost/beast/core/buffers_to_string.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/core/stream_traits.hpp>
 #include <boost/beast/core/tcp_stream.hpp>
 #include <boost/beast/http/error.hpp>
 #include <boost/beast/http/field.hpp>
@@ -21,8 +25,12 @@
 #include <boost/beast/http/string_body.hpp>
 #include <boost/beast/http/verb.hpp>
 #include <boost/beast/http/write.hpp>
+#include <boost/beast/websocket/rfc6455.hpp>
+#include <boost/beast/websocket/stream.hpp>
+#include <boost/beast/websocket/stream_base.hpp>
 #include <nlohmann/json.hpp>
 
+#include <deque>
 #include <exception>
 #include <fstream>
 #include <iterator>
@@ -39,6 +47,7 @@ namespace Slic3r { namespace Web {
 namespace net   = boost::asio;
 namespace beast = boost::beast;
 namespace http  = boost::beast::http;
+namespace ws    = boost::beast::websocket;
 using tcp       = boost::asio::ip::tcp;
 
 using BeastRequest  = http::request<http::string_body>;
@@ -59,6 +68,23 @@ std::optional<std::string> read_file(const std::filesystem::path& path)
     return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
 }
 
+std::vector<std::string> split_path(const std::string& path)
+{
+    std::vector<std::string> segments;
+    size_t                   start = 0;
+    while (start <= path.size()) {
+        const size_t end = std::min(path.find('/', start), path.size());
+        segments.push_back(path.substr(start, end - start));
+        start = end + 1;
+    }
+    return segments;
+}
+
+bool is_parameter(const std::string& segment)
+{
+    return segment.size() > 2 && segment.front() == '{' && segment.back() == '}';
+}
+
 } // namespace
 
 // Owns the io_context, so every pending handler, and with it every Session, goes before the rest of it.
@@ -67,6 +93,13 @@ struct HttpServer::Impl
     Options                                   options;
     std::optional<StaticFiles>                static_files;
     std::map<std::string, std::map<std::string, Handler>> routes; // path → method → handler
+    struct PatternRoute
+    {
+        std::vector<std::string>       segments; // "{name}" for a parameter
+        std::map<std::string, Handler> methods;
+    };
+    std::vector<PatternRoute>                 pattern_routes; // in the order they were added
+    std::map<std::string, WebSocketHandler>   websockets;     // path → handler
     net::io_context                           ioc;
     net::executor_work_guard<net::io_context::executor_type> work{ioc.get_executor()};
     tcp::acceptor                             acceptor{ioc};
@@ -89,10 +122,121 @@ struct HttpServer::Impl
     void do_accept();
     BeastResponse handle(BeastRequest&& request) const;
     HttpResponse  handle_api(const BeastRequest& request) const;
+    // The handlers for a path, with its parameters; nullptr when no route matches.
+    const std::map<std::string, Handler>* find_route(const std::string& path, std::map<std::string, std::string>& params) const;
     HttpResponse  handle_static(const BeastRequest& request) const;
 };
 
 namespace {
+
+// A connection after its WebSocket handshake. Everything runs on the connection's strand; send()
+// and close() post onto it from other threads.
+class WebSocketSession : public WebSocketConnection, public std::enable_shared_from_this<WebSocketSession>
+{
+public:
+    WebSocketSession(tcp::socket&& socket, const HttpServer::Impl* server, const WebSocketHandler* handler, std::string query)
+        : m_ws(std::move(socket)), m_server(server), m_handler(handler), m_query(std::move(query))
+    {}
+
+    void run(BeastRequest&& request)
+    {
+        // The HTTP read timeout no longer applies: the stream pings an idle client instead.
+        beast::get_lowest_layer(m_ws).expires_never();
+        m_ws.set_option(ws::stream_base::timeout::suggested(beast::role_type::server));
+        m_ws.set_option(ws::stream_base::decorator([](ws::response_type& res) { res.set(http::field::server, "orca-server"); }));
+        auto req = std::make_shared<BeastRequest>(std::move(request));
+        m_ws.async_accept(*req, [self = shared_from_this(), req](beast::error_code ec) {
+            if (ec)
+                return;
+            self->m_open = true;
+            if (self->m_handler->on_open)
+                self->m_handler->on_open(self);
+            self->do_read();
+        });
+    }
+
+    void send(std::string text) override
+    {
+        net::post(m_ws.get_executor(), [self = shared_from_this(), text = std::move(text)]() mutable {
+            if (!self->m_open || self->m_closing)
+                return;
+            if (self->m_queue.size() >= self->m_server->options.max_queued)
+                return self->start_close(ws::close_code::try_again_later);
+            self->m_queue.push_back(std::move(text));
+            if (self->m_queue.size() == 1)
+                self->do_write();
+        });
+    }
+
+    void close() override
+    {
+        net::post(m_ws.get_executor(), [self = shared_from_this()] { self->start_close(ws::close_code::normal); });
+    }
+
+    std::string query() const override { return m_query; }
+
+private:
+    void do_read()
+    {
+        m_ws.async_read(m_buffer, [self = shared_from_this()](beast::error_code ec, std::size_t) {
+            if (ec)
+                return self->finish();
+            if (self->m_handler->on_message)
+                self->m_handler->on_message(self, beast::buffers_to_string(self->m_buffer.data()));
+            self->m_buffer.consume(self->m_buffer.size());
+            self->do_read();
+        });
+    }
+
+    void do_write()
+    {
+        m_ws.text(true);
+        m_ws.async_write(net::buffer(m_queue.front()), [self = shared_from_this()](beast::error_code ec, std::size_t) {
+            self->m_queue.pop_front();
+            if (ec)
+                return self->m_queue.clear();
+            if (!self->m_queue.empty())
+                self->do_write();
+            else if (self->m_closing)
+                self->do_close();
+        });
+    }
+
+    // One write at a time, a close included: the close waits for the message being written.
+    void start_close(ws::close_code code)
+    {
+        if (!m_open || m_closing)
+            return;
+        m_closing    = true;
+        m_close_code = code;
+        if (m_queue.empty())
+            return do_close();
+        m_queue.erase(m_queue.begin() + 1, m_queue.end());
+    }
+
+    void do_close()
+    {
+        m_ws.async_close(m_close_code, [self = shared_from_this()](beast::error_code) {});
+    }
+
+    // The read loop ends when the connection does, whichever side closed it.
+    void finish()
+    {
+        m_open = false;
+        if (m_handler->on_close)
+            m_handler->on_close(shared_from_this());
+    }
+
+    ws::stream<beast::tcp_stream> m_ws;
+    const HttpServer::Impl*       m_server;
+    const WebSocketHandler*       m_handler;
+    std::string                   m_query;
+    beast::flat_buffer            m_buffer;
+    std::deque<std::string>       m_queue;
+    bool                          m_open    = false;
+    bool                          m_closing = false;
+    ws::close_code                m_close_code = ws::close_code::normal;
+};
 
 // One connection. It reads a request, writes the reply, and repeats while the client keeps it alive.
 class Session : public std::enable_shared_from_this<Session>
@@ -131,6 +275,17 @@ private:
         }
         if (ec)
             return do_close();
+        if (ws::is_upgrade(m_parser->get())) {
+            const std::string target(m_parser->get().target());
+            const size_t      query_at = target.find('?');
+            const auto        handler  = m_server->websockets.find(target.substr(0, query_at));
+            if (handler != m_server->websockets.end()) {
+                const std::string query = query_at == std::string::npos ? std::string() : target.substr(query_at + 1);
+                std::make_shared<WebSocketSession>(m_stream.release_socket(), m_server, &handler->second, query)
+                    ->run(m_parser->release());
+                return;
+            }
+        }
         send(m_server->handle(m_parser->release()));
     }
 
@@ -214,21 +369,52 @@ HttpResponse HttpServer::Impl::handle_api(const BeastRequest& request) const
     req.content_type = std::string(request[http::field::content_type]);
     req.body         = request.body();
 
-    const auto by_path = routes.find(req.path);
-    if (by_path == routes.end())
+    const std::map<std::string, Handler>* methods = find_route(req.path, req.params);
+    if (methods == nullptr) {
+        if (websockets.count(req.path) != 0)
+            return HttpResponse::error(426, "upgrade_required", req.path + " takes WebSocket connections only.");
         return HttpResponse::error(404, "not_found", "No API endpoint at " + req.path + ".");
+    }
     // HEAD is answered by the GET handler, without the body.
     const std::string method  = req.method == "HEAD" ? "GET" : req.method;
-    const auto        handler = by_path->second.find(method);
-    if (handler == by_path->second.end()) {
+    const auto        handler = methods->find(method);
+    if (handler == methods->end()) {
         std::string allow;
-        for (const auto& [m, h] : by_path->second)
+        for (const auto& [m, h] : *methods)
             allow += (allow.empty() ? "" : ", ") + m + (m == "GET" ? ", HEAD" : "");
         HttpResponse reply = HttpResponse::error(405, "method_not_allowed", req.method + " is not allowed on " + req.path + ".");
         reply.headers.emplace_back("Allow", allow);
         return reply;
     }
     return handler->second(req);
+}
+
+const std::map<std::string, HttpServer::Handler>* HttpServer::Impl::find_route(const std::string& path,
+                                                                            std::map<std::string, std::string>& params) const
+{
+    if (const auto exact = routes.find(path); exact != routes.end())
+        return &exact->second;
+    const std::vector<std::string> segments = split_path(path);
+    for (const PatternRoute& route : pattern_routes) {
+        if (route.segments.size() != segments.size())
+            continue;
+        std::map<std::string, std::string> found;
+        bool                               match = true;
+        for (size_t i = 0; match && i < segments.size(); ++i) {
+            if (!is_parameter(route.segments[i])) {
+                match = route.segments[i] == segments[i];
+            } else if (const auto value = percent_decode(segments[i]); value && !value->empty()) {
+                found[route.segments[i].substr(1, route.segments[i].size() - 2)] = *value;
+            } else {
+                match = false;
+            }
+        }
+        if (match) {
+            params = std::move(found);
+            return &route.methods;
+        }
+    }
+    return nullptr;
 }
 
 HttpResponse HttpServer::Impl::handle_static(const BeastRequest& request) const
@@ -253,7 +439,21 @@ HttpServer::~HttpServer() { stop(); }
 
 void HttpServer::route(const std::string& method, const std::string& path, Handler handler)
 {
-    m_impl->routes[path][method] = std::move(handler);
+    std::vector<std::string> segments = split_path(path);
+    if (std::none_of(segments.begin(), segments.end(), is_parameter)) {
+        m_impl->routes[path][method] = std::move(handler);
+        return;
+    }
+    auto& patterns = m_impl->pattern_routes;
+    auto  same     = std::find_if(patterns.begin(), patterns.end(), [&](const Impl::PatternRoute& r) { return r.segments == segments; });
+    if (same == patterns.end())
+        same = patterns.insert(patterns.end(), Impl::PatternRoute{std::move(segments), {}});
+    same->methods[method] = std::move(handler);
+}
+
+void HttpServer::websocket(const std::string& path, WebSocketHandler handler)
+{
+    m_impl->websockets[path] = std::move(handler);
 }
 
 bool HttpServer::start(std::string& error)

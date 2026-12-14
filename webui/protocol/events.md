@@ -1,0 +1,52 @@
+# Events
+
+The server tells the client what changes, without being asked, over one WebSocket at
+`/api/v1/events`. The client sends nothing on it. A plain HTTP request there answers 426.
+
+## Messages
+
+Each message is a JSON object:
+
+```json
+{"seq": 12, "type": "job.progress", "data": {"id": "3", "percent": 40, "message": "Generating perimeters"}}
+```
+
+`seq` numbers the events from 1 in the order the server published them; every client sees the same
+numbers in the same order.
+
+## Connecting and catching up
+
+On connecting, a client is sent `hello`, with the number of the latest event:
+
+```json
+{"seq": 12, "type": "hello", "data": {"resync": false}}
+```
+
+`hello` is not an event: it does not take a number of its own. A client that reconnects passes the
+last number it saw, `/api/v1/events?since=12`. The server then sends the events it missed, in order,
+before `hello`, so a client knows it is up to date once `hello` arrives. The server keeps only the
+latest events (512). When some of the missed ones are gone, or `since` is from an earlier run of
+the server, `hello` says `"resync": true` and nothing is replayed: the client fetches the state it
+shows afresh, as on its first connection.
+
+A client that reads too slowly, more than 1024 messages behind, is disconnected with close code
+1013 (try again later); it reconnects with `since` like any other.
+
+## Types
+
+### Jobs
+
+Long-running work the client starts and watches, such as slicing a plate. A job is also read and
+cancelled over REST: `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, `POST /api/v1/jobs/{id}/cancel`
+([openapi.yaml](openapi.yaml)); `data` of `job.started` and `job.finished` is the job as those return
+it.
+
+| Type | `data` |
+|---|---|
+| `job.started` | the job, `state` `running` |
+| `job.progress` | `id`, `percent` (0–100), `message`. Sent at most every 50 ms, besides changes of message, so the last percent before `job.finished` may not be sent. |
+| `job.warning` | `id`, `warning`: an object whose shape depends on the job's kind |
+| `job.finished` | the job, `state` `done` (with `result`), `failed` (with `error`) or `cancelled` |
+
+Cancelling asks the job's work to stop. It ends as `cancelled` once it has, or as `done` if it
+finished first.

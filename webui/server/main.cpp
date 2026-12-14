@@ -8,6 +8,8 @@
 #define NANOSVGRAST_IMPLEMENTATION
 #include "nanosvg/nanosvgrast.h"
 
+#include "events/EventBus.hpp"
+#include "events/JobRegistry.hpp"
 #include "http/HttpServer.hpp"
 #include "services/HealthService.hpp"
 #include "services/SchemaService.hpp"
@@ -165,7 +167,13 @@ int main(int argc, char** argv)
     fs::create_directories(temp, ec);
     set_temporary_dir(temp.u8string());
 
+    // Before the server, so that they outlive its connections.
+    Web::EventBus    events;
+    Web::JobRegistry jobs(events);
+
     Web::HttpServer server(http);
+    server.websocket("/api/v1/events", events.websocket_handler());
+    jobs.add_routes(server);
     Web::register_health_service(server);
     Web::register_schema_service(server);
 

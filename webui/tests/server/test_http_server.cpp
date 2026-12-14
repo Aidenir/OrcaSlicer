@@ -1,4 +1,5 @@
 #include "http/HttpServer.hpp"
+#include "http_test_client.hpp"
 #include "webui_test_utils.hpp"
 
 #include <boost/asio/connect.hpp>
@@ -28,44 +29,10 @@ namespace beast = boost::beast;
 namespace http  = boost::beast::http;
 using tcp       = boost::asio::ip::tcp;
 
+using webui_test::fetch;
+using webui_test::Reply;
+
 namespace {
-
-struct Reply
-{
-    unsigned    status = 0;
-    std::string content_type;
-    std::string allow;
-    std::string content_length;
-    std::string body;
-};
-
-// One request over a fresh connection to the server on 127.0.0.1.
-Reply fetch(uint16_t port, http::verb method, const std::string& target, const std::string& body = {})
-{
-    boost::asio::io_context ioc;
-    beast::tcp_stream       stream(ioc);
-    stream.connect(tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port));
-
-    http::request<http::string_body> req{method, target, 11};
-    req.set(http::field::host, "127.0.0.1");
-    if (!body.empty())
-        req.set(http::field::content_type, "application/json");
-    req.body() = body;
-    req.prepare_payload();
-    http::write(stream, req);
-
-    beast::flat_buffer                        buffer;
-    http::response_parser<http::string_body> parser;
-    parser.body_limit(64u << 20);
-    parser.skip(method == http::verb::head);
-    http::read(stream, buffer, parser);
-    const auto& res = parser.get();
-
-    beast::error_code ec;
-    stream.socket().shutdown(tcp::socket::shutdown_both, ec);
-    return {res.result_int(), std::string(res[http::field::content_type]), std::string(res[http::field::allow]),
-            std::string(res[http::field::content_length]), res.body()};
-}
 
 // A running server with a static root and a few API routes.
 struct RunningServer
@@ -89,6 +56,13 @@ struct RunningServer
         server->route("POST", "/api/v1/echo", [](const HttpRequest& req) {
             return HttpResponse{201, req.content_type, req.body, {}};
         });
+        server->route("GET", "/api/v1/items/{id}", [](const HttpRequest& req) {
+            return HttpResponse::json(200, nlohmann::json{{"id", req.params.at("id")}}.dump());
+        });
+        server->route("POST", "/api/v1/items/{id}/parts/{part}", [](const HttpRequest& req) {
+            return HttpResponse::json(200, nlohmann::json{{"id", req.params.at("id")}, {"part", req.params.at("part")}}.dump());
+        });
+        server->route("GET", "/api/v1/items/all", [](const HttpRequest&) { return HttpResponse::json(200, R"({"all":true})"); });
         server->route("GET", "/api/v1/broken", [](const HttpRequest&) -> HttpResponse { throw std::runtime_error("it broke"); });
 
         std::string error;
@@ -238,4 +212,42 @@ TEST_CASE("Stop can be called twice and the port is free afterwards", "[HttpServ
     std::string error;
     CHECK(again.start(error));
     again.stop();
+}
+
+TEST_CASE("A {name} segment of a route matches any one segment and is passed decoded", "[HttpServer]")
+{
+    RunningServer s;
+    Reply         reply = fetch(s.port(), http::verb::get, "/api/v1/items/a%20b");
+    CHECK(reply.status == 200);
+    CHECK(nlohmann::json::parse(reply.body)["id"] == "a b");
+
+    reply = fetch(s.port(), http::verb::post, "/api/v1/items/7/parts/x");
+    CHECK(reply.status == 200);
+    const auto json = nlohmann::json::parse(reply.body);
+    CHECK(json["id"] == "7");
+    CHECK(json["part"] == "x");
+}
+
+TEST_CASE("A route without parameters wins over one with", "[HttpServer]")
+{
+    RunningServer s;
+    const Reply   reply = fetch(s.port(), http::verb::get, "/api/v1/items/all");
+    CHECK(reply.status == 200);
+    CHECK(nlohmann::json::parse(reply.body)["all"] == true);
+}
+
+TEST_CASE("A parameter does not match an empty segment, nor more than one", "[HttpServer]")
+{
+    RunningServer s;
+    CHECK(fetch(s.port(), http::verb::get, "/api/v1/items/").status == 404);
+    CHECK(fetch(s.port(), http::verb::get, "/api/v1/items/1/2").status == 404);
+    CHECK(fetch(s.port(), http::verb::get, "/api/v1/items/%zz").status == 404);
+}
+
+TEST_CASE("Another method on a route with parameters answers 405", "[HttpServer]")
+{
+    RunningServer s;
+    const Reply   reply = fetch(s.port(), http::verb::delete_, "/api/v1/items/7");
+    CHECK(reply.status == 405);
+    CHECK(reply.allow == "GET, HEAD");
 }

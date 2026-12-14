@@ -1,10 +1,12 @@
+import { cancelJob, latestRunning, useJobs } from '../api/jobs';
 import { useHealth } from '../api/queries';
 import { useT } from '../i18n/store';
 
-/** The connection to orca-server, and which build it is. */
+/** The connection to orca-server, which build it is, and the job it is working on. */
 export function StatusBar() {
   const { t } = useT();
   const health = useHealth();
+  const job = useJobs((state) => latestRunning(state.jobs));
 
   const [state, text] = health.isPending
     ? (['connecting', t('Connecting...')] as const)
@@ -18,6 +20,24 @@ export function StatusBar() {
         <span className="statusbar-dot" aria-hidden="true" />
         {text}
       </span>
+      {job && (
+        <span className="statusbar-job">
+          <progress max={100} value={job.percent} aria-label={job.message} />
+          <span className="statusbar-job-message">{job.message}</span>
+          <span className="statusbar-job-percent">{job.percent}%</span>
+          <button
+            type="button"
+            className="statusbar-job-cancel"
+            onClick={() => {
+              cancelJob(job.id).catch(() => {
+                // Finished meanwhile: job.finished says so.
+              });
+            }}
+          >
+            {t('Cancel')}
+          </button>
+        </span>
+      )}
       {health.data && (
         <span className="statusbar-version">
           {health.data.app} {health.data.version}

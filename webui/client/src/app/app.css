@@ -158,3 +158,36 @@ body {
 .statusbar-version {
   margin-left: auto;
 }
+
+.statusbar-job {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.statusbar-job progress {
+  width: 120px;
+  height: 6px;
+  accent-color: var(--orca-accent);
+}
+
+.statusbar-job-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusbar-job-cancel {
+  padding: 0 8px;
+  font: inherit;
+  color: var(--orca-text);
+  background: var(--orca-button-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.statusbar-job-cancel:hover {
+  background: var(--orca-button-bg-hover);
+}

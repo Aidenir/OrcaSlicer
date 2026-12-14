@@ -1,3 +1,4 @@
+import { useServerEvents } from '../api/serverEvents';
 import { StatusBar } from './StatusBar';
 import { TopBar } from './TopBar';
 import { useTab } from './routes';
@@ -6,6 +7,7 @@ import { useApplyTheme } from './theme';
 
 export function App() {
   useApplyTheme();
+  useServerEvents();
   const tab = useTab();
   const label = useTabLabel();
   return (
