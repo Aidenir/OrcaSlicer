@@ -56,3 +56,10 @@ finished first.
 | Type | `data` |
 |---|---|
 | `presets.changed` | `{}`. The selection or the installed printers changed; `GET /api/v1/presets` has the new state. |
+
+### Projects
+
+| Type | `data` |
+|---|---|
+| `project.changed` | `id`, `revision`. A project was opened or changed; `GET /api/v1/projects/{id}` has its scene graph. |
+| `project.removed` | `id`. A project was closed. |

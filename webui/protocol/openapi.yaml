@@ -187,9 +187,176 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      summary: The open projects.
+      responses:
+        "200":
+          description: The projects.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projects]
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, revision]
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        revision:
+                          type: integer
+    post:
+      operationId: createProject
+      summary: Opens a new, empty project. Publishes project.changed.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+      responses:
+        "201":
+          description: The new project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/v1/projects/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProject
+      summary: A project's scene graph.
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: closeProject
+      summary: Closes a project. Publishes project.removed.
+      responses:
+        "204":
+          description: Closed.
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/import:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: filename
+        in: query
+        required: true
+        description: The file's name; its extension tells its format (stl, obj, 3mf, step, …).
+        schema:
+          type: string
+    post:
+      operationId: importFile
+      summary: >
+        Adds the objects of a model file, the request's body, to the project. Objects are arranged on as
+        many plates as they need; a project file (3MF) opened into an empty project keeps its layout and
+        plates. Publishes project.changed.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The project after the import.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: The file could not be read as a model, or has no objects.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/arrange:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: arrangeProject
+      summary: Arranges every object on as many plates as they need. Publishes project.changed.
+      responses:
+        "200":
+          description: The project after arranging.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/objects/{index}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: index
+        in: path
+        required: true
+        description: The object's index in Project.objects.
+        schema:
+          type: integer
+          minimum: 0
+    delete:
+      operationId: deleteObject
+      summary: Deletes an object. Publishes project.changed.
+      responses:
+        "200":
+          description: The project after the deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/blobs/{hash}:
+    parameters:
+      - name: hash
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getBlob
+      summary: Immutable binary data named by its content hash, such as a mesh (binary.md). Cacheable for good.
+      responses:
+        "200":
+          description: The blob.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
-    JobId:
+    ProjectId:
       name: id
       in: path
       required: true
@@ -209,6 +376,106 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    Matrix4:
+      description: A 4×4 transformation matrix, column-major, as WebGL takes it.
+      type: array
+      items:
+        type: number
+      minItems: 16
+      maxItems: 16
+    Point3:
+      type: array
+      items:
+        type: number
+      minItems: 3
+      maxItems: 3
+    Project:
+      description: >
+        A project's scene graph. Plates lie in the desktop's grid: plate i is the printer's bed moved by
+        its offset. An object's volumes are drawn with each of its instances' transforms.
+      type: object
+      required: [id, name, revision, plates, objects]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        revision:
+          description: Grows with every change of the project.
+          type: integer
+        plates:
+          type: array
+          items:
+            type: object
+            required: [index, offset]
+            properties:
+              index:
+                description: From 0.
+                type: integer
+              offset:
+                description: Where this plate lies from the first, in millimetres.
+                $ref: "#/components/schemas/Point2"
+        objects:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelObject"
+    ModelObject:
+      type: object
+      required: [id, name, volumes, instances]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        volumes:
+          type: array
+          items:
+            type: object
+            required: [id, name, type, mesh, transform, extruder]
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+              type:
+                type: string
+                enum: [part, negative_volume, modifier, support_blocker, support_enforcer]
+              mesh:
+                description: The hash of the volume's mesh blob (/api/v1/blobs/{hash}).
+                type: string
+              transform:
+                description: From the volume's mesh to the object.
+                $ref: "#/components/schemas/Matrix4"
+              extruder:
+                description: The filament it prints with, from 1; 0 or less when it inherits the object's.
+                type: integer
+        instances:
+          type: array
+          items:
+            type: object
+            required: [id, transform, plate, inside, printable, bbox]
+            properties:
+              id:
+                type: integer
+              transform:
+                description: From the object to the scene.
+                $ref: "#/components/schemas/Matrix4"
+              plate:
+                description: The plate the instance lies on, from 0; -1 when on none.
+                type: integer
+              inside:
+                description: Whether it lies wholly within its plate's printable volume.
+                type: boolean
+              printable:
+                type: boolean
+              bbox:
+                type: object
+                required: [min, max]
+                properties:
+                  min:
+                    $ref: "#/components/schemas/Point3"
+                  max:
+                    $ref: "#/components/schemas/Point3"
     PresetType:
       type: string
       enum: [printer, print, filament]

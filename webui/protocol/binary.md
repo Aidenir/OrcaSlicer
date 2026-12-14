@@ -57,3 +57,21 @@ added upstream is appended, so the version changes only when a field is added or
 
 The format is uncompressed: the server sends it with HTTP compression. About 75 bytes a move makes a
 plate of 1.8 million moves (a G-code file of roughly 50 MB) 130 MB before compression.
+
+## Meshes
+
+The triangle mesh of one volume of a project, in the volume's own coordinates: the scene graph
+(`GET /api/v1/projects/{id}`) gives the transforms that place it. Served by content hash from
+`/api/v1/blobs/{hash}`, so a mesh shared by several volumes or unchanged by an operation is fetched
+once, and the browser may cache it for good. Written by `server/project/MeshBlob.cpp`.
+
+Little-endian throughout.
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | 4 bytes | Magic `OMSH` |
+| 4 | u32 | Format version, `1` |
+| 8 | u32 | Vertex count *V* |
+| 12 | u32 | Triangle count *T* |
+| 16 | *V* × 3 × f32 | Vertex positions x, y, z (mm) |
+| | *T* × 3 × u32 | Triangles: the indices of their vertices, counter-clockwise seen from outside |

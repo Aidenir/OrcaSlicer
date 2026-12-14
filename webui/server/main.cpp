@@ -12,6 +12,8 @@
 #include "events/JobRegistry.hpp"
 #include "http/HttpServer.hpp"
 #include "presets/PresetService.hpp"
+#include "project/BlobStore.hpp"
+#include "project/ProjectService.hpp"
 #include "services/HealthService.hpp"
 #include "services/SchemaService.hpp"
 
@@ -136,6 +138,7 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
     http.threads  = args["http-threads"].as<int>();
+    http.max_body = std::size_t(512) << 20; // a model or project upload
     http.on_error = [](const std::string& message) { BOOST_LOG_TRIVIAL(warning) << "http: " << message; };
 
     const fs::path resources = args.count("resources") ? fs::u8path(args["resources"].as<std::string>()) : default_resources_dir(exe_dir);
@@ -181,10 +184,15 @@ int main(int argc, char** argv)
         }
     }
 
+    Web::BlobStore      blobs;
+    Web::ProjectService projects(presets, blobs, &events);
+
     Web::HttpServer server(http);
     server.websocket("/api/v1/events", events.websocket_handler());
     jobs.add_routes(server);
     presets.add_routes(server);
+    blobs.add_routes(server);
+    projects.add_routes(server);
     Web::register_health_service(server);
     Web::register_schema_service(server);
 

@@ -26,6 +26,8 @@ on:
       - 'src/slic3r/GUI/GLModel.hpp'
       - 'src/slic3r/GUI/GLShader.hpp'
       - 'src/slic3r/GUI/MeshUtils.hpp'
+      - 'src/slic3r/GUI/PartPlate.cpp'
+      - 'src/slic3r/GUI/PartPlate.hpp'
   pull_request:
     paths:
       - 'webui/**'
@@ -48,6 +50,8 @@ on:
       - 'src/slic3r/GUI/GLModel.hpp'
       - 'src/slic3r/GUI/GLShader.hpp'
       - 'src/slic3r/GUI/MeshUtils.hpp'
+      - 'src/slic3r/GUI/PartPlate.cpp'
+      - 'src/slic3r/GUI/PartPlate.hpp'
   workflow_dispatch:
 
 concurrency:
@@ -208,7 +212,7 @@ jobs:
           cmake --build build --config Release --target \
             orca-server webui_schema_dump webui_toolpath_dump \
             webui_server_tests webui_schema_tests webui_toolpaths_tests webui_toolpath_export_tests \
-            webui_presets_tests
+            webui_presets_tests webui_project_tests
 
       - name: Test
         run: ctest --test-dir build/webui -C Release --output-on-failure
@@ -249,6 +253,11 @@ jobs:
           curl -fsS http://127.0.0.1:18080/ | grep -q "OrcaSlicer"
           curl -fsS http://127.0.0.1:18080/api/v1/schema/config | jq -e '.options.layer_height.type == "float"'
           curl -fsS http://127.0.0.1:18080/api/v1/presets | jq -e '(.printer.presets | length) > 0 and (.filament.selected | length) == 1'
+          # Import a model, as the client does.
+          api=http://127.0.0.1:18080/api/v1
+          id=$(curl -fsS -X POST "$api/projects" | jq -r .id)
+          curl -fsS -X POST --data-binary @tests/data/20mm_cube.obj "$api/projects/$id/import?filename=20mm_cube.obj" \
+            | jq -e '(.objects | length) == 1 and .objects[0].instances[0].inside'
           kill -TERM $pid
           wait $pid
 

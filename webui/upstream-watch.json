@@ -1,6 +1,42 @@
 {
   "format": 1,
   "ports": {
+    "server/ported/PlateGrid.cpp": {
+      "sources": {
+        "src/slic3r/GUI/PartPlate.cpp": {
+          "sha256": "c6422c8675b14a4868139c6b34faf540381f21264916e329a0bae828ee67ff78",
+          "regions": [
+            {
+              "from": "static const double LOGICAL_PART_PLATE_GAP",
+              "to": "static const int PARTPLATE_ICON_SIZE = 16;"
+            },
+            {
+              "from": "Vec2d PartPlateList::compute_shape_position(int index, int cols)",
+              "to": "}"
+            },
+            {
+              "from": "double PartPlateList::plate_stride_x()",
+              "to": "}"
+            },
+            {
+              "from": "double PartPlateList::plate_stride_y()",
+              "to": "}"
+            }
+          ],
+          "commit": "9a96853217fbb463c6057bace8482677e8bbc6f1"
+        },
+        "src/slic3r/GUI/PartPlate.hpp": {
+          "sha256": "5ed2c268e73de2a70951e723c38590f39ace19a6bb3143e14b8754e8406a6fe0",
+          "regions": [
+            {
+              "from": "inline int compute_colum_count(int count)",
+              "to": "}"
+            }
+          ],
+          "commit": "9a96853217fbb463c6057bace8482677e8bbc6f1"
+        }
+      }
+    },
     "server/ported/PresetUpdater.cpp": {
       "sources": {
         "src/slic3r/Utils/PresetUpdater.cpp": {
