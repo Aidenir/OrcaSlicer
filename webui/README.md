@@ -15,6 +15,12 @@ cmake -S . -B build -G "Ninja Multi-Config" -DSLIC3R_GUI=OFF -DORCA_BUILD_WEBUI=
 cmake --build build --config Release --target orca-server webui_schema_dump webui_server_tests webui_schema_tests
 ```
 
+Instead of building the dependencies, a Linux x64 machine can fetch the ones CI built: each push to
+`webui/main` publishes them, once per version of `deps/`, as the pre-release
+`webui-deps-linux-<hash>` with the asset `OrcaSlicer_dep-linux-x64.tar.zst`. Unpack it into
+`deps/build/` (`tar -C deps/build -I zstd -xf OrcaSlicer_dep-linux-x64.tar.zst`) and build with clang,
+as CI does (`-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++`).
+
 `ORCA_BUILD_WEBUI_TESTS` follows `BUILD_TESTS` unless set. `webui_server_tests` link only the HTTP
 layer (`server/http`), not libslic3r; `webui_schema_tests` check the schema against libslic3r.
 
