@@ -45,12 +45,15 @@ if [ ! -d deps/build/OrcaSlicer_dep ]; then
     gh api -H "Accept: application/octet-stream" "repos/$repo/releases/assets/$asset" > "$tmp/OrcaSlicer_dep-linux-x64.tar.zst"
     mkdir -p deps/build
     tar -C deps/build -I zstd -xf "$tmp/OrcaSlicer_dep-linux-x64.tar.zst"
+    # Their CMake and pkg-config files name the checkout CI built them in.
+    ci=/home/runner/work/OrcaSlicer/OrcaSlicer
+    grep -rlIF "$ci" deps/build/OrcaSlicer_dep | xargs -r sed -i "s#$ci#$root#g"
 fi
 
-if [ ! -f "$build/build.ninja" ] && [ ! -f "$build/CMakeCache.txt" ]; then
+if [ ! -f "$build/build.ninja" ]; then
     cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-        -DSLIC3R_GUI=OFF -DSLIC3R_PCH=OFF \
+        -DSLIC3R_GUI=OFF -DSLIC3R_PCH=OFF -DDEP_BUILD_DIR="$root/deps/build" \
         -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
 fi
 
