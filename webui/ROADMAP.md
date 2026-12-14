@@ -1,0 +1,388 @@
+# OrcaSlicer Web UI — Roadmap
+
+Goal: a native browser UI for OrcaSlicer (React + WebGL, no VNC), backed by a headless server that does all
+heavy work (slicing, mesh ops, presets, printer communication). The UI should look and behave like the desktop
+app. The whole thing lives beside the existing code and changes as little of it as possible, so merging upstream
+releases stays routine.
+
+**Decisions so far**
+
+- **One user.** A self-hosted server for one person (home server / NAS), with several open projects. No accounts,
+  roles or collaboration.
+- **Bambu Lab printers first.** Printing to and monitoring Bambu printers comes before any other printer family.
+- **Touch and phones later, but designed in now.** The first UI targets desktop browsers. Every component must still
+  work with touch and narrow screens being added later without a rewrite (see §7, "Touch-ready rules").
+
+---
+
+## 1. What the codebase already gives us
+
+Surveyed on the current `main` (Dec 2026). These findings drive the architecture.
+
+| Finding | Where | Why it matters |
+|---|---|---|
+| **libslic3r is wx-free and builds alone** (`-DSLIC3R_GUI=OFF`) | `src/libslic3r/`, `CMakeLists.txt:112` | The server can link the real slicing engine with no wxWidgets, no display, no OpenGL. |
+| Model, 3MF (incl. Bambu plate data), presets, arrange, orient, cut, emboss, measure, TriangleSelector painting, MMU segmentation, AppConfig, GCodeProcessor all live in libslic3r | `Model.cpp`, `Format/bbs_3mf.cpp`, `PresetBundle.cpp`, `ModelArrange.cpp`, `Orient.cpp`, `CutUtils.cpp`, `Emboss.cpp`, `Measure.cpp`, `TriangleSelector.cpp`, `GCode/GCodeProcessor.cpp` | Almost every editing operation has a GUI-free core. The GUI layer mostly orchestrates and draws. The exception is undo/redo: `slic3r/Utils/UndoRedo.cpp` snapshots the Model with cereal but also pulls in `Selection`, gizmos and `Plater`. |
+| **The CLI already does headless plate-aware orchestration**: load 3MF/STL, load presets, orient, arrange, slice per plate, export 3MF with plate data | `src/OrcaSlicer.cpp` (CLI class, ~8.7k lines) | Reference implementation for the server's project/plate pipeline. Its only GL use is GLFW thumbnails, which the web client can render instead. |
+| All settings metadata is data: key, type, label, tooltip, category, sidetext, min/max, enums + labels, mode (simple/advanced/develop) | `print_config_def` in `src/libslic3r/PrintConfig.cpp` | The settings UI can be **generated**, and regenerates itself on every upstream merge. |
+| Settings **layout** (pages → option groups → lines) is code, but very regular: `add_options_page(...)`, `new_optgroup(...)`, `append_single_option_line(...)` (~800 calls) | `src/slic3r/GUI/Tab.cpp` (`TabPrint::build`, `TabFilament::build`, `TabPrinter::build`, …) | A source extractor can turn it into JSON, so the web tabs mirror the desktop tabs exactly. |
+| Enable/disable/visibility logic for options | `src/slic3r/GUI/ConfigManipulation.cpp` | Pure logic behind `std::function` callbacks, but mixed with wx dialogs. Needs a guarded port (see §3). |
+| **libvgcode** (the G-code preview renderer) is standalone, has a GLES path and already supports `EMSCRIPTEN` in its CMake | `src/libvgcode/CMakeLists.txt:5,64`, `src/libvgcode/src/ShadersES.hpp` | The preview can be the **same renderer compiled to WebAssembly + WebGL2**, so it looks identical to the desktop. |
+| GCodeProcessorResult → libvgcode input conversion | `src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp` (only GUI dep: one `3DScene.hpp` include) | Server converts, ships compact binary vertex arrays to the browser. |
+| Printer protocols sit behind an agent interface | `src/slic3r/Utils/IPrinterAgent.hpp`, `NetworkAgent`, `docs/HLSD/printer-agent.md` | Server can host the same agents. `Http.cpp`, `Bonjour.cpp`, `NetworkAgent.cpp`, `OrcaPrinterAgent.cpp`, `BBLNetworkPlugin.cpp` have no wx dependency. |
+| **Bambu printers are driven through Bambu's proprietary network plugin**, a shared library downloaded at runtime and loaded with `dlopen` | `slic3r/Utils/BBLNetworkPlugin.cpp` (wx-free), `BBLPrinterAgent.cpp` / `BBLCloudServiceAgent.cpp` (only a `GUI_App` include each), download logic in `GUI_App::download_plugin` | The server can load the same plugin and talk to Bambu printers exactly as the desktop does, LAN and cloud. The plugin decides the server's CPU architecture and OS (Linux x86-64 is the known-good target). |
+| The Bambu printer state model and the print/monitor screens are GUI-heavy | `GUI/DeviceManager.cpp` (`MachineObject`, parses the printer's JSON reports), `GUI/DeviceCore/*` (mostly wx-free), `GUI/Jobs/PrintJob.cpp`, `GUI/SelectMachine.cpp`, `GUI/StatusPanel.cpp` | The report parsing and state are the biggest piece of logic to reuse. Prefer reusing `DeviceCore` directly and porting `MachineObject`'s parsing (bucket B, §3). The screens are rebuilt in React. |
+| Bambu printers print a *sliced 3MF* (`.gcode.3mf`: G-code + plate thumbnails + slice info), not bare G-code | `Format/bbs_3mf.cpp`; CLI `--slice` + `--export-3mf` produces it | The server must produce the same file. The golden test compares sliced 3MFs, not only G-code. |
+| An MQTT client already exists (async_mqtt + Beast) | `slic3r/Utils/OrcaMqttConnection.cpp`, `deps/AsyncMqtt` | Available for a plugin-free Bambu LAN path if needed (§8). |
+| `PrintHost` family (OctoPrint, Moonraker, Duet, PrusaLink, …) and `DeviceManager` do depend on wx/GUI_App | `src/slic3r/Utils/OctoPrint.cpp`, `Moonraker.cpp`, `GUI/DeviceManager.cpp` | Need thin ports or small upstream-able refactors (see §3). `GUI/DeviceCore/*` is mostly wx-free. |
+| Theme colours (light/dark pairs, Orca teal `#009688`), ~1,200 SVG icons, many HTML pages (home, setup wizard, dialogs) | `src/slic3r/GUI/Widgets/StateColor.cpp`, `resources/images/*.svg`, `resources/web/**` | Directly reusable for the desktop look. |
+| Translations for 30+ languages keyed by English msgid | `localization/i18n/*/OrcaSlicer_*.po` | If the web UI uses the **same English strings**, it inherits every translation for free. |
+| An in-process automation/MCP server with a JSON command catalog, Boost.Beast already a dependency | `docs/HLSD/mcp-server.md`, `src/libslic3r_automation` | Useful as a design reference and for a dev-only "drive the desktop app from the web" bridge, but it runs inside the GUI process, so it is **not** the web backend (see §2). |
+
+---
+
+## 2. Architecture
+
+```
+ Browser ─────────────────────────────────────────────────────────────────────────┐
+ │ React + TypeScript (Vite)                                                      │
+ │  ├─ App shell: top bar, Prepare / Preview / Device tabs, sidebar, object list   │
+ │  ├─ Settings UI generated from config-schema.json + tab-layout.json             │
+ │  ├─ Prepare scene: three.js (WebGL2) — bed, plates, meshes, gizmos              │
+ │  └─ Preview: libvgcode.wasm (same renderer as desktop) on a WebGL2 canvas       │
+ │        ▲ REST (JSON)      ▲ WebSocket (events, progress)   ▲ binary (meshes, toolpaths)
+ └────────┼──────────────────┼──────────────────────────────┼────────────────────┘
+          │                  │                              │
+ orca-server (C++17, headless, links libslic3r with SLIC3R_GUI=OFF)
+ │  HTTP/WS: Boost.Beast         Auth: token / reverse proxy
+ │  Session/Project manager  ── Model + plates + per-object config + undo stack
+ │  Preset service           ── PresetBundle, AppConfig, system profiles, user presets
+ │  Slicing service          ── Print per plate, background job, GCodeProcessor, validate()
+ │  Mesh service             ── arrange, orient, cut, simplify, repair, emboss, paint
+ │  Toolpath service         ── GCodeProcessorResult → libvgcode vertex buffers
+ │  Printer service          ── IPrinterAgent / PrintHost ports, discovery, camera proxy
+ └─ Storage: <datadir> (same layout as desktop: user presets, projects, plugins later)
+```
+
+### Why a headless server, and not the alternatives
+
+- **GUI app in Xvfb + streamed** — the VNC experience you want to avoid.
+- **GUI app in Xvfb driven through the existing MCP command catalog** — reuses the most code, but every web user
+  shares one desktop UI state, needs a virtual display, and the browser would still need its own renderer fed by
+  data the MCP layer was not designed to stream. Good as a *dev prototype* only (optional task M0-8).
+- **Compile all of libslic3r to WASM** — slicing is CPU/memory heavy (TBB, CGAL, OCCT), and printers are reachable
+  only from the LAN side. Keep heavy work server-side; only the preview renderer goes to WASM.
+
+### Key design choices
+
+1. **The server owns the truth.** Model, plates, configs and undo history live on the server. The client holds a
+   mirror and sends *operations* (`move instance`, `set option`, `arrange plate`), never full state. Optimistic
+   local transforms during drags; the server confirms on mouse-up.
+2. **One operation = one undo step.** The server keeps its own snapshot stack of the Model (cereal serialization, as
+   `slic3r/Utils/UndoRedo.cpp` does), since the desktop stack is tied to GUI selection and gizmo state.
+3. **Binary where it's big:** meshes as indexed `Float32Array`/`Uint32Array` (content-hashed, cached by the
+   browser); toolpaths as libvgcode `PathVertex` arrays, chunked per layer range and streamed.
+4. **Generated, not hand-written, wherever upstream data exists:** config schema, tab layout, translations, theme
+   tokens, icon sprites, printer/vendor list, bed models/textures. Regenerated in CI after each upstream merge.
+5. **Same datadir format as desktop,** so a user can point both at the same profiles, and 3MF round-trips
+   byte-compatible with the desktop app.
+6. **Single user.** One server per person, several open projects, one shared datadir. Multi-user and
+   collaboration are out of scope.
+7. **The server sits on the printer's LAN.** Bambu LAN mode, discovery (SSDP/mDNS) and camera streams all need it.
+   Docker runs with `network_mode: host`.
+8. **Responsive and touch-ready from the first component** even though the phone layout ships later (§7).
+
+---
+
+## 3. Keeping upstream merges easy (the rules every agent follows)
+
+All new code goes under a new top-level folder. Changes outside it fall into exactly three buckets:
+
+| Bucket | Rule | Example |
+|---|---|---|
+| **A. Zero-touch reuse** (default) | Link or compile upstream sources unmodified from `webui/server/CMakeLists.txt` by path. | libslic3r; `slic3r/Utils/Http.cpp`, `Bonjour.cpp`, `NetworkAgent.cpp`, `BBLNetworkPlugin.cpp`, `OrcaPrinterAgent.cpp`; `GUI/DeviceCore/*` where wx-free; `libvgcode` |
+| **B. Guarded port** | When upstream logic is wx-tangled, copy the *logic* into `webui/server/ported/`, and register each source file and its hash in `webui/upstream-watch.json`. CI fails when an upstream file changes, and the agent re-syncs the port. | `ConfigManipulation.cpp` toggle logic, `MachineObject` report parsing, `PrintJob` print-request building, PartPlate grid math, `BackgroundSlicingProcess` export steps, `OctoPrint.cpp`/`Moonraker.cpp` upload |
+| **C. Core patch** (last resort) | Minimal, upstream-able refactors only (e.g. move a pure function from GUI to libslic3r). Each one logged in `webui/CORE_PATCHES.md` with the reason, and ideally sent upstream as its own PR. | The one-line `add_subdirectory(webui)` hook; maybe dropping the `3DScene.hpp` include from `LibVGCodeWrapper.cpp` |
+
+Target: **bucket C stays under ~5 small patches.** The expected minimum is a guarded
+`option(ORCA_BUILD_WEBUI ...)` + `add_subdirectory(webui)` in the root `CMakeLists.txt`.
+
+**Upstream sync procedure** (scripted in `webui/tools/sync-upstream.sh`, run by a scheduled CI job):
+1. Merge the upstream tag into the fork.
+2. Rebuild `orca-server`; regenerate `config-schema.json`, `tab-layout.json`, translations, icons, theme tokens.
+3. Run `upstream-watch` check → list of ported files needing review.
+4. Run golden tests: slice the fixture 3MF set through the CLI **and** through `orca-server`; G-code and the
+   sliced 3MF contents must match (modulo timestamps and thumbnails). This proves the server slices exactly like
+   desktop. The fixture set leads with Bambu printer profiles.
+5. Run the client's visual regression suite (Playwright screenshots).
+
+---
+
+## 4. Repository layout
+
+```
+webui/
+  ROADMAP.md                this file
+  README.md                 how to build and run
+  CORE_PATCHES.md           ledger of bucket-C changes
+  upstream-watch.json       ported files → upstream source path + hash
+  CMakeLists.txt            builds orca-server, schema tools, libvgcode.wasm (when EMSCRIPTEN)
+  server/
+    main.cpp                arg parsing, datadir, resources dir, listen address
+    http/                   Beast HTTP + WebSocket, routing, auth, static file serving
+    session/                Project, PlateSet, UndoStack, operation dispatcher
+    services/               presets, slicing, mesh, toolpaths, printers, files
+    ported/                 bucket-B ports (each file headed by its upstream source + hash)
+  protocol/
+    openapi.yaml            REST surface
+    events.schema.json      WebSocket event types
+    binary.md               mesh / toolpath wire formats
+  tools/
+    schema_dump/            C++: dumps print_config_def → config-schema.json
+    tab_layout_extract.py   parses Tab.cpp → tab-layout.json (fails on unknown constructs)
+    po2json.py              .po → per-language JSON for the client
+    theme_extract.py        StateColor.cpp / GUI_App colours → CSS variables
+    icons_build.py          resources/images/*.svg → sprite / React components
+    sync-upstream.sh
+  wasm/
+    vgcode/                 Emscripten build + thin JS binding for libvgcode
+  client/
+    package.json, vite.config.ts
+    src/app/                shell, routing, tabs
+    src/ui/                 design system: Button, ComboBox, SpinInput, CheckBox, TabCtrl… (desktop look)
+    src/settings/           generated settings renderer
+    src/prepare/            three.js scene, camera, bed, plates, selection, gizmos
+    src/preview/            libvgcode canvas, legend, layer & move sliders
+    src/objects/            object list tree, per-object settings, modifiers
+    src/device/             printer list, upload, monitor
+    src/api/                generated TS client from openapi.yaml + WS client
+    src/i18n/
+  docker/
+    Dockerfile              multi-stage: deps → orca-server → client build → slim runtime
+  tests/
+    server/                 Catch2 tests for services
+    golden/                 CLI-vs-server G-code comparison
+    e2e/                    Playwright
+```
+
+---
+
+## 5. API sketch
+
+REST (JSON, versioned `/api/v1`), WebSocket `/api/v1/events`, binary blobs under `/api/v1/blobs/{hash}`.
+
+| Area | Examples |
+|---|---|
+| Projects | `POST /projects` (new), `POST /projects/import` (3MF/STL/STEP/OBJ upload), `GET /projects/{id}` (scene graph: plates, objects, volumes, instances, transforms, mesh hashes, per-object config diffs), `GET /projects/{id}/export.3mf` |
+| Operations | `POST /projects/{id}/ops` with `{op: "instance.transform" \| "object.delete" \| "plate.arrange" \| "object.orient" \| "object.cut" \| "volume.add_modifier" \| "config.set" \| …}` → returns new revision + diff. `POST /ops/undo`, `/ops/redo` |
+| Presets | `GET /presets?type=print\|filament\|printer`, `GET /presets/{type}/{name}`, `PUT` (save), `POST /presets/select`, `GET /presets/diff` (dirty state / compare), vendor/printer catalogue for the setup wizard |
+| Schema | `GET /schema/config`, `GET /schema/layout`, `POST /schema/toggles` (config → enabled/visible option sets, from the ConfigManipulation port) |
+| Slicing | `POST /projects/{id}/plates/{n}/slice`, progress + warnings over WS, `GET …/gcode`, `GET …/toolpaths` (binary, chunked), `GET …/stats` (time, filament, cost per feature) |
+| Printers | `GET /printers` (bound + discovered), `POST /printers/bambu/lan` (IP + serial + access code), `POST /printers/{id}/print` (plate, AMS mapping, options), `GET /printers/{id}/status` (WS stream), `POST /printers/{id}/commands` (temps, fans, jog, light, pause/resume/stop), `GET /printers/{id}/files`, camera proxy |
+| Files | thumbnails written by client: `PUT /projects/{id}/plates/{n}/thumbnail` (client renders via WebGL; server embeds in 3MF/G-code) |
+
+WS events: `project.changed{rev, diff}`, `slice.progress{plate, pct, msg}`, `slice.done`, `slice.warning`,
+`printer.status`, `job.*`, `notification` (mirrors desktop NotificationManager kinds).
+
+---
+
+## 6. Milestones and work packages
+
+Each work package (WP) is sized for one agent session or a small series, has explicit inputs/outputs, and lists
+what it depends on. Packages in the same milestone without a dependency arrow can run **in parallel**.
+
+### M0 — Foundations and spikes (all parallel)
+
+| WP | Task | Output / acceptance |
+|---|---|---|
+| **M0-1** | Build skeleton: `webui/CMakeLists.txt`, root hook (`ORCA_BUILD_WEBUI`, off by default), `orca-server` "hello" that links libslic3r with `SLIC3R_GUI=OFF`, serves `/api/v1/health` and static files. Log hook in `CORE_PATCHES.md`. | Builds on Linux in CI; desktop build unaffected with option off. |
+| **M0-2** | `schema_dump` tool: iterate `print_config_def`, emit every option's metadata (type, label, full_label, category, tooltip, sidetext, min/max, enum values+labels, mode, default, nullable, gui_type/flags) to `config-schema.json`. | JSON covers 100% of keys; unit test checks a handful of known options. |
+| **M0-3** | `tab_layout_extract.py`: parse `TabPrint/TabFilament/TabPrinter/TabPrintModel/…::build()` into `{tab → pages[icon,title] → groups[title,icon] → lines[options, label, sidetext]}`; hard-fail on unrecognised constructs and list them. Document the handful of custom widgets (bed shape, plate type, extruder pages, custom G-code editors) as `widget:` entries. | Output matches the desktop tab structure; CI job runs it. |
+| **M0-4** | **libvgcode → WASM spike**: Emscripten build of `src/libvgcode` with `ENABLE_OPENGL_ES`, a JS binding (`init`, `load(buffer)`, `render(view, proj)`, view-range/visibility setters), render a canned toolpath dump in a bare WebGL2 page. Check that the Orca-specific features (shadows, translucent filaments) work under GLES/WebGL2. | Demo page renders a real print; perf numbers for a 50 MB G-code. |
+| **M0-5** | Toolpath dump: server-side conversion using `LibVGCodeWrapper.cpp` (zero-touch if possible, otherwise bucket-C patch for the `3DScene.hpp` include) and a binary format in `protocol/binary.md`. | Feeds M0-4; round-trip test. |
+| **M0-6** | Design tokens and assets: `theme_extract.py` (light/dark colour pairs → CSS vars), `icons_build.py` (SVG → React icon components), font choices matching desktop, screenshots of the desktop main views as reference images in `webui/client/reference/`. | Token CSS + icon package + reference shots. |
+| **M0-7** | Client scaffold: Vite + React + TS, ESLint/Prettier, Zustand, TanStack Query, generated API client from `openapi.yaml`, i18n loader using `po2json.py` output, Playwright set-up. | `npm run dev` shows an empty shell in the Orca theme, language switch works. |
+| **M0-8** *(optional)* | Dev bridge: a throwaway page that talks to the desktop app's MCP server to sanity-check UX flows before the server exists. | Only if useful; never shipped. |
+| **M0-9** | CI + sync tooling: `upstream-watch.json` checker, `sync-upstream.sh`, workflow that builds server + client and runs the extractors. | Green pipeline; failing check demo. |
+| **M0-10** | **Bambu connectivity spike (critical path):** inside a Linux x86-64 container with no display, download and load the Bambu network plugin through `BBLNetworkPlugin`, connect to a real printer in LAN mode (IP + serial + access code), receive and log the push reports, send one harmless command (chamber light). Record which plugin version, printer models and firmware work, and whether the printer needs Developer/LAN-only mode. | Written findings in `webui/docs/bambu-spike.md` + the throwaway program. Decides between plugin path and plugin-free path (§8). |
+
+### M1 — Walking skeleton: upload → choose presets → slice → download (depends on M0-1, M0-2, M0-7)
+
+| WP | Task | Output / acceptance |
+|---|---|---|
+| **M1-1** | Preset service: load `PresetBundle` from resources + datadir, list/select printer/filament/process, compatibility filtering, apply selected to a `DynamicPrintConfig`. Reference: CLI `load_settings` paths and `PresetBundle`. | REST endpoints; tests against bundled profiles. |
+| **M1-2** | Project service: create/import (STL/3MF/OBJ/STEP via `Model::read_from_file` / `bbs_3mf`), plate data, revisioned scene graph, mesh blobs by content hash. Reference: CLI 3MF + plate handling. | Import a desktop-made multi-plate 3MF and list plates/objects identical to desktop. |
+| **M1-3** | Slicing service: per-plate `Print` (FFF), background job on TBB with cancel, progress → WS, `validate()` warnings, G-code export incl. `GCodeProcessor` post-processing. Port the export/post-process steps of `BackgroundSlicingProcess` (bucket B). | **Golden test**: server G-code == CLI G-code for 10 fixture projects. |
+| **M1-4** | WebSocket event bus + job registry (progress, cancel, errors). | Client can watch and cancel a slice. |
+| **M1-5** | Client: minimal shell — top bar, sidebar with three preset combos, file drop, "Slice plate", progress bar, download G-code. | End-to-end Playwright test. |
+| **M1-6** | Docker image (multi-stage) + `docker compose` example with a volume for the datadir. | `docker run` → working UI on `:8080`. |
+
+### M2 — Prepare view parity (depends on M1)
+
+| WP | Task |
+|---|---|
+| **M2-1** | three.js scene: camera controls matching desktop (orbit/pan/zoom bindings, view cube / preset views, perspective/ortho), lighting/material mimicking the desktop gouraud shader, selection outline, hover. |
+| **M2-2** | Bed and plates: bed shape from printer config, vendor bed models/textures from `resources/profiles/<vendor>/`, multi-plate grid layout (port PartPlate grid math, bucket B), plate toolbar (arrange, orient, lock, settings, delete). |
+| **M2-3** | Object ops on server: transform, delete, clone, split to objects/parts, center, drop to bed, mirror, arrange (`ModelArrange`), orient (`Orient`), move between plates — each an undoable op. |
+| **M2-4** | Gizmos (client) — move, rotate, scale, place-on-face — with live local preview, commit on release. Visual style copied from desktop gizmos. |
+| **M2-5** | Object list tree (objects → parts / modifiers / negative volumes / support blockers, per-plate grouping), context menus mirroring the desktop right-click menu, and the object manipulation panel (position/rotation/scale fields). |
+| **M2-6** | Undo/redo, keyboard shortcuts (generated from `docs/HLSD/keyboard-shortcuts.md` / the desktop shortcut table), notifications panel. |
+| **M2-7** | Client-side thumbnails (offscreen WebGL render per plate in the desktop's thumbnail styles) uploaded to the server for G-code/3MF. |
+| **M2-8** | Save/load project 3MF; round-trip test with the desktop app (open in desktop, compare). |
+
+### M3 — Settings parity (depends on M0-2, M0-3, M1-1; parallel with M2)
+
+| WP | Task |
+|---|---|
+| **M3-1** | Generated settings renderer: one field component per option type (`coFloat`, `coPercent`, `coFloatOrPercent`, `coInt`, `coBool`, `coEnum`, `coString`, vectors, points), sidetext, tooltips, simple/advanced/expert mode, search box. Desktop look via the M0-6 tokens. |
+| **M3-2** | Process / Filament / Printer tabs from `tab-layout.json`, including per-extruder pages and the custom widgets (bed shape dialog, custom G-code editor with placeholder list, plate type, etc.). |
+| **M3-3** | ConfigManipulation port (bucket B): enable/disable + show/hide rules evaluated server-side, plus the "this change also requires …" prompts returned as structured questions the client shows as dialogs. |
+| **M3-4** | Preset management: dirty markers, save / save as / delete / rename, compare presets dialog, "unsaved changes" dialog, inheritance and system-vs-user distinction, import/export bundles. |
+| **M3-5** | Per-object / per-part / per-layer-range / per-plate settings (TabPrintModel, TabPrintLayer, TabPrintPlate layouts), add-setting popup by category. |
+| **M3-6** | Setup wizard / printer selection: reuse `resources/web/guide` pages or rebuild them in React against `/presets/vendors`. |
+
+### M4 — Preview parity (depends on M0-4, M0-5, M1-3)
+
+| WP | Task |
+|---|---|
+| **M4-1** | Production `libvgcode.wasm` package + React `<ToolpathCanvas>`, sharing the camera with the prepare scene so switching tabs keeps the view. |
+| **M4-2** | Streaming: chunked toolpath download, progressive display while loading, memory caps for huge files. |
+| **M4-3** | Legend (feature types, colours, visibility toggles, per-feature time/filament), view-type switch (line type, height, width, speed, fan, temp, volumetric rate, filament, layer time, …). |
+| **M4-4** | Vertical layer slider (with custom G-code markers: colour change, pause, custom) and horizontal move slider; adding a colour change re-slices as desktop does. |
+| **M4-5** | Slice info panel: print time per mode, filament/cost, warnings; "export G-code / print plate / print all" actions. |
+| **M4-6** | Also render the object meshes (shells) in preview, ghosted, like desktop. |
+
+### M5 — Bambu: print from the web (depends on M1-3, M0-10; parallel with M2–M4)
+
+| WP | Task |
+|---|---|
+| **M5-1** | Plugin manager in the server: download / version / install the Bambu network plugin into the datadir (port of `GUI_App::download_plugin` logic), show the plugin's licence/consent the way desktop does, load it via `BBLNetworkPlugin`. |
+| **M5-2** | Printer-agent host: `NetworkAgent` + Bambu printer agent in the server (port `BBLPrinterAgent`'s two GUI touch points, bucket B), callbacks → server event bus. |
+| **M5-3** | Device state: reuse `DeviceCore` and port `MachineObject`'s report parsing (bucket B) into a server-side `PrinterState`, streamed to the client as JSON diffs. |
+| **M5-4** | Binding: LAN mode first — discovered printers (SSDP via the plugin) plus manual add (IP, serial, access code), stored in the datadir. Bambu cloud login comes later (M6-6). |
+| **M5-5** | Sliced-3MF export: produce `.gcode.3mf` per plate exactly as desktop (G-code, thumbnails from M2-7, slice_info, filament info). Golden test vs desktop/CLI output. |
+| **M5-6** | Print request: port the request-building parts of `PrintJob` / `SelectMachineDialog` (bucket B): upload, plate index, bed levelling, flow calibration, timelapse, vibration compensation, bed type check, nozzle check. |
+| **M5-7** | Client: "Print plate" dialog modelled on desktop's Send-to-printer dialog: printer picker, plate thumbnail, **filament → AMS slot mapping** (with colour/type matching from the printer's AMS state), options, progress of upload, errors in the desktop's wording. |
+| **M5-8** | "Send to printer" (upload to SD/storage without printing). |
+
+### M6 — Bambu: device monitor (depends on M5)
+
+| WP | Task |
+|---|---|
+| **M6-1** | Device tab layout modelled on desktop's Device page: printer list, status card (progress, layer, remaining time, plate thumbnail), pause / resume / stop. |
+| **M6-2** | Controls: nozzle/bed/chamber temperatures, fans, light, speed profile, jog/home, extrude/retract. |
+| **M6-3** | AMS view: trays with colour/type/remaining, edit tray filament (`AMSMaterialsSetting` equivalent), load/unload, dryer controls where supported. |
+| **M6-4** | Camera: proxy the printer's stream to the browser (RTSPS on X1-class, the JPEG stream on P1/A1-class), transcoded or repackaged server-side to something a browser plays (MJPEG first, WebRTC/HLS later). Use the plugin's camera tools where needed. |
+| **M6-5** | HMS errors and notifications from `resources/hms`, print-finished/failed notifications (browser notifications). |
+| **M6-6** | Storage browser (SD card / internal storage: files, timelapses) and Bambu cloud login (open question: the desktop captures login in an embedded WebView; the web needs another flow — see §8). |
+| **M6-7** | Firmware info, calibration history (`CaliHistoryDialog`), print options (AI monitoring, first-layer inspection). |
+
+### M7 — Other printers (lower priority; each WP independent)
+
+| WP | Task |
+|---|---|
+| **M7-1** | Physical printer configs: reuse `PhysicalPrinter` presets (host type, URL, API key, CA file) from the datadir; CRUD + "test connection". |
+| **M7-2** | PrintHost ports (bucket B): OctoPrint, Moonraker/Klipper, PrusaLink/PrusaConnect, Duet, Repetier, others as needed. Upload + start print, using `slic3r/Utils/Http.cpp` directly. |
+| **M7-3** | Discovery via Bonjour/mDNS (`Bonjour.cpp`, zero-touch). |
+| **M7-4** | Device tab for these printers: embed the printer's own web UI (Mainsail/Fluidd/OctoPrint) as desktop does, through a server-side reverse proxy. |
+| **M7-5** | Moonraker native status via `OrcaPrinterAgent` / Moonraker agent. |
+
+### M8 — Advanced editing tools (depends on M2; each WP independent)
+
+| WP | Task | Core reused |
+|---|---|---|
+| **M8-1** | Cut tool (planar + dowels/connectors) | `CutUtils` |
+| **M8-2** | Painting: support/seam/fuzzy-skin/MMU brush & fill — client paints on a local copy of the triangle selector state, server applies strokes | `TriangleSelector`, `MultiMaterialSegmentation` (consider compiling `TriangleSelector` to WASM for brush latency) |
+| **M8-3** | Text / SVG emboss | `Emboss`, `EmbossShape`, `TextConfiguration` |
+| **M8-4** | Measure | `Measure` |
+| **M8-5** | Simplify, mesh repair, boolean | libslic3r mesh ops |
+| **M8-6** | Brim ears, variable layer height, support/seam previews | libslic3r |
+| **M8-7** | Calibration menus (flow, PA, temp towers…) | port of `CalibUtils` generation (bucket B) |
+
+### M9 — Productization (ongoing from M2, finishing last)
+
+| WP | Task |
+|---|---|
+| **M9-1** | Access: one password or token for the single user, secure cookie, CSRF and origin checks; HTTPS through a reverse proxy documented. Printer access codes and plugin tokens never reach the client. |
+| **M9-2** | Multi-project tabs, recent projects, autosave/recovery (desktop "restore unsaved project" behaviour). |
+| **M9-3** | Dark mode, all languages, accessibility pass. |
+| **M9-4** | Performance: large models (decimated display meshes), many objects, low-end hardware; PWA install. |
+| **M9-5** | Packaging: Docker (amd64 first, since the Bambu plugin decides the architecture; arm64 if and when it works), Unraid/TrueNAS templates. |
+| **M9-6** | Docs: `docs/HLSD/web-ui.md` describing the design as it stands (per AGENTS.md), user guide. |
+| **M9-7** *(later)* | Python plugins in the server (the Pages capability maps naturally to web). |
+
+### M10 — Phones and touch (depends on M2–M6; possible because of the §7 rules)
+
+| WP | Task |
+|---|---|
+| **M10-1** | Phone layout of the **Device tab first** — checking a print from the phone is the most valuable mobile use: status, camera, pause/stop, AMS, notifications. |
+| **M10-2** | Tablet layout of Prepare/Preview: collapsible sidebar as a bottom sheet, larger touch targets, touch camera gestures (one-finger orbit, two-finger pan/pinch zoom, double-tap to fit). |
+| **M10-3** | Touch gizmos: bigger handles, explicit mode switch instead of keyboard modifiers, numeric entry sheet. |
+| **M10-4** | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
+| **M10-5** | Settings on phones: one page at a time, search-first. |
+
+### Dependency overview
+
+```
+M0 (all parallel, M0-10 Bambu spike is critical path)
+ └▶ M1 ──┬──▶ M2 ──▶ M8 (advanced tools)
+         ├──▶ M3   (parallel with M2)
+         ├──▶ M4   (needs M0-4/5 too)
+         └──▶ M5 Bambu print ──▶ M6 Bambu monitor
+                                   M7 other printers: any time after M1, low priority
+ M9 productization runs alongside from M2 onward
+ M10 phones/touch after M2–M6
+```
+
+**Shortest path to something you can use:** M0 → M1 → M5 (with a bare-bones Prepare view from M2-1/M2-2) lets you
+open a project made on the desktop, slice it in the browser and send it to the Bambu printer. Everything else
+then fills in towards desktop parity.
+
+---
+
+## 7. How agents should pick up work
+
+- One WP per branch/PR. PR title starts with the WP id (`[M2-3] Arrange and orient ops`).
+- Every WP PR states: which upstream files it reuses (bucket A), ports (bucket B, with `upstream-watch.json`
+  entries) or patches (bucket C, with a `CORE_PATCHES.md` entry and justification).
+- Server WPs ship Catch2 tests under `webui/tests/server`; slicing-affecting WPs extend the golden test set.
+- Client WPs ship Playwright tests and, for visual parity, a screenshot next to the matching desktop reference.
+- Protocol changes go through `webui/protocol/` first (a small PR), so client and server agents can work against
+  the contract in parallel; the client can use a mock server generated from `openapi.yaml`.
+- UI strings use the **exact desktop msgids** so the existing `.po` translations apply; new strings follow the
+  translatable-string rules in `AGENTS.md`.
+
+### Touch-ready rules (apply to every client WP from M0 on)
+
+The phone layout ships in M10, but nothing built before it may block it:
+
+- Use Pointer Events everywhere (never mouse-only events); every drag works with one pointer.
+- Nothing is reachable only by hover, right-click or a keyboard modifier: each has a visible alternative (a button,
+  a long-press menu, a mode toggle).
+- Layout is built from responsive primitives (CSS grid/flex, container queries); no fixed pixel widths for panels.
+  Sidebar, object list and settings must be able to render as a bottom sheet or full-screen page.
+- Interactive targets are at least 24 px now and sized through one token, so M10 can raise them to 44 px.
+- The camera controller and gizmos take input through one abstraction, so touch gestures plug in later.
+- Data flows (state, API calls) are independent of layout, so a phone layout reuses them unchanged.
+
+---
+
+## 8. Risks and open questions
+
+| Risk | Mitigation |
+|---|---|
+| Tab layout extractor breaks on new constructs | Hard-fail in CI with a clear list; extractor has a small manual-override file. |
+| ConfigManipulation / PrintHost ports drift | `upstream-watch.json` hashes + CI; keep ports small and mechanical. Consider upstream PRs that split pure logic out of the wx code — this would turn bucket B into bucket A over time. |
+| Orca-specific libvgcode features (shadows, translucency) may not work in WebGL2 | M0-4 spike checks this first; fall back to disabling those features in the web build. |
+| Painting latency over the network | Run `TriangleSelector` in WASM client-side, sync strokes to server. |
+| The Bambu network plugin is proprietary, downloaded at runtime, and only built for some OS/CPU combinations | Server image targets Linux x86-64. M0-10 verifies headless loading early. The user accepts its licence on first use, as on desktop. |
+| Bambu firmware may restrict third-party LAN control (authorization/Developer mode) | M0-10 records what works per model/firmware. Fallback: a plugin-free LAN path (MQTT over TLS on port 8883 + FTPS upload, using the existing async_mqtt dependency), which needs the printer in Developer mode. |
+| Bambu cloud login relies on an embedded WebView capturing the login page | LAN mode first. For cloud, investigate a server-side login flow (or a one-time token paste) in M6-6. |
+| `MachineObject` parsing is large and changes often upstream | Port in small pieces with `upstream-watch.json` hashes; long-term, propose an upstream split of parsing from wx code. |
+| Server must be on printer LAN; Docker networking | Document `network_mode: host`; discovery optional. |
+| Memory per open project (big 3MFs, many plates) | Per-session limits, eviction of idle sessions to disk. |
+| Large G-code files in the browser | Chunked streaming + libvgcode's reduced-detail modes. |
+
+Still open:
+1. Which Bambu models and firmware must work first (decides M0-10's test matrix and camera handling)?
+2. Is Bambu cloud (remote access away from home) needed, or is LAN enough?
