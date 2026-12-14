@@ -14,12 +14,16 @@ the port re-synced instead of silently drifting.
   upstream change to it pass without the check running.
 
 Hashes are SHA-256 of the file with CRLF line ends read as LF, so a Windows checkout hashes alike.
-Each source also records the commit it was hashed at, so `git diff <commit> -- <path>` shows what
-upstream changed since.
+A port of a few lines of a large file can watch just those: a source's "region" {"from", "to"} is
+hashed from the first line containing `from` through the first line after it that is exactly `to`
+(trailing white space ignored), so the rest of the file can change freely. Each source also
+records the commit it was hashed at, so `git diff <commit> -- <path>` shows what upstream changed
+since.
 
 Usage:
   upstream_watch.py check [--json]
-  upstream_watch.py record PORT [SOURCE ...]   re-hash PORT's sources after re-syncing it; with
+  upstream_watch.py record PORT [SOURCE ...] [--region SOURCE FROM TO ...]
+                                               re-hash PORT's sources after re-syncing it; with
                                                SOURCEs, register PORT with exactly those sources
   upstream_watch.py forget PORT                drop a port that was removed
 """
@@ -47,8 +51,23 @@ class WatchError(Exception):
     pass
 
 
-def file_hash(path):
-    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+def source_hash(path, region=None):
+    """The hash of a source, or of its region; None when the region is not in the file."""
+    data = path.read_bytes().replace(b"\r\n", b"\n")
+    if region:
+        lines = data.decode("utf-8", errors="replace").split("\n")
+        start = next((i for i, line in enumerate(lines) if region["from"] in line), None)
+        if start is None:
+            return None
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].rstrip() == region["to"]), None)
+        if end is None:
+            return None
+        data = "\n".join(lines[start:end + 1]).encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
+
+
+def describe(source, region):
+    return f"{source} (from \"{region['from']}\" to \"{region['to']}\")" if region else source
 
 
 def load(root):
@@ -68,6 +87,10 @@ def load(root):
         for source, rec in sources.items():
             if not isinstance(rec, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(rec.get("sha256", ""))):
                 raise WatchError(f"{WATCH_FILE}: {port}: {source} has no valid sha256")
+            region = rec.get("region")
+            if region is not None and not (isinstance(region, dict) and isinstance(region.get("from"), str)
+                                           and region["from"] and isinstance(region.get("to"), str)):
+                raise WatchError(f"{WATCH_FILE}: {port}: {source} has a region without \"from\" and \"to\"")
     return data
 
 
@@ -156,10 +179,14 @@ def check(root):
             if not src.is_file():
                 problem("source-missing", port, source, f"{source} no longer exists upstream; re-port webui/{port}")
                 continue
-            if file_hash(src) != rec["sha256"]:
+            digest = source_hash(src, rec.get("region"))
+            if digest is None:
+                problem("region-missing", port, source,
+                        f"{describe(source, rec['region'])} is no longer in the file; re-port webui/{port}")
+            elif digest != rec["sha256"]:
                 since = f" (git diff {rec['commit']} -- {source})" if rec.get("commit") else ""
-                problem("changed", port, source, f"{source} changed{since}; bring webui/{port} in line, then "
-                        f"run upstream_watch.py record {port}")
+                problem("changed", port, source, f"{describe(source, rec.get('region'))} changed{since}; "
+                        f"bring webui/{port} in line, then run upstream_watch.py record {port}")
 
     ported = root / PORTED_DIR
     if ported.is_dir():
@@ -171,20 +198,32 @@ def check(root):
     return problems
 
 
-def record(root, port, sources):
+def record(root, port, sources, regions=()):
+    """regions: (source, from, to) for sources to hash in part; a re-hash keeps the recorded ones."""
     data = load(root)
     if sources:
         entry = data["ports"].setdefault(port, {})
         entry["sources"] = {s: {} for s in sources}
     elif port not in data["ports"]:
         raise WatchError(f"{port} is not listed; name its sources to add it")
+    recs = data["ports"][port]["sources"]
+    for source, start, end in regions:
+        if source not in recs:
+            raise WatchError(f"--region names {source}, which is not a source of {port}")
+        recs[source]["region"] = {"from": start, "to": end}
     commit = head_commit(root)
-    for source, rec in data["ports"][port]["sources"].items():
+    for source, rec in recs.items():
         src = root / source
         if not src.is_file():
             raise WatchError(f"{source} does not exist")
+        region = rec.get("region")
+        digest = source_hash(src, region)
+        if digest is None:
+            raise WatchError(f"{describe(source, region)} is not in the file")
         rec.clear()
-        rec["sha256"] = file_hash(src)
+        rec["sha256"] = digest
+        if region:
+            rec["region"] = region
         if commit:
             rec["commit"] = commit
     save(root, data)
@@ -206,13 +245,15 @@ def main(argv=None):
     p_record = sub.add_parser("record", help="re-hash a port's sources, or register a port")
     p_record.add_argument("port", help="the port's path under webui/, e.g. server/ported/ConfigToggles.cpp")
     p_record.add_argument("sources", nargs="*", help="its upstream files, relative to the source root")
+    p_record.add_argument("--region", nargs=3, action="append", default=[], metavar=("SOURCE", "FROM", "TO"),
+                          help="hash SOURCE only from the line containing FROM through the next line that is TO")
     p_forget = sub.add_parser("forget", help="drop a port")
     p_forget.add_argument("port")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
         if args.command == "record":
-            record(root, args.port, args.sources)
+            record(root, args.port, args.sources, args.region)
             return 0
         if args.command == "forget":
             forget(root, args.port)

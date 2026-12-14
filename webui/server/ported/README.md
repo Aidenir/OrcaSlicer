@@ -10,7 +10,9 @@ Each port:
 - names every upstream file it was taken from in its header, one line each:
   `// Ported from src/slic3r/GUI/ConfigManipulation.cpp`;
 - is listed in [upstream-watch.json](../../upstream-watch.json) with a hash of each of those files,
-  written by `webui/tools/upstream_watch.py record <port> <upstream file>...`;
+  written by `webui/tools/upstream_watch.py record <port> <upstream file>...`. A port of a few lines
+  of a large file hashes just those lines, so that the rest of the file can change without the
+  check failing: `--region <upstream file> <text of the first line> <the last line>`;
 - has its upstream files among the push paths of `.github/workflows/webui.yml`.
 
 `upstream_watch.py check` runs in CI and fails when an upstream file no longer matches its hash. To

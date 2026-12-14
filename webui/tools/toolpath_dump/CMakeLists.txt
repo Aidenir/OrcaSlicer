@@ -1,0 +1,4 @@
+add_executable(webui_toolpath_dump main.cpp)
+set_target_properties(webui_toolpath_dump PROPERTIES OUTPUT_NAME toolpath_dump)
+target_link_libraries(webui_toolpath_dump PRIVATE orca_web_toolpath_export libslic3r boost_libs)
+target_compile_definitions(webui_toolpath_dump PRIVATE -DBOOST_ALL_NO_LIB -DBOOST_USE_WINAPI_VERSION=0x602 -DBOOST_SYSTEM_USE_UTF8)

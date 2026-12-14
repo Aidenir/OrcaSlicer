@@ -19,6 +19,12 @@ on:
       - 'resources/fonts/**'
       - 'localization/i18n/**'
       - 'src/libvgcode/**'
+      # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
+      - 'src/slic3r/GUI/LibVGCode/**'
+      - 'src/slic3r/GUI/3DScene.*'
+      - 'src/slic3r/GUI/GLModel.hpp'
+      - 'src/slic3r/GUI/GLShader.hpp'
+      - 'src/slic3r/GUI/MeshUtils.hpp'
   pull_request:
     paths:
       - 'webui/**'
@@ -34,6 +40,12 @@ on:
       - 'resources/fonts/**'
       - 'localization/i18n/**'
       - 'src/libvgcode/**'
+      # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
+      - 'src/slic3r/GUI/LibVGCode/**'
+      - 'src/slic3r/GUI/3DScene.*'
+      - 'src/slic3r/GUI/GLModel.hpp'
+      - 'src/slic3r/GUI/GLShader.hpp'
+      - 'src/slic3r/GUI/MeshUtils.hpp'
   workflow_dispatch:
 
 concurrency:
@@ -183,7 +195,8 @@ jobs:
       - name: Build
         run: |
           cmake --build build --config Release --target \
-            orca-server webui_schema_dump webui_server_tests webui_schema_tests webui_toolpaths_tests
+            orca-server webui_schema_dump webui_toolpath_dump \
+            webui_server_tests webui_schema_tests webui_toolpaths_tests webui_toolpath_export_tests
 
       - name: Test
         run: ctest --test-dir build/webui -C Release --output-on-failure
@@ -193,6 +206,12 @@ jobs:
           cmake --build build --config Release --target webui_config_schema
           python3 webui/tools/tab_layout_extract.py --schema build/webui/config-schema.json --output build/webui/tab-layout.json
 
+      # A real print for the libvgcode demo page (webui/wasm/vgcode): open it there with "Load".
+      - name: Slice 3DBenchy into toolpaths
+        run: |
+          build/webui/tools/toolpath_dump/Release/toolpath_dump --gcode build/webui/3DBenchy.gcode \
+            resources/handy_models/3DBenchy.drc build/webui/3DBenchy.ovgc
+
       - name: Upload the generated files
         uses: actions/upload-artifact@v6
         with:
@@ -200,6 +219,7 @@ jobs:
           path: |
             build/webui/config-schema.json
             build/webui/tab-layout.json
+            build/webui/3DBenchy.ovgc
 
       - name: Smoke test
         run: |

@@ -4,8 +4,9 @@
 
 The toolpaths of a sliced plate, as the client's G-code viewer draws them: libvgcode's
 `GCodeInputData` (`src/libvgcode/include/GCodeInputData.hpp`), which the desktop builds from the
-`GCodeProcessorResult` in `LibVGCodeWrapper.cpp`. The server writes it and the WebAssembly build of
-libvgcode reads it, with the same code (`common/toolpaths/ToolpathFormat.cpp`), so the client draws
+`GCodeProcessorResult` in `LibVGCodeWrapper.cpp`. The server builds it with that same file, compiled
+unmodified (`server/toolpaths/ToolpathExport.cpp`); it writes the data and the WebAssembly build of
+libvgcode reads it with the same code (`common/toolpaths/ToolpathFormat.cpp`), so the client draws
 exactly what the desktop would.
 
 Little-endian throughout; `f32` is an IEEE 754 single.

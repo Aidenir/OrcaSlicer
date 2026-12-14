@@ -12,7 +12,8 @@ libslic3r, so the GUI can be left out. With the dependencies built as for the de
 
 ```bash
 cmake -S . -B build -G "Ninja Multi-Config" -DSLIC3R_GUI=OFF -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
-cmake --build build --config Release --target orca-server webui_schema_dump webui_server_tests webui_schema_tests webui_toolpaths_tests
+cmake --build build --config Release --target orca-server webui_schema_dump webui_toolpath_dump \
+    webui_server_tests webui_schema_tests webui_toolpaths_tests webui_toolpath_export_tests
 ```
 
 Instead of building the dependencies, a Linux x64 machine can fetch the ones CI built: each push to
@@ -23,7 +24,7 @@ as CI does (`-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++`).
 
 `ORCA_BUILD_WEBUI_TESTS` follows `BUILD_TESTS` unless set. `webui_server_tests` link only the HTTP
 layer (`server/http`), not libslic3r; `webui_schema_tests` check the schema against libslic3r; `webui_toolpaths_tests` the toolpath format
-([protocol/binary.md](protocol/binary.md)).
+([protocol/binary.md](protocol/binary.md)), and `webui_toolpath_export_tests` the toolpaths of a slice.
 
 ```bash
 ctest --test-dir build/webui -C Release --output-on-failure
@@ -62,6 +63,9 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `tools/icons_build.py` | The desktop's icons and their per-theme colour replacements for the client. |
 | `tools/upstream_watch.py`, `upstream-watch.json` | Checks the ports in `server/ported/` against the upstream files they copy ([server/ported/README.md](server/ported/README.md)). |
 | `tools/sync-upstream.sh` | Merges an upstream ref and checks the web UI on the result; see [Upstream merges](#upstream-merges). |
+| `server/toolpaths/` | A slice's toolpaths for the client's viewer, converted by the desktop preview's own code (`src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp`, compiled unmodified). |
+| `server/ported/` | Upstream logic the server copies from GUI code ([server/ported/README.md](server/ported/README.md)). |
+| `tools/toolpath_dump/` | `toolpath_dump INPUT OUTPUT`: the toolpaths of a G-code file, or of a mesh it slices with the default settings, in the wire format; the libvgcode demo page opens the result. |
 | `tools/schema_dump/` | Writes the settings schema to a file; target `webui_config_schema` writes `<build>/webui/config-schema.json`. |
 | `common/toolpaths/` | The toolpath wire format, shared by the server and the WebAssembly viewer ([protocol/binary.md](protocol/binary.md)). |
 | `wasm/vgcode/` | libvgcode built with Emscripten, its JavaScript binding and a demo page ([wasm/vgcode/README.md](wasm/vgcode/README.md)). |

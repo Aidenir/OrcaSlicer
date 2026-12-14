@@ -111,6 +111,33 @@ class UpstreamWatchTest(unittest.TestCase):
         uw.record(self.root, PORT, [nested])
         self.assertEqual(self.kinds(), ["not-watched"])
 
+    def test_region_ignores_the_rest_of_the_file(self):
+        self.write(SOURCE, "head\nfloat limit = 0.2f;\nvoid toggle()\n{\n    enable();\n}\ntail\n")
+        rc, _, _ = self.run_main("record", PORT, SOURCE, "--region", SOURCE, "float limit", "}")
+        self.assertEqual(rc, 0)
+        self.write(SOURCE, "new head\nfloat limit = 0.2f;\nvoid toggle()\n{\n    enable();\n}\nnew tail\n")
+        self.assertEqual(self.kinds(), [])
+        self.write(SOURCE, "head\nfloat limit = 0.3f;\nvoid toggle()\n{\n    enable();\n}\ntail\n")
+        problems = uw.check(self.root)
+        self.assertEqual([p["kind"] for p in problems], ["changed"])
+        self.assertIn('from "float limit" to "}"', problems[0]["message"])
+        # a re-hash keeps the region
+        uw.record(self.root, PORT, [])
+        self.assertEqual(self.kinds(), [])
+        rec = json.loads((self.root / "webui/upstream-watch.json").read_text())["ports"][PORT]["sources"][SOURCE]
+        self.assertEqual(rec["region"], {"from": "float limit", "to": "}"})
+
+    def test_region_that_is_gone(self):
+        self.write(SOURCE, "float limit = 0.2f;\n}\n")
+        uw.record(self.root, PORT, [SOURCE], [(SOURCE, "float limit", "}")])
+        self.write(SOURCE, "double limit = 0.2;\n}\n")
+        self.assertEqual(self.kinds(), ["region-missing"])
+
+    def test_region_must_be_found_to_record(self):
+        rc, _, err = self.run_main("record", PORT, SOURCE, "--region", SOURCE, "nowhere", "}")
+        self.assertEqual(rc, 1)
+        self.assertIn("is not in the file", err)
+
     def test_forget(self):
         uw.record(self.root, PORT, [SOURCE])
         (self.root / "webui" / PORT).unlink()

@@ -5,11 +5,22 @@ project(orca_webui CXX)
 
 find_package(Threads REQUIRED)
 
+# libvgcode and the glad loader it builds on are added by src/ only with the GUI. The server uses
+# them to convert toolpaths and never calls OpenGL.
+if (NOT TARGET glad)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../src/glad ${CMAKE_CURRENT_BINARY_DIR}/glad)
+endif ()
+if (NOT TARGET libvgcode)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../src/libvgcode ${CMAKE_CURRENT_BINARY_DIR}/libvgcode)
+endif ()
+
 add_subdirectory(common/toolpaths)
+add_subdirectory(server/toolpaths)
 add_subdirectory(server/http)
 add_subdirectory(server/schema)
 add_subdirectory(server)
 add_subdirectory(tools/schema_dump)
+add_subdirectory(tools/toolpath_dump)
 
 option(ORCA_BUILD_WEBUI_TESTS "Build the web UI's tests" ${BUILD_TESTS})
 if (ORCA_BUILD_WEBUI_TESTS)

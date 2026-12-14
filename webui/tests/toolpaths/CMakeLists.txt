@@ -1,3 +1,9 @@
 add_executable(webui_toolpaths_tests test_toolpath_format.cpp)
 target_link_libraries(webui_toolpaths_tests PRIVATE orca_web_toolpaths Catch2::Catch2WithMain)
 catch_discover_tests(webui_toolpaths_tests)
+
+# The conversion of a real slice; needs libslic3r.
+add_executable(webui_toolpath_export_tests test_toolpath_export.cpp)
+target_link_libraries(webui_toolpath_export_tests PRIVATE orca_web_toolpath_export Catch2::Catch2WithMain)
+target_compile_definitions(webui_toolpath_export_tests PRIVATE CATCH_CONFIG_FAST_COMPILE)
+catch_discover_tests(webui_toolpath_export_tests ADD_TAGS_AS_LABELS EXTRA_ARGS --warn NoAssertions)
