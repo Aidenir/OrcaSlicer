@@ -19,6 +19,7 @@ add_subdirectory(server/toolpaths)
 add_subdirectory(server/http)
 add_subdirectory(server/events)
 add_subdirectory(server/schema)
+add_subdirectory(server/presets)
 add_subdirectory(server)
 add_subdirectory(tools/schema_dump)
 add_subdirectory(tools/toolpath_dump)
@@ -37,5 +38,6 @@ if (ORCA_BUILD_WEBUI_TESTS)
 
     add_subdirectory(tests/server) # the HTTP layer alone
     add_subdirectory(tests/schema) # needs libslic3r
+    add_subdirectory(tests/presets) # libslic3r and the bundled profiles
     add_subdirectory(tests/toolpaths) # libvgcode's headers alone
 endif ()

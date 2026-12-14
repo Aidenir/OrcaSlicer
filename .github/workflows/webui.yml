@@ -22,6 +22,7 @@ on:
       # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
       - 'src/slic3r/GUI/LibVGCode/**'
       - 'src/slic3r/GUI/3DScene.*'
+      - 'src/slic3r/Utils/PresetUpdater.cpp'
       - 'src/slic3r/GUI/GLModel.hpp'
       - 'src/slic3r/GUI/GLShader.hpp'
       - 'src/slic3r/GUI/MeshUtils.hpp'
@@ -43,6 +44,7 @@ on:
       # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
       - 'src/slic3r/GUI/LibVGCode/**'
       - 'src/slic3r/GUI/3DScene.*'
+      - 'src/slic3r/Utils/PresetUpdater.cpp'
       - 'src/slic3r/GUI/GLModel.hpp'
       - 'src/slic3r/GUI/GLShader.hpp'
       - 'src/slic3r/GUI/MeshUtils.hpp'
@@ -205,7 +207,8 @@ jobs:
         run: |
           cmake --build build --config Release --target \
             orca-server webui_schema_dump webui_toolpath_dump \
-            webui_server_tests webui_schema_tests webui_toolpaths_tests webui_toolpath_export_tests
+            webui_server_tests webui_schema_tests webui_toolpaths_tests webui_toolpath_export_tests \
+            webui_presets_tests
 
       - name: Test
         run: ctest --test-dir build/webui -C Release --output-on-failure
@@ -245,6 +248,7 @@ jobs:
           jq -e '.status == "ok" and .config_options > 500' health.json
           curl -fsS http://127.0.0.1:18080/ | grep -q "OrcaSlicer"
           curl -fsS http://127.0.0.1:18080/api/v1/schema/config | jq -e '.options.layer_height.type == "float"'
+          curl -fsS http://127.0.0.1:18080/api/v1/presets | jq -e '(.printer.presets | length) > 0 and (.filament.selected | length) == 1'
           kill -TERM $pid
           wait $pid
 

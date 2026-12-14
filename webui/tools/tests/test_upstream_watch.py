@@ -1,4 +1,5 @@
 import io
+import hashlib
 import json
 import sys
 import tempfile
@@ -125,7 +126,27 @@ class UpstreamWatchTest(unittest.TestCase):
         uw.record(self.root, PORT, [])
         self.assertEqual(self.kinds(), [])
         rec = json.loads((self.root / "webui/upstream-watch.json").read_text())["ports"][PORT]["sources"][SOURCE]
-        self.assertEqual(rec["region"], {"from": "float limit", "to": "}"})
+        self.assertEqual(rec["regions"], [{"from": "float limit", "to": "}"}])
+
+    def test_regions_watch_each_part_and_nothing_between(self):
+        text = "void a()\n{\n    one();\n}\nvoid between() {}\nvoid b()\n{\n    two();\n}\n"
+        self.write(SOURCE, text)
+        rc, _, _ = self.run_main("record", PORT, SOURCE, "--region", SOURCE, "void a()", "}",
+                                 "--region", SOURCE, "void b()", "}")
+        self.assertEqual(rc, 0)
+        self.write(SOURCE, text.replace("between() {}", "between() { changed(); }"))
+        self.assertEqual(self.kinds(), [])
+        self.write(SOURCE, text.replace("two();", "three();"))
+        problems = uw.check(self.root)
+        self.assertEqual([p["kind"] for p in problems], ["changed"])
+        self.assertIn('from "void a()" to "}", from "void b()" to "}"', problems[0]["message"])
+
+    def test_one_region_hashes_as_before(self):
+        # A single region hashes as its lines alone, so recorded hashes stay valid.
+        self.write(SOURCE, "head\nfloat limit = 0.2f;\n}\ntail\n")
+        uw.record(self.root, PORT, [SOURCE], [(SOURCE, "float limit", "}")])
+        rec = json.loads((self.root / "webui/upstream-watch.json").read_text())["ports"][PORT]["sources"][SOURCE]
+        self.assertEqual(rec["sha256"], hashlib.sha256(b"float limit = 0.2f;\n}").hexdigest())
 
     def test_region_that_is_gone(self):
         self.write(SOURCE, "float limit = 0.2f;\n}\n")

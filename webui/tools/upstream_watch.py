@@ -14,9 +14,10 @@ the port re-synced instead of silently drifting.
   upstream change to it pass without the check running.
 
 Hashes are SHA-256 of the file with CRLF line ends read as LF, so a Windows checkout hashes alike.
-A port of a few lines of a large file can watch just those: a source's "region" {"from", "to"} is
-hashed from the first line containing `from` through the first line after it that is exactly `to`
-(trailing white space ignored), so the rest of the file can change freely. Each source also
+A port of a few parts of a large file can watch just those: a source's "regions", a list of
+{"from", "to"}, are each taken from the first line containing `from` through the first line after it
+that is exactly `to` (trailing white space ignored), and hashed together, so the rest of the file can
+change freely. Each source also
 records the commit it was hashed at, so `git diff <commit> -- <path>` shows what upstream changed
 since.
 
@@ -51,23 +52,28 @@ class WatchError(Exception):
     pass
 
 
-def source_hash(path, region=None):
-    """The hash of a source, or of its region; None when the region is not in the file."""
+def source_hash(path, regions=None):
+    """The hash of a source, or of its regions; None when a region is not in the file."""
     data = path.read_bytes().replace(b"\r\n", b"\n")
-    if region:
+    if regions:
         lines = data.decode("utf-8", errors="replace").split("\n")
-        start = next((i for i, line in enumerate(lines) if region["from"] in line), None)
-        if start is None:
-            return None
-        end = next((i for i in range(start + 1, len(lines)) if lines[i].rstrip() == region["to"]), None)
-        if end is None:
-            return None
-        data = "\n".join(lines[start:end + 1]).encode("utf-8")
+        parts = []
+        for region in regions:
+            start = next((i for i, line in enumerate(lines) if region["from"] in line), None)
+            if start is None:
+                return None
+            end = next((i for i in range(start + 1, len(lines)) if lines[i].rstrip() == region["to"]), None)
+            if end is None:
+                return None
+            parts.append("\n".join(lines[start:end + 1]))
+        data = "\n".join(parts).encode("utf-8")
     return hashlib.sha256(data).hexdigest()
 
 
-def describe(source, region):
-    return f"{source} (from \"{region['from']}\" to \"{region['to']}\")" if region else source
+def describe(source, regions):
+    if not regions:
+        return source
+    return source + " (" + ", ".join(f"from \"{r['from']}\" to \"{r['to']}\"" for r in regions) + ")"
 
 
 def load(root):
@@ -87,10 +93,11 @@ def load(root):
         for source, rec in sources.items():
             if not isinstance(rec, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(rec.get("sha256", ""))):
                 raise WatchError(f"{WATCH_FILE}: {port}: {source} has no valid sha256")
-            region = rec.get("region")
-            if region is not None and not (isinstance(region, dict) and isinstance(region.get("from"), str)
-                                           and region["from"] and isinstance(region.get("to"), str)):
-                raise WatchError(f"{WATCH_FILE}: {port}: {source} has a region without \"from\" and \"to\"")
+            regions = rec.get("regions")
+            if regions is not None and not (isinstance(regions, list) and regions and all(
+                    isinstance(r, dict) and isinstance(r.get("from"), str) and r["from"] and isinstance(r.get("to"), str)
+                    for r in regions)):
+                raise WatchError(f"{WATCH_FILE}: {port}: {source} has regions that are not a list of \"from\" and \"to\"")
     return data
 
 
@@ -179,13 +186,13 @@ def check(root):
             if not src.is_file():
                 problem("source-missing", port, source, f"{source} no longer exists upstream; re-port webui/{port}")
                 continue
-            digest = source_hash(src, rec.get("region"))
+            digest = source_hash(src, rec.get("regions"))
             if digest is None:
                 problem("region-missing", port, source,
-                        f"{describe(source, rec['region'])} is no longer in the file; re-port webui/{port}")
+                        f"a region of {describe(source, rec['regions'])} is no longer in the file; re-port webui/{port}")
             elif digest != rec["sha256"]:
                 since = f" (git diff {rec['commit']} -- {source})" if rec.get("commit") else ""
-                problem("changed", port, source, f"{describe(source, rec.get('region'))} changed{since}; "
+                problem("changed", port, source, f"{describe(source, rec.get('regions'))} changed{since}; "
                         f"bring webui/{port} in line, then run upstream_watch.py record {port}")
 
     ported = root / PORTED_DIR
@@ -199,7 +206,8 @@ def check(root):
 
 
 def record(root, port, sources, regions=()):
-    """regions: (source, from, to) for sources to hash in part; a re-hash keeps the recorded ones."""
+    """regions: (source, from, to) for sources to hash in part, in order; naming a source replaces its
+    recorded regions, and a re-hash keeps them."""
     data = load(root)
     if sources:
         entry = data["ports"].setdefault(port, {})
@@ -207,23 +215,27 @@ def record(root, port, sources, regions=()):
     elif port not in data["ports"]:
         raise WatchError(f"{port} is not listed; name its sources to add it")
     recs = data["ports"][port]["sources"]
+    named = set()
     for source, start, end in regions:
         if source not in recs:
             raise WatchError(f"--region names {source}, which is not a source of {port}")
-        recs[source]["region"] = {"from": start, "to": end}
+        if source not in named:
+            recs[source]["regions"] = []
+            named.add(source)
+        recs[source]["regions"].append({"from": start, "to": end})
     commit = head_commit(root)
     for source, rec in recs.items():
         src = root / source
         if not src.is_file():
             raise WatchError(f"{source} does not exist")
-        region = rec.get("region")
-        digest = source_hash(src, region)
+        regions = rec.get("regions")
+        digest = source_hash(src, regions)
         if digest is None:
-            raise WatchError(f"{describe(source, region)} is not in the file")
+            raise WatchError(f"a region of {describe(source, regions)} is not in the file")
         rec.clear()
         rec["sha256"] = digest
-        if region:
-            rec["region"] = region
+        if regions:
+            rec["regions"] = regions
         if commit:
             rec["commit"] = commit
     save(root, data)
@@ -246,7 +258,7 @@ def main(argv=None):
     p_record.add_argument("port", help="the port's path under webui/, e.g. server/ported/ConfigToggles.cpp")
     p_record.add_argument("sources", nargs="*", help="its upstream files, relative to the source root")
     p_record.add_argument("--region", nargs=3, action="append", default=[], metavar=("SOURCE", "FROM", "TO"),
-                          help="hash SOURCE only from the line containing FROM through the next line that is TO")
+                          help="hash SOURCE only from the line containing FROM through the next line that is TO; repeat for more regions")
     p_forget = sub.add_parser("forget", help="drop a port")
     p_forget.add_argument("port")
     args = parser.parse_args(argv)

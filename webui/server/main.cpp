@@ -11,6 +11,7 @@
 #include "events/EventBus.hpp"
 #include "events/JobRegistry.hpp"
 #include "http/HttpServer.hpp"
+#include "presets/PresetService.hpp"
 #include "services/HealthService.hpp"
 #include "services/SchemaService.hpp"
 
@@ -171,9 +172,19 @@ int main(int argc, char** argv)
     Web::EventBus    events;
     Web::JobRegistry jobs(events);
 
+    Web::PresetService presets(&events);
+    {
+        std::string error;
+        if (!presets.load(error)) {
+            std::cerr << "orca-server: " << error << std::endl;
+            return EXIT_FAILURE;
+        }
+    }
+
     Web::HttpServer server(http);
     server.websocket("/api/v1/events", events.websocket_handler());
     jobs.add_routes(server);
+    presets.add_routes(server);
     Web::register_health_service(server);
     Web::register_schema_service(server);
 

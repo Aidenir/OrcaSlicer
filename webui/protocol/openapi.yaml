@@ -84,6 +84,109 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/presets:
+    get:
+      operationId: getPresets
+      summary: The selected printer, process and filaments, the presets the sidebar offers for each, and the printer's bed.
+      responses:
+        "200":
+          description: The preset state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+  /api/v1/presets/select:
+    post:
+      operationId: selectPreset
+      summary: >
+        Selects a preset. Selecting a printer replaces the process and filaments that do not suit it.
+        Publishes presets.changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, name]
+              properties:
+                type:
+                  $ref: "#/components/schemas/PresetType"
+                name:
+                  type: string
+                slot:
+                  description: The filament slot, from 0. Only for filaments; 0 when left out.
+                  type: integer
+                  minimum: 0
+      responses:
+        "200":
+          description: The preset state after the selection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          description: The preset is not one the sidebar offers, or the slot does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/printers/catalog:
+    get:
+      operationId: getPrinterCatalog
+      summary: Every printer model the bundled profiles describe, and which of its variants are installed.
+      responses:
+        "200":
+          description: The catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrinterCatalog"
+  /api/v1/printers/catalog/{vendor}/{model}:
+    parameters:
+      - name: vendor
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: model
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: setInstalledVariants
+      summary: >
+        Installs exactly the given variants (nozzle sizes) of a printer model; none uninstalls it.
+        Installing selects the model's printer. Publishes presets.changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [installed]
+              properties:
+                installed:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: The preset state after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          description: No such model, or a variant it does not have.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   parameters:
     JobId:
@@ -93,6 +196,12 @@ components:
       schema:
         type: string
   responses:
+    BadRequest:
+      description: The request body is not what the route expects.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     NotFound:
       description: No such resource.
       content:
@@ -100,6 +209,122 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    PresetType:
+      type: string
+      enum: [printer, print, filament]
+    PresetSummary:
+      type: object
+      required: [name, label, vendor, kind]
+      properties:
+        name:
+          type: string
+        label:
+          description: What a combo box shows; a system filament's alias, else the name.
+          type: string
+        vendor:
+          type: string
+        kind:
+          type: string
+          enum: [system, user, project, default]
+    PresetState:
+      type: object
+      required: [printer, print, filament, bed]
+      properties:
+        printer:
+          type: object
+          required: [selected, presets]
+          properties:
+            selected:
+              type: string
+            presets:
+              type: array
+              items:
+                $ref: "#/components/schemas/PresetSummary"
+        print:
+          type: object
+          required: [selected, presets]
+          properties:
+            selected:
+              type: string
+            presets:
+              type: array
+              items:
+                $ref: "#/components/schemas/PresetSummary"
+        filament:
+          type: object
+          required: [selected, colors, presets]
+          properties:
+            selected:
+              description: The filament of each slot.
+              type: array
+              items:
+                type: string
+            colors:
+              description: The color of each slot's filament, as "#RRGGBB".
+              type: array
+              items:
+                type: string
+            presets:
+              type: array
+              items:
+                $ref: "#/components/schemas/PresetSummary"
+        bed:
+          type: object
+          required: [area, exclude, height]
+          properties:
+            area:
+              description: The printable area's outline, in millimetres.
+              type: array
+              items:
+                $ref: "#/components/schemas/Point2"
+            exclude:
+              description: The outline of the bed's excluded area, if any.
+              type: array
+              items:
+                $ref: "#/components/schemas/Point2"
+            height:
+              description: The printable height, in millimetres.
+              type: number
+    Point2:
+      type: array
+      items:
+        type: number
+      minItems: 2
+      maxItems: 2
+    PrinterCatalog:
+      type: object
+      required: [vendors]
+      properties:
+        vendors:
+          type: array
+          items:
+            type: object
+            required: [id, name, models]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              models:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, family, variants, installed]
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                    family:
+                      type: string
+                    variants:
+                      type: array
+                      items:
+                        type: string
+                    installed:
+                      type: array
+                      items:
+                        type: string
     Job:
       description: Long-running work, such as slicing a plate (webui/protocol/events.md).
       type: object

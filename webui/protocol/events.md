@@ -50,3 +50,9 @@ it.
 
 Cancelling asks the job's work to stop. It ends as `cancelled` once it has, or as `done` if it
 finished first.
+
+### Presets
+
+| Type | `data` |
+|---|---|
+| `presets.changed` | `{}`. The selection or the installed printers changed; `GET /api/v1/presets` has the new state. |
