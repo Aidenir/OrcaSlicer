@@ -1,0 +1,63 @@
+{
+ "follow": {
+  "build_unregular_pages": "TabPrinter::build_unregular_pages",
+  "build_kinematics_page": "TabPrinter::build_kinematics_page",
+  "add_filament_overrides_page": "TabFilament::add_filament_overrides_page"
+ },
+ "index_variables": {
+  "extruder_idx": "extruder"
+ },
+ "line_functions": {
+  "append_option_line": {
+   "params": ["group", "key", "wiki"],
+   "line": {"label_from": "full_label"}
+  },
+  "append_retraction_option": {
+   "params": ["group", "key", "index"],
+   "line": {"overrides": "printer"}
+  },
+  "append_ironing_option": {
+   "params": ["key", "index"],
+   "group_var": "ironing_optgroup",
+   "line": {"overrides": "print"}
+  }
+ },
+ "ignore": [
+  "->m_on_change\\s*=",
+  "->edit_custom_gcode\\s*=",
+  "->have_sys_config\\s*=",
+  "->label_width\\s*=",
+  "^auto \\w+ = \\[",
+  "^load_initial_data\\(\\)$",
+  "^m_presets\\s*=",
+  "^(Freeze|Thaw|reload_config|rebuild_page_tree|apply_searcher)\\(\\)$",
+  "^(return|break|continue)$",
+  "^\\w+->clear\\(\\)$",
+  "^m_pages\\.(reserve|resize)\\(",
+  "^m_config->option\\(\\s*\"\\w+\"\\s*,\\s*true\\s*\\)$",
+  "^m_config->set_key_value\\(\\s*\"curr_bed_type\"",
+  "^BedType global_bed_type = ",
+  "^global_bed_type = ",
+  "^line\\.undo_to_sys = ",
+  "^(m_extruders_count_old|m_initial_extruders_count|m_sys_extruders_count|m_extruder_variant_list|existed_page) = ",
+  "^(const )?Preset\\* parent_preset = ",
+  "^auto \\*nozzle_diameter = ",
+  "^auto registered_printer_agents = ",
+  "^auto flavor = ",
+  "^bool is_marlin_flavor = ",
+  "^(def|placeholder_def)\\.(type|mode|min|max) ",
+  "^auto &index = wxGetApp\\(\\)\\.sidebar\\(\\)\\.settings_index\\(\\)$",
+  "^index\\.(add_key|remove_indexed_keys)\\(",
+  "^group->set_config_category_and_type\\(",
+  "^const wxString category = "
+ ],
+ "widgets": {
+  "printable_area": "Bed shape: opens the bed shape dialog, which edits printable_area, bed_custom_texture and bed_custom_model.",
+  "small_area_infill_flow_compensation_model": "A Set... button that opens a table editor for the compensation model (pairs of extrusion length and flow factor).",
+  "filament_ramming_parameters": "A Set... button that opens the ramming dialog: a graph of ramming speeds over time, and line width and spacing.",
+  "compatible_printers": "An All check box, and a Set... button choosing the compatible printer presets from a list.",
+  "compatible_prints": "An All check box, and a Set... button choosing the compatible process presets from a list.",
+  "line:Modes": "IDEX/IQEX modes this printer offers: a row of check boxes, one per mode.",
+  "line:Pre-slice warnings": "A check box that turns on a warning before slicing when IDEX/IQEX parallel printing cannot be used; stored in the app config, not in the preset."
+ }
+}

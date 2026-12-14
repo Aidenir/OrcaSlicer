@@ -48,5 +48,6 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `server/services/` | API endpoints: `GET /api/v1/health` (version, number of settings libslic3r knows), `GET /api/v1/schema/config`. |
 | `server/www/` | Placeholder page served until the client has a build of its own. |
 | `protocol/` | The formats the server and client share. |
+| `tools/tab_layout_extract.py` | Writes the desktop's settings tab layout to `tab-layout.json` ([protocol/tab-layout.md](protocol/tab-layout.md)). `tab_layout_overrides.json` lists the statements it skips and the custom widgets. Tests: `python3 -m unittest discover -s webui/tools/tests`. |
 | `tools/schema_dump/` | Writes the settings schema to a file; target `webui_config_schema` writes `<build>/webui/config-schema.json`. |
 | `tests/server/`, `tests/schema/` | Catch2 tests of `server/http` and `server/schema`. |

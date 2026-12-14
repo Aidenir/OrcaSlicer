@@ -7,10 +7,18 @@ on:
     paths:
       - 'webui/**'
       - '.github/workflows/webui.yml'
+      # What the extractors read: an upstream change here must still extract cleanly.
+      - 'src/slic3r/GUI/Tab.cpp'
+      - 'src/libslic3r/PrintConfig.*'
+      - 'src/libslic3r/Preset.cpp'
   pull_request:
     paths:
       - 'webui/**'
       - '.github/workflows/webui.yml'
+      # What the extractors read: an upstream change here must still extract cleanly.
+      - 'src/slic3r/GUI/Tab.cpp'
+      - 'src/libslic3r/PrintConfig.*'
+      - 'src/libslic3r/Preset.cpp'
   workflow_dispatch:
 
 concurrency:
@@ -18,6 +26,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tools:
+    name: Extractors
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+      - name: Test
+        run: python3 -m unittest discover -s webui/tools/tests -v
+      # Fails on any statement in Tab.cpp it does not understand, so a new construct upstream is noticed here.
+      - name: Extract the tab layout
+        run: python3 webui/tools/tab_layout_extract.py --output tab-layout.json
+
   server_linux:
     name: orca-server (Linux)
     runs-on: ubuntu-24.04
@@ -64,14 +86,18 @@ jobs:
       - name: Test
         run: ctest --test-dir build/webui -C Release --output-on-failure
 
-      - name: Generate the config schema
-        run: cmake --build build --config Release --target webui_config_schema
+      - name: Generate the config schema and tab layout
+        run: |
+          cmake --build build --config Release --target webui_config_schema
+          python3 webui/tools/tab_layout_extract.py --schema build/webui/config-schema.json --output build/webui/tab-layout.json
 
       - name: Upload the generated files
         uses: actions/upload-artifact@v6
         with:
           name: webui-generated
-          path: build/webui/config-schema.json
+          path: |
+            build/webui/config-schema.json
+            build/webui/tab-layout.json
 
       - name: Smoke test
         run: |
