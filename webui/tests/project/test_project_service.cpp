@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -68,9 +69,12 @@ TEST_CASE("Objects imported one after another do not overlap, and deleting one f
     REQUIRE(scene["objects"].size() == 2);
     const json& a = scene["objects"][0]["instances"][0]["bbox"];
     const json& b = scene["objects"][1]["instances"][0]["bbox"];
-    const bool  apart = a["max"][0].get<double>() <= b["min"][0].get<double>() || b["max"][0].get<double>() <= a["min"][0].get<double>() ||
-                       a["max"][1].get<double>() <= b["min"][1].get<double>() || b["max"][1].get<double>() <= a["min"][1].get<double>();
-    CHECK(apart);
+    // Apart by the desktop's gap: each object keeps its brim width, 1 mm without supports, free.
+    double gap = 0;
+    for (int axis : {0, 1})
+        gap = std::max({gap, b["min"][axis].get<double>() - a["max"][axis].get<double>(),
+                        a["min"][axis].get<double>() - b["max"][axis].get<double>()});
+    CHECK(gap >= 2.0 - 1e-3);
     const std::string pyramid_mesh = scene["objects"][1]["volumes"][0]["mesh"].get<std::string>();
     const uint64_t    revision     = scene["revision"].get<uint64_t>();
 

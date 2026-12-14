@@ -21,6 +21,20 @@ namespace {
 
 constexpr double EPS = 1e-3;
 
+// Each instance as the desktop's ArrangeJob takes it (get_instance_arrange_poly()): with its brim
+// width, which keeps arranged objects apart, its height and its filaments.
+arrangement::ArrangePolygons arrange_items(Model& model, const DynamicPrintConfig& config, ModelInstancePtrs& instances)
+{
+    arrangement::ArrangePolygons items;
+    instances.clear();
+    for (ModelObject* object : model.objects)
+        for (ModelInstance* instance : object->instances) {
+            items.push_back(get_instance_arrange_poly(instance, config));
+            instances.push_back(instance);
+        }
+    return items;
+}
+
 // As init_arrange_params() of the desktop's ArrangeJob, with its default arrange settings.
 arrangement::ArrangeParams arrange_params(const DynamicPrintConfig& config, const PlateLayout& layout)
 {
@@ -109,7 +123,7 @@ PlateLayout set_plate_count(Model& model, const PlateLayout& from, int count)
 int arrange_model(Model& model, const DynamicPrintConfig& config, const PlateLayout& layout)
 {
     ModelInstancePtrs            instances;
-    arrangement::ArrangePolygons items = get_arrange_polys(model, instances);
+    arrangement::ArrangePolygons items = arrange_items(model, config, instances);
     arrangement::ArrangePolygons fixed;
     if (items.empty())
         return layout.count;
@@ -150,7 +164,7 @@ int arrange_plate(Model& model, const DynamicPrintConfig& config, const PlateLay
     // ArrangeJob::prepare_partplate(): the printable instances on the plate are arranged, the others
     // stay where they are.
     ModelInstancePtrs            instances;
-    arrangement::ArrangePolygons items = get_arrange_polys(model, instances);
+    arrangement::ArrangePolygons items = arrange_items(model, config, instances);
     arrangement::ArrangeParams   params = arrange_params(config, layout);
     arrangement::ArrangePolygons selected, fixed;
     std::vector<size_t>          selected_index;
