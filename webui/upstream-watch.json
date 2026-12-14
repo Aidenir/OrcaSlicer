@@ -1,6 +1,106 @@
 {
   "format": 1,
   "ports": {
+    "server/ported/ObjectOps.cpp": {
+      "sources": {
+        "src/slic3r/GUI/GLCanvas3D.cpp": {
+          "sha256": "d89256e1ea067ded99b714a591bf07312fca7a4b3d8c69ce4b5be3a0e3fd2a97",
+          "regions": [
+            {
+              "from": "void GLCanvas3D::mirror_selection(Axis axis)",
+              "to": "}"
+            },
+            {
+              "from": "void GLCanvas3D::do_move(const std::string& snapshot_type, bool force_volume_move)",
+              "to": "}"
+            },
+            {
+              "from": "void GLCanvas3D::do_mirror(const std::string& snapshot_type)",
+              "to": "}"
+            },
+            {
+              "from": "std::vector<Vec2f> GLCanvas3D::get_empty_cells(const Vec2f start_point, const Vec2f step)",
+              "to": "}"
+            },
+            {
+              "from": "Vec2f GLCanvas3D::get_nearest_empty_cell(const Vec2f start_point, const Vec2f step)",
+              "to": "}"
+            }
+          ],
+          "commit": "a0a65d99d5a6678d58b56ca5cdedb6b8aca339de"
+        },
+        "src/slic3r/GUI/Operations/ObjectOps.cpp": {
+          "sha256": "f7d4eea84f6ec4bcb782fefec068f80199c146435b2a036e17cb346ddb7a4281",
+          "regions": [
+            {
+              "from": "std::map<int, std::vector<int>> objects_by_plate(",
+              "to": "}"
+            },
+            {
+              "from": "Outcome<std::map<int, std::vector<int>>> center_objects(const CenterObjectsArgs& args)",
+              "to": "}"
+            },
+            {
+              "from": "Outcome<bool> drop_objects(const Targets& targets)",
+              "to": "}"
+            },
+            {
+              "from": "Outcome<ClonedObjects> clone_objects(",
+              "to": "}"
+            }
+          ],
+          "commit": "a0a65d99d5a6678d58b56ca5cdedb6b8aca339de"
+        },
+        "src/slic3r/GUI/PartPlate.cpp": {
+          "sha256": "7dcc1cc8e151bebbdea4933ac0d4f3b893014cc71f1948f8a6a02863721dc276",
+          "regions": [
+            {
+              "from": "void PartPlateList::postprocess_bed_index_for_current_plate(arrangement::ArrangePolygon& arrange_polygon)",
+              "to": "}"
+            }
+          ],
+          "commit": "a0a65d99d5a6678d58b56ca5cdedb6b8aca339de"
+        },
+        "src/slic3r/GUI/Selection.cpp": {
+          "sha256": "1d356ab984fdad139962eecbe71cc9aa20e24a80cfa0595f1beba5d793024cc2",
+          "regions": [
+            {
+              "from": "void Selection::center()",
+              "to": "}"
+            },
+            {
+              "from": "double Selection::get_drop_min_z() const",
+              "to": "}"
+            },
+            {
+              "from": "bool Selection::can_drop() const",
+              "to": "}"
+            },
+            {
+              "from": "void Selection::drop()",
+              "to": "}"
+            },
+            {
+              "from": "void Selection::center_plate(const int plate_idx) {",
+              "to": "}"
+            },
+            {
+              "from": "void Selection::mirror(Axis axis, TransformationType transformation_type)",
+              "to": "}"
+            },
+            {
+              "from": "void Selection::paste_objects_from_clipboard()",
+              "to": "}"
+            },
+            {
+              "from": "void Selection::transform_instance_relative(",
+              "to": "}"
+            }
+          ],
+          "commit": "a0a65d99d5a6678d58b56ca5cdedb6b8aca339de"
+        }
+      }
+    },
     "server/ported/PlateGrid.cpp": {
       "sources": {
         "src/slic3r/GUI/PartPlate.cpp": {

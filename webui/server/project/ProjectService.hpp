@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ProjectOps.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
@@ -23,7 +25,7 @@ class HttpServer;
 class PresetService;
 
 // The open projects: each a Model, laid out on plates as the desktop lays them out, and changed by
-// operations the client sends (import, arrange, delete). The server owns the model; the client shows
+// operations the client sends (import, and the ops of ProjectOps.hpp). The server owns the model; the client shows
 // the scene graph (scene()) and fetches each volume's mesh from the blob store by its hash.
 //
 // Plates are the desktop's: a grid of beds of the selected printer's size
@@ -50,9 +52,15 @@ public:
     // project. Objects without a position are arranged with the rest; a project file's objects keep
     // theirs when the project is empty, plates included.
     bool import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error);
-    // Arranges every object on as many plates as they need.
-    bool arrange(const std::string& id, std::string& error);
-    bool delete_object(const std::string& id, size_t object_index, std::string& error);
+    enum class OpStatus {
+        Changed,   // the project has a new revision, and project.changed was published
+        Unchanged, // the op had nothing to do
+        Refused,   // the op does not apply to the project (`error` says why); nothing changed
+        NotFound,  // no such project
+    };
+    // Applies one op to a project's model (ProjectOps.hpp). Each change is a new revision, which makes
+    // the slices of its plates stale.
+    OpStatus apply(const std::string& id, const ProjectOp& op, std::string& error);
 
     // What the slicing service slices: a copy of the objects on plate `plate` (from 0), moved from that
     // plate to the first one's place, and the project's revision.
