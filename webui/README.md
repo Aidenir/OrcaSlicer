@@ -1,0 +1,49 @@
+# OrcaSlicer web UI
+
+A browser UI for OrcaSlicer backed by `orca-server`, a headless server that links libslic3r. The
+plan, and the rules for keeping upstream merges easy, are in [ROADMAP.md](ROADMAP.md). Changes this
+folder needs elsewhere in the tree are listed in [CORE_PATCHES.md](CORE_PATCHES.md).
+
+## Build
+
+`orca-server` is built by the main CMake project with `ORCA_BUILD_WEBUI=ON`. It needs only
+libslic3r, so the GUI can be left out. With the dependencies built as for the desktop app
+(`./build_linux.sh -ud` on Linux):
+
+```bash
+cmake -S . -B build -G "Ninja Multi-Config" -DSLIC3R_GUI=OFF -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
+cmake --build build --config Release --target orca-server webui_server_tests
+```
+
+`ORCA_BUILD_WEBUI_TESTS` follows `BUILD_TESTS` unless set. The tests link only the HTTP layer
+(`server/http`), not libslic3r:
+
+```bash
+ctest --test-dir build/webui -C Release --output-on-failure
+```
+
+## Run
+
+```bash
+build/webui/server/Release/orca-server --datadir ~/orca-web-data
+```
+
+Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
+
+| Option | Default |
+|---|---|
+| `--listen host:port` | `127.0.0.1:8080`. The server has no login yet (M9-1), so listen on other addresses only on a network you trust. |
+| `--datadir dir` | `OrcaSlicer-web` in the per-user config directory (`~/.config` on Linux, `%APPDATA%` on Windows). It has the desktop's datadir layout, so it can also point at the desktop's datadir, but not while the desktop app is running. |
+| `--resources dir` | `resources` beside the binary's directory, else the source tree's. |
+| `--www dir` | `www` beside the binary: the web client. The build copies `server/www`, a placeholder page, there. |
+| `--http-threads n`, `--loglevel 0-5` | `2`, `3` (info) |
+
+## Layout
+
+| Path | What |
+|---|---|
+| `server/main.cpp` | Options, libslic3r directory set-up, start and stop. |
+| `server/http/` | HTTP front on Boost.Beast: API routes under `/api/`, static files for everything else. No libslic3r. |
+| `server/services/` | API endpoints. `GET /api/v1/health` reports the version and the number of settings libslic3r knows. |
+| `server/www/` | Placeholder page served until the client has a build of its own. |
+| `tests/server/` | Catch2 tests of `server/http`. |

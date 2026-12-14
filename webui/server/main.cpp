@@ -1,0 +1,188 @@
+// orca-server: the headless back end of the OrcaSlicer web UI (see webui/ROADMAP.md). It links
+// libslic3r without the GUI and serves the web client and its API over HTTP.
+
+// libslic3r's SVG and emboss code references the header-only nanosvg implementation, which each
+// executable provides once, before any libslic3r header can include nanosvg.h without it.
+#define NANOSVG_IMPLEMENTATION
+#include "nanosvg/nanosvg.h"
+#define NANOSVGRAST_IMPLEMENTATION
+#include "nanosvg/nanosvgrast.h"
+
+#include "http/HttpServer.hpp"
+#include "services/HealthService.hpp"
+
+#include "libslic3r/Utils.hpp"
+#include "libslic3r_version.h"
+
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/signal_set.hpp>
+#include <boost/dll/runtime_symbol_info.hpp>
+#include <boost/log/trivial.hpp>
+#include <boost/program_options/options_description.hpp>
+#include <boost/program_options/parsers.hpp>
+#include <boost/program_options/value_semantic.hpp>
+#include <boost/program_options/variables_map.hpp>
+#include <boost/system/error_code.hpp>
+
+#include <csignal>
+#include <cstdint>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <system_error>
+
+namespace fs = std::filesystem;
+namespace po = boost::program_options;
+using namespace Slic3r;
+
+namespace {
+
+constexpr const char* DATA_DIR_NAME = "OrcaSlicer-web";
+
+fs::path server_data_dir()
+{
+#ifdef _WIN32
+    if (const char* appdata = std::getenv("APPDATA"); appdata != nullptr && *appdata != '\0')
+        return fs::u8path(appdata) / DATA_DIR_NAME;
+    return fs::current_path() / DATA_DIR_NAME;
+#else
+    return fs::u8path(xdg_config_dir(DATA_DIR_NAME));
+#endif
+}
+
+// The resources directory of an installed server sits beside the binary's directory, as the
+// desktop app's does; a binary in the build tree uses the source tree's.
+fs::path default_resources_dir(const fs::path& exe_dir)
+{
+    for (const fs::path& candidate : {exe_dir.parent_path() / "resources", exe_dir / "resources"}) {
+        std::error_code ec;
+        if (fs::is_directory(candidate, ec))
+            return candidate;
+    }
+    return fs::u8path(ORCA_SOURCE_RESOURCES_DIR);
+}
+
+// "host:port", "[v6]:port" or a bare port.
+bool parse_listen(const std::string& text, std::string& host, uint16_t& port)
+{
+    std::string port_text = text;
+    if (const size_t colon = text.rfind(':'); colon != std::string::npos) {
+        host      = text.substr(0, colon);
+        port_text = text.substr(colon + 1);
+        if (host.size() >= 2 && host.front() == '[' && host.back() == ']')
+            host = host.substr(1, host.size() - 2);
+    }
+    try {
+        size_t    used  = 0;
+        const int value = std::stoi(port_text, &used);
+        if (used != port_text.size() || value < 0 || value > 65535 || host.empty())
+            return false;
+        port = uint16_t(value);
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    const fs::path exe_dir = fs::path(boost::dll::program_location().parent_path().native());
+
+    po::options_description options("orca-server options");
+    // clang-format off
+    options.add_options()
+        ("help,h", "Print this help and exit.")
+        ("version", "Print the version and exit.")
+        ("listen", po::value<std::string>()->default_value("127.0.0.1:8080"),
+            "Address and port to listen on. Use 0.0.0.0:8080 to accept other machines; "
+            "the server has no login yet, so do that only on a network you trust.")
+        ("datadir", po::value<std::string>(), "User data directory: presets, projects, settings. Default: the per-user config directory's OrcaSlicer-web.")
+        ("resources", po::value<std::string>(), "OrcaSlicer resources directory (profiles, printers, images).")
+        ("www", po::value<std::string>(), "Directory of the built web client to serve. Default: www beside the binary.")
+        ("http-threads", po::value<int>()->default_value(2), "Threads for HTTP I/O.")
+        ("loglevel", po::value<unsigned>()->default_value(3), "0 fatal, 1 error, 2 warning, 3 info, 4 debug, 5 trace.");
+    // clang-format on
+
+    po::variables_map args;
+    try {
+        po::store(po::parse_command_line(argc, argv, options), args);
+        po::notify(args);
+    } catch (const std::exception& ex) {
+        std::cerr << "orca-server: " << ex.what() << "\n\n" << options << std::endl;
+        return EXIT_FAILURE;
+    }
+    if (args.count("help")) {
+        std::cout << "Usage: orca-server [options]\n\n" << options << std::endl;
+        return EXIT_SUCCESS;
+    }
+    if (args.count("version")) {
+        std::cout << SLIC3R_APP_NAME << " server " << SoftFever_VERSION << std::endl;
+        return EXIT_SUCCESS;
+    }
+
+    set_logging_level(args["loglevel"].as<unsigned>());
+
+    Web::HttpServer::Options http;
+    if (!parse_listen(args["listen"].as<std::string>(), http.address, http.port)) {
+        std::cerr << "orca-server: --listen wants host:port, got '" << args["listen"].as<std::string>() << "'" << std::endl;
+        return EXIT_FAILURE;
+    }
+    http.threads  = args["http-threads"].as<int>();
+    http.on_error = [](const std::string& message) { BOOST_LOG_TRIVIAL(warning) << "http: " << message; };
+
+    const fs::path resources = args.count("resources") ? fs::u8path(args["resources"].as<std::string>()) : default_resources_dir(exe_dir);
+    const fs::path data      = args.count("datadir") ? fs::u8path(args["datadir"].as<std::string>()) : server_data_dir();
+    const fs::path www       = args.count("www") ? fs::u8path(args["www"].as<std::string>()) : exe_dir / "www";
+
+    std::error_code ec;
+    if (!fs::is_directory(resources, ec)) {
+        std::cerr << "orca-server: resources directory not found: " << resources.u8string() << std::endl;
+        return EXIT_FAILURE;
+    }
+    fs::create_directories(data, ec);
+    if (!fs::is_directory(data, ec)) {
+        std::cerr << "orca-server: cannot create data directory " << data.u8string() << std::endl;
+        return EXIT_FAILURE;
+    }
+    if (fs::is_directory(www, ec))
+        http.static_root = www;
+    else
+        BOOST_LOG_TRIVIAL(warning) << "no web client at " << www.u8string() << "; serving the API only";
+
+    // The same directory layout the desktop app sets up in CLI::setup().
+    set_resources_dir(resources.u8string());
+    set_var_dir((resources / "images").u8string());
+    set_local_dir((resources / "i18n").u8string());
+    set_sys_shapes_dir((resources / "shapes").u8string());
+    set_custom_gcodes_dir((resources / "custom_gcodes").u8string());
+    set_data_dir(data.u8string());
+    const fs::path temp = fs::temp_directory_path(ec) / "orca-server";
+    fs::create_directories(temp, ec);
+    set_temporary_dir(temp.u8string());
+
+    Web::HttpServer server(http);
+    Web::register_health_service(server);
+
+    std::string error;
+    if (!server.start(error)) {
+        std::cerr << "orca-server: " << error << std::endl;
+        return EXIT_FAILURE;
+    }
+    BOOST_LOG_TRIVIAL(info) << "resources: " << resources.u8string() << ", data: " << data.u8string();
+    std::cout << "orca-server " << SoftFever_VERSION << " listening on http://"
+              << (http.address.find(':') != std::string::npos ? "[" + http.address + "]" : http.address) << ":" << server.port()
+              << std::endl;
+
+    boost::asio::io_context signals_ioc;
+    boost::asio::signal_set signals(signals_ioc, SIGINT, SIGTERM);
+    signals.async_wait([](const boost::system::error_code&, int) {});
+    signals_ioc.run();
+
+    std::cout << "orca-server: shutting down" << std::endl;
+    server.stop();
+    return EXIT_SUCCESS;
+}

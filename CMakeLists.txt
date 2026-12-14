@@ -1303,6 +1303,12 @@ if(BUILD_TESTS)
     endif ()
 endif()
 
+# The web UI's headless server (webui/). After tests/, whose Catch2 its tests reuse.
+option(ORCA_BUILD_WEBUI "Build orca-server, the back end of the web UI in webui/" OFF)
+if (ORCA_BUILD_WEBUI)
+    add_subdirectory(webui)
+endif ()
+
 if (NOT WIN32 AND NOT APPLE)
     set(SLIC3R_APP_CMD "orca-slicer")
     configure_file(${LIBDIR}/dev-utils/platform/unix/build_appimage.sh.in ${CMAKE_CURRENT_BINARY_DIR}/build_appimage.sh USE_SOURCE_PERMISSIONS @ONLY)

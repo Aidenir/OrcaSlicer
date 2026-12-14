@@ -1,0 +1,307 @@
+#include "HttpServer.hpp"
+
+#include "StaticFiles.hpp"
+
+#include <boost/asio/dispatch.hpp>
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/address.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/socket_base.hpp>
+#include <boost/asio/strand.hpp>
+#include <boost/beast/core/error.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/core/tcp_stream.hpp>
+#include <boost/beast/http/error.hpp>
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/message.hpp>
+#include <boost/beast/http/parser.hpp>
+#include <boost/beast/http/read.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/string_body.hpp>
+#include <boost/beast/http/verb.hpp>
+#include <boost/beast/http/write.hpp>
+#include <nlohmann/json.hpp>
+
+#include <exception>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+namespace Slic3r { namespace Web {
+
+namespace net   = boost::asio;
+namespace beast = boost::beast;
+namespace http  = boost::beast::http;
+using tcp       = boost::asio::ip::tcp;
+
+using BeastRequest  = http::request<http::string_body>;
+using BeastResponse = http::response<http::string_body>;
+
+HttpResponse HttpResponse::error(unsigned status, const std::string& code, const std::string& message)
+{
+    return json(status, nlohmann::json{{"error", code}, {"message", message}}.dump());
+}
+
+namespace {
+
+std::optional<std::string> read_file(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
+        return std::nullopt;
+    return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
+
+} // namespace
+
+// Owns the io_context, so every pending handler, and with it every Session, goes before the rest of it.
+struct HttpServer::Impl
+{
+    Options                                   options;
+    std::optional<StaticFiles>                static_files;
+    std::map<std::string, std::map<std::string, Handler>> routes; // path → method → handler
+    net::io_context                           ioc;
+    net::executor_work_guard<net::io_context::executor_type> work{ioc.get_executor()};
+    tcp::acceptor                             acceptor{ioc};
+    std::vector<std::thread>                  threads;
+    std::mutex                                stop_mutex;
+    bool                                      stopped = false;
+
+    explicit Impl(Options opts) : options(std::move(opts))
+    {
+        if (options.static_root)
+            static_files.emplace(*options.static_root);
+    }
+
+    void report(const std::string& what, const beast::error_code& ec) const
+    {
+        if (options.on_error)
+            options.on_error(what + ": " + ec.message());
+    }
+
+    void do_accept();
+    BeastResponse handle(BeastRequest&& request) const;
+    HttpResponse  handle_api(const BeastRequest& request) const;
+    HttpResponse  handle_static(const BeastRequest& request) const;
+};
+
+namespace {
+
+// One connection. It reads a request, writes the reply, and repeats while the client keeps it alive.
+class Session : public std::enable_shared_from_this<Session>
+{
+public:
+    // `server` outlives the session: the session lives only in handlers of the server's io_context.
+    Session(tcp::socket&& socket, const HttpServer::Impl* server) : m_stream(std::move(socket)), m_server(server)
+    {}
+
+    void run()
+    {
+        net::dispatch(m_stream.get_executor(), [self = shared_from_this()] { self->do_read(); });
+    }
+
+private:
+    void do_read()
+    {
+        m_parser.emplace();
+        m_parser->body_limit(m_server->options.max_body);
+        m_stream.expires_after(m_server->options.timeout);
+        http::async_read(m_stream, m_buffer, *m_parser,
+                         [self = shared_from_this()](beast::error_code ec, std::size_t) { self->on_read(ec); });
+    }
+
+    void on_read(beast::error_code ec)
+    {
+        if (ec == http::error::end_of_stream || ec == beast::error::timeout)
+            return do_close();
+        if (ec == http::error::body_limit) {
+            BeastResponse res{http::status::payload_too_large, 11};
+            res.set(http::field::content_type, "application/json");
+            res.body() = HttpResponse::error(413, "payload_too_large", "The request body is too large.").body;
+            res.keep_alive(false);
+            res.prepare_payload();
+            return send(std::move(res));
+        }
+        if (ec)
+            return do_close();
+        send(m_server->handle(m_parser->release()));
+    }
+
+    void send(BeastResponse&& response)
+    {
+        auto res = std::make_shared<BeastResponse>(std::move(response));
+        m_stream.expires_after(m_server->options.timeout);
+        http::async_write(m_stream, *res, [self = shared_from_this(), res](beast::error_code ec, std::size_t) {
+            if (ec)
+                return self->do_close();
+            if (res->need_eof())
+                return self->do_close();
+            self->do_read();
+        });
+    }
+
+    void do_close()
+    {
+        beast::error_code ec;
+        m_stream.socket().shutdown(tcp::socket::shutdown_send, ec);
+    }
+
+    beast::tcp_stream                              m_stream;
+    beast::flat_buffer                             m_buffer;
+    std::optional<http::request_parser<http::string_body>> m_parser;
+    const HttpServer::Impl*                        m_server;
+};
+
+} // namespace
+
+void HttpServer::Impl::do_accept()
+{
+    acceptor.async_accept(net::make_strand(ioc), [this](beast::error_code ec, tcp::socket socket) {
+        if (ec == net::error::operation_aborted)
+            return; // stop()
+        if (ec)
+            report("accept", ec);
+        else
+            std::make_shared<Session>(std::move(socket), this)->run();
+        do_accept();
+    });
+}
+
+BeastResponse HttpServer::Impl::handle(BeastRequest&& request) const
+{
+    const std::string target(request.target());
+    const bool        is_api = target == "/api" || target.rfind("/api/", 0) == 0;
+    HttpResponse      reply;
+    try {
+        reply = is_api ? handle_api(request) : handle_static(request);
+    } catch (const std::exception& ex) {
+        reply = HttpResponse::error(500, "internal_error", ex.what());
+    }
+
+    BeastResponse res{static_cast<http::status>(reply.status), request.version()};
+    res.set(http::field::server, "orca-server");
+    res.set(http::field::content_type, reply.content_type);
+    res.set("X-Content-Type-Options", "nosniff");
+    // The API's answers are live state; the client's files change with every build of it.
+    res.set(http::field::cache_control, "no-cache");
+    for (const auto& [name, value] : reply.headers)
+        res.set(name, value);
+    res.keep_alive(request.keep_alive());
+    if (request.method() == http::verb::head) {
+        res.content_length(reply.body.size());
+    } else {
+        res.body() = std::move(reply.body);
+        res.prepare_payload();
+    }
+    return res;
+}
+
+HttpResponse HttpServer::Impl::handle_api(const BeastRequest& request) const
+{
+    const std::string target(request.target());
+    const size_t      query_at = target.find('?');
+    HttpRequest       req;
+    req.method       = std::string(request.method_string());
+    req.path         = target.substr(0, query_at);
+    req.query        = query_at == std::string::npos ? std::string() : target.substr(query_at + 1);
+    req.content_type = std::string(request[http::field::content_type]);
+    req.body         = request.body();
+
+    const auto by_path = routes.find(req.path);
+    if (by_path == routes.end())
+        return HttpResponse::error(404, "not_found", "No API endpoint at " + req.path + ".");
+    // HEAD is answered by the GET handler, without the body.
+    const std::string method  = req.method == "HEAD" ? "GET" : req.method;
+    const auto        handler = by_path->second.find(method);
+    if (handler == by_path->second.end()) {
+        std::string allow;
+        for (const auto& [m, h] : by_path->second)
+            allow += (allow.empty() ? "" : ", ") + m + (m == "GET" ? ", HEAD" : "");
+        HttpResponse reply = HttpResponse::error(405, "method_not_allowed", req.method + " is not allowed on " + req.path + ".");
+        reply.headers.emplace_back("Allow", allow);
+        return reply;
+    }
+    return handler->second(req);
+}
+
+HttpResponse HttpServer::Impl::handle_static(const BeastRequest& request) const
+{
+    if (request.method() != http::verb::get && request.method() != http::verb::head)
+        return {405, "text/plain; charset=utf-8", "Method not allowed\n", {{"Allow", "GET, HEAD"}}};
+    const std::string target(request.target());
+    std::optional<std::filesystem::path> file;
+    if (static_files)
+        file = static_files->resolve(target);
+    std::optional<std::string> content;
+    if (file)
+        content = read_file(*file);
+    if (!content)
+        return {404, "text/plain; charset=utf-8", "Not found\n", {}};
+    return {200, std::string(mime_type(*file)), std::move(*content), {}};
+}
+
+HttpServer::HttpServer(Options options) : m_impl(std::make_unique<Impl>(std::move(options))) {}
+
+HttpServer::~HttpServer() { stop(); }
+
+void HttpServer::route(const std::string& method, const std::string& path, Handler handler)
+{
+    m_impl->routes[path][method] = std::move(handler);
+}
+
+bool HttpServer::start(std::string& error)
+{
+    beast::error_code ec;
+    const auto        address = net::ip::make_address(m_impl->options.address, ec);
+    if (ec) {
+        error = "invalid listen address '" + m_impl->options.address + "': " + ec.message();
+        return false;
+    }
+    const tcp::endpoint endpoint{address, m_impl->options.port};
+    auto&               acceptor = m_impl->acceptor;
+    if (acceptor.open(endpoint.protocol(), ec) || acceptor.set_option(net::socket_base::reuse_address(true), ec) ||
+        acceptor.bind(endpoint, ec) || acceptor.listen(net::socket_base::max_listen_connections, ec)) {
+        error = "cannot listen on " + m_impl->options.address + ":" + std::to_string(m_impl->options.port) + ": " + ec.message();
+        acceptor.close(ec);
+        return false;
+    }
+    m_impl->do_accept();
+    for (int i = 0; i < std::max(1, m_impl->options.threads); ++i)
+        m_impl->threads.emplace_back([impl = m_impl.get()] { impl->ioc.run(); });
+    return true;
+}
+
+void HttpServer::stop()
+{
+    {
+        std::lock_guard<std::mutex> lock(m_impl->stop_mutex);
+        if (m_impl->stopped)
+            return;
+        m_impl->stopped = true;
+    }
+    m_impl->work.reset();
+    m_impl->ioc.stop();
+    for (std::thread& thread : m_impl->threads)
+        thread.join();
+    m_impl->threads.clear();
+    // No I/O thread runs any more, so the acceptor can be closed from here. The open connections
+    // go with the io_context's pending handlers when Impl is destroyed.
+    beast::error_code ec;
+    m_impl->acceptor.close(ec);
+}
+
+uint16_t HttpServer::port() const
+{
+    beast::error_code ec;
+    const auto        endpoint = m_impl->acceptor.local_endpoint(ec);
+    return ec ? 0 : endpoint.port();
+}
+
+}} // namespace Slic3r::Web

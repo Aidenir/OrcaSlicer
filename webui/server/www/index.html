@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrcaSlicer</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center;
+         background: #f5f5f5; color: #262e30; }
+  @media (prefers-color-scheme: dark) { body { background: #2d2d31; color: #efeff0; } }
+  main { text-align: center; padding: 1.5rem; }
+  h1 { color: #009688; margin: 0 0 0.5rem; }
+  code { font-size: 0.9em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>OrcaSlicer</h1>
+  <p>orca-server is running. The web client is not built into this server yet.</p>
+  <p id="health"><code>/api/v1/health</code>: …</p>
+</main>
+<script>
+  fetch('/api/v1/health')
+    .then(r => r.json())
+    .then(h => { document.getElementById('health').textContent = `${h.app} ${h.version}, ${h.config_options} settings known`; })
+    .catch(e => { document.getElementById('health').textContent = `health check failed: ${e}`; });
+</script>
+</body>
+</html>

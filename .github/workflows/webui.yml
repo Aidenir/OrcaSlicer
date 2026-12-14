@@ -1,0 +1,80 @@
+name: Web UI
+
+# Builds orca-server (webui/) against libslic3r without the GUI, runs its tests, and checks that
+# the binary starts and answers. The desktop build is not touched: ORCA_BUILD_WEBUI is off by default.
+on:
+  push:
+    paths:
+      - 'webui/**'
+      - '.github/workflows/webui.yml'
+  pull_request:
+    paths:
+      - 'webui/**'
+      - '.github/workflows/webui.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: webui-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server_linux:
+    name: orca-server (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+
+      # The same key and path as build_all.yml's Linux amd64 deps (build_check_cache.yml), so a
+      # cache that build saved is reused here, and one built here serves it too.
+      - name: Restore dependencies
+        id: deps
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep
+          key: linux-clang-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}
+
+      - name: Apt-Install Dependencies
+        uses: ./.github/actions/apt-install-deps
+
+      - uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: "~4.3.0"
+          useLocalCache: true
+          useCloudCache: true
+
+      - name: Build dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: ./build_linux.sh -drlL
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G "Ninja Multi-Config" \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DSLIC3R_GUI=OFF -DSLIC3R_PCH=OFF \
+            -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --config Release --target orca-server webui_server_tests
+
+      - name: Test
+        run: ctest --test-dir build/webui -C Release --output-on-failure
+
+      - name: Smoke test
+        run: |
+          server=build/webui/server/Release/orca-server
+          "$server" --version
+          "$server" --listen 127.0.0.1:18080 --datadir "$RUNNER_TEMP/orca-data" &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          for i in $(seq 30); do
+            curl -fsS http://127.0.0.1:18080/api/v1/health -o health.json && break
+            sleep 1
+          done
+          cat health.json
+          jq -e '.status == "ok" and .config_options > 500' health.json
+          curl -fsS http://127.0.0.1:18080/ | grep -q "OrcaSlicer"
+          kill -TERM $pid
+          wait $pid
