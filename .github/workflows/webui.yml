@@ -18,6 +18,7 @@ on:
       - 'resources/images/**'
       - 'resources/fonts/**'
       - 'localization/i18n/**'
+      - 'src/libvgcode/**'
   pull_request:
     paths:
       - 'webui/**'
@@ -32,6 +33,7 @@ on:
       - 'resources/images/**'
       - 'resources/fonts/**'
       - 'localization/i18n/**'
+      - 'src/libvgcode/**'
   workflow_dispatch:
 
 concurrency:
@@ -94,6 +96,46 @@ jobs:
           name: playwright-report
           path: webui/client/playwright-report
 
+  wasm:
+    name: libvgcode (WebAssembly)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.5
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.5
+      - name: Build
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S webui/wasm/vgcode -B build-wasm -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-wasm --parallel
+          ls -l build-wasm/vgcode.js build-wasm/vgcode.wasm
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: webui/client/package-lock.json
+      - name: Smoke test
+        working-directory: webui/client
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node scripts/vgcode-smoke.mjs ../../build-wasm
+      - name: Upload the module and its demo page
+        uses: actions/upload-artifact@v6
+        with:
+          name: vgcode-wasm
+          path: |
+            build-wasm/vgcode.js
+            build-wasm/vgcode.wasm
+            build-wasm/index.html
+            build-wasm/demo.js
+
   server_linux:
     name: orca-server (Linux)
     runs-on: ubuntu-24.04
@@ -137,7 +179,7 @@ jobs:
       - name: Build
         run: |
           cmake --build build --config Release --target \
-            orca-server webui_schema_dump webui_server_tests webui_schema_tests
+            orca-server webui_schema_dump webui_server_tests webui_schema_tests webui_toolpaths_tests
 
       - name: Test
         run: ctest --test-dir build/webui -C Release --output-on-failure

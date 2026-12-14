@@ -12,7 +12,7 @@ libslic3r, so the GUI can be left out. With the dependencies built as for the de
 
 ```bash
 cmake -S . -B build -G "Ninja Multi-Config" -DSLIC3R_GUI=OFF -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
-cmake --build build --config Release --target orca-server webui_schema_dump webui_server_tests webui_schema_tests
+cmake --build build --config Release --target orca-server webui_schema_dump webui_server_tests webui_schema_tests webui_toolpaths_tests
 ```
 
 Instead of building the dependencies, a Linux x64 machine can fetch the ones CI built: each push to
@@ -22,7 +22,8 @@ Instead of building the dependencies, a Linux x64 machine can fetch the ones CI 
 as CI does (`-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++`).
 
 `ORCA_BUILD_WEBUI_TESTS` follows `BUILD_TESTS` unless set. `webui_server_tests` link only the HTTP
-layer (`server/http`), not libslic3r; `webui_schema_tests` check the schema against libslic3r.
+layer (`server/http`), not libslic3r; `webui_schema_tests` check the schema against libslic3r; `webui_toolpaths_tests` the toolpath format
+([protocol/binary.md](protocol/binary.md)).
 
 ```bash
 ctest --test-dir build/webui -C Release --output-on-failure
@@ -60,4 +61,6 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `tools/theme_extract.py`, `theme_tokens.json` | The desktop's light and dark colours as CSS variables for the client. |
 | `tools/icons_build.py` | The desktop's icons and their per-theme colour replacements for the client. |
 | `tools/schema_dump/` | Writes the settings schema to a file; target `webui_config_schema` writes `<build>/webui/config-schema.json`. |
-| `tests/server/`, `tests/schema/` | Catch2 tests of `server/http` and `server/schema`. |
+| `common/toolpaths/` | The toolpath wire format, shared by the server and the WebAssembly viewer ([protocol/binary.md](protocol/binary.md)). |
+| `wasm/vgcode/` | libvgcode built with Emscripten, its JavaScript binding and a demo page ([wasm/vgcode/README.md](wasm/vgcode/README.md)). |
+\1

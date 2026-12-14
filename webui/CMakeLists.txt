@@ -5,6 +5,7 @@ project(orca_webui CXX)
 
 find_package(Threads REQUIRED)
 
+add_subdirectory(common/toolpaths)
 add_subdirectory(server/http)
 add_subdirectory(server/schema)
 add_subdirectory(server)
@@ -24,4 +25,5 @@ if (ORCA_BUILD_WEBUI_TESTS)
 
     add_subdirectory(tests/server) # the HTTP layer alone
     add_subdirectory(tests/schema) # needs libslic3r
+    add_subdirectory(tests/toolpaths) # libvgcode's headers alone
 endif ()

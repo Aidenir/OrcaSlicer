@@ -1,0 +1,3 @@
+add_executable(webui_toolpaths_tests test_toolpath_format.cpp)
+target_link_libraries(webui_toolpaths_tests PRIVATE orca_web_toolpaths Catch2::Catch2WithMain)
+catch_discover_tests(webui_toolpaths_tests)
