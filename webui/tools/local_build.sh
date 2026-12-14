@@ -41,7 +41,8 @@ if [ ! -d deps/build/OrcaSlicer_dep ]; then
     echo "Fetching the dependencies of $tag"
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    gh release download "$tag" -R "$repo" -p OrcaSlicer_dep-linux-x64.tar.zst -D "$tmp"
+    asset=$(gh api "repos/$repo/releases/tags/$tag" --jq '.assets[] | select(.name == "OrcaSlicer_dep-linux-x64.tar.zst") | .id')
+    gh api -H "Accept: application/octet-stream" "repos/$repo/releases/assets/$asset" > "$tmp/OrcaSlicer_dep-linux-x64.tar.zst"
     mkdir -p deps/build
     tar -C deps/build -I zstd -xf "$tmp/OrcaSlicer_dep-linux-x64.tar.zst"
 fi
