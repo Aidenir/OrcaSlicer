@@ -24,7 +24,6 @@ jobs:
       contents: write # to publish the release
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: webui-deps-linux-${{ hashFiles('deps/**') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -33,6 +32,8 @@ jobs:
 
       - name: Already published?
         id: published
+        env:
+          TAG: webui-deps-linux-${{ hashFiles('deps/**') }}
         run: |
           tag=${TAG:0:36}
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
