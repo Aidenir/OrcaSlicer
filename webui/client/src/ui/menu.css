@@ -1,0 +1,90 @@
+.context-menu {
+  position: fixed;
+  z-index: 50;
+}
+
+.context-menu-list {
+  min-width: 180px;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 4px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+}
+
+.context-menu-entry {
+  position: relative;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--orca-target);
+  padding: 0 12px 0 8px;
+  font: inherit;
+  font-size: var(--orca-font-13);
+  text-align: left;
+  white-space: nowrap;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.context-menu-item:hover:not(:disabled),
+.context-menu-item:focus-visible,
+.context-menu-item[aria-expanded='true'] {
+  background: var(--orca-dropdown-focused-bg);
+  outline: none;
+}
+
+.context-menu-item:disabled {
+  color: var(--orca-text-disabled-box);
+  cursor: default;
+}
+
+.context-menu-item:disabled .context-menu-icon {
+  opacity: 0.4;
+}
+
+.context-menu-icon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+}
+
+.context-menu-label {
+  flex: 1;
+}
+
+.context-menu-shortcut {
+  padding-left: 24px;
+  color: var(--orca-text-dim);
+}
+
+.context-menu-arrow {
+  margin-left: 12px;
+}
+
+.context-menu-heading {
+  padding: 4px 12px 4px 32px;
+  font-size: var(--orca-font-13);
+  color: var(--orca-text-dim);
+}
+
+.context-menu-separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--orca-separator);
+}
+
+.context-menu-sub {
+  position: absolute;
+  top: -5px;
+  left: 100%;
+}

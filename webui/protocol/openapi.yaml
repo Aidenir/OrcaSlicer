@@ -117,6 +117,8 @@ paths:
                   description: The filament slot, from 0. Only for filaments; 0 when left out.
                   type: integer
                   minimum: 0
+                unsaved:
+                  $ref: "#/components/schemas/UnsavedAction"
       responses:
         "200":
           description: The preset state after the selection.
@@ -126,6 +128,8 @@ paths:
                 $ref: "#/components/schemas/PresetState"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/UnsavedChanges"
         "422":
           description: The preset is not one the sidebar offers, or the slot does not exist.
           content:
@@ -148,6 +152,8 @@ paths:
               properties:
                 variant:
                   type: string
+                unsaved:
+                  $ref: "#/components/schemas/UnsavedAction"
       responses:
         "200":
           description: The preset state after the switch.
@@ -157,6 +163,8 @@ paths:
                 $ref: "#/components/schemas/PresetState"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/UnsavedChanges"
         "422":
           description: The printer's model has no such variant.
           content:
@@ -186,7 +194,7 @@ paths:
       operationId: editConfig
       summary: >
         Changes settings of the edited preset, as the desktop's settings tabs do; all or none of them.
-        The preset is dirty until another is selected. Publishes presets.changed.
+        The preset is dirty until it is saved or its changes are discarded. Publishes presets.changed.
       requestBody:
         required: true
         content:
@@ -210,6 +218,146 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "422":
           description: A value that does not parse, or a setting the preset does not have.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/presets/{type}/check-name:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/EditableType"
+    post:
+      operationId: checkPresetName
+      summary: Whether the edited preset may be saved under a name, as the desktop's save dialog tells while the name is typed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        "200":
+          description: The verdict on the name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetNameCheck"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/presets/{type}/save:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/EditableType"
+    post:
+      operationId: savePreset
+      summary: >
+        Saves the edited preset, as the desktop's save button does. Without a name it is saved over the
+        selected preset, which only a user preset allows. Under a new name it becomes a user preset that
+        inherits from the selected one (from none with detach) and is selected; the name of another user
+        preset overwrites that preset. Publishes presets.changed.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                detach:
+                  description: Save the preset without a parent, with all of its settings.
+                  type: boolean
+      responses:
+        "200":
+          description: The preset state after the save.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: The name is invalid (see check-name), or the preset could not be written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/presets/{type}/discard:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/EditableType"
+    post:
+      operationId: discardPresetChanges
+      summary: Drops the unsaved changes of the edited preset. Publishes presets.changed.
+      responses:
+        "200":
+          description: The preset state after the changes are dropped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/presets/{type}/delete:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/EditableType"
+    post:
+      operationId: deletePreset
+      summary: >
+        Deletes the selected preset, which must be a user preset, and selects its parent or the next
+        preset, as the desktop's delete button does. Publishes presets.changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  description: The selected preset's name, so that no other preset is deleted.
+                  type: string
+      responses:
+        "200":
+          description: The preset state after the deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: >
+            Other presets inherit from the preset, or (of a printer) were made for this printer alone;
+            the desktop does not delete such a preset either.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetInUse"
+        "422":
+          description: The preset is not the selected one, or is not a user preset.
           content:
             application/json:
               schema:
@@ -402,37 +550,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-  /api/v1/projects/{id}/arrange:
+  /api/v1/projects/{id}/ops:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
     post:
-      operationId: arrangeProject
-      summary: Arranges every object on as many plates as they need. Publishes project.changed.
-      responses:
-        "200":
-          description: The project after arranging.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Project"
-        "404":
-          $ref: "#/components/responses/NotFound"
-  /api/v1/projects/{id}/objects/{index}:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-      - name: index
-        in: path
+      operationId: applyOp
+      summary: >
+        Applies one operation to the project's objects, as the desktop's action of the same name does. A
+        change makes a new revision, which makes the slices of the project's plates stale, and publishes
+        project.changed; an op with nothing to do (centring centred objects, dropping objects on the bed)
+        changes nothing.
+      requestBody:
         required: true
-        description: The object's index in Project.objects.
-        schema:
-          type: integer
-          minimum: 0
-    delete:
-      operationId: deleteObject
-      summary: Deletes an object. Publishes project.changed.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectOp"
       responses:
         "200":
-          description: The project after the deletion.
+          description: The project after the op.
           content:
             application/json:
               schema:
@@ -441,6 +577,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          description: >
+            The op does not apply to the project, as an object it names that is not there, or a cut object
+            to mirror; nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/projects/{id}/plates/{plate}/slice:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -566,6 +710,14 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    UnsavedChanges:
+      description: >
+        The edited preset has unsaved changes, and the request did not say what becomes of them
+        ("unsaved"); nothing was selected.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/UnsavedChanges"
   schemas:
     Matrix4:
       description: A 4×4 transformation matrix, column-major, as WebGL takes it.
@@ -630,7 +782,14 @@ components:
                 type: string
               type:
                 type: string
-                enum: [part, negative_volume, modifier, support_blocker, support_enforcer]
+                enum:
+                  [
+                    part,
+                    negative_volume,
+                    modifier,
+                    support_blocker,
+                    support_enforcer,
+                  ]
               mesh:
                 description: The hash of the volume's mesh blob (/api/v1/blobs/{hash}).
                 type: string
@@ -724,7 +883,8 @@ components:
       properties:
         printer:
           type: object
-          required: [selected, dirty, presets, model, variant, variants, nozzle_type]
+          required:
+            [selected, dirty, presets, model, variant, variants, nozzle_type]
           properties:
             selected:
               type: string
@@ -836,6 +996,74 @@ components:
           type: array
           items:
             type: string
+    UnsavedAction:
+      description: >
+        What becomes of unsaved changes of the edited preset when another preset is selected, as the
+        desktop's "Transfer or discard changes" dialog asks: dropped, or applied to the newly selected
+        preset (processes only). Without it, the selection is refused with 409.
+      type: string
+      enum: [discard, transfer]
+    UnsavedChanges:
+      type: object
+      required: [error, message, modified]
+      properties:
+        error:
+          type: string
+          enum: [unsaved_changes]
+        message:
+          type: string
+        modified:
+          description: The settings of the edited preset that differ from the saved preset.
+          type: array
+          items:
+            type: string
+    PresetNameCheck:
+      type: object
+      required: [status, reason, message]
+      properties:
+        status:
+          description: A warning name may be used, but overwrites another user preset.
+          type: string
+          enum: [valid, warning, invalid]
+        reason:
+          description: Which of the save dialog's messages applies; empty when the name is valid.
+          type: string
+          enum:
+            - ""
+            - illegal_characters
+            - illegal_suffix
+            - unavailable
+            - system_overwrite
+            - exists
+            - exists_incompatible
+            - empty
+            - control_characters
+            - reserved
+            - too_long
+            - leading_space
+            - trailing_space
+            - alias
+        message:
+          description: The message in English.
+          type: string
+    PresetInUse:
+      type: object
+      required: [error, reason, message, presets]
+      properties:
+        error:
+          type: string
+          enum: [preset_in_use]
+        reason:
+          description: Other presets inherit from it, or (of a printer) were made for it alone.
+          type: string
+          enum: [inherited, attached]
+        message:
+          type: string
+        presets:
+          description: The presets that inherit from the preset, or that were made for the printer alone.
+          type: array
+          items:
+            type: string
     ConfigChange:
       type: object
       required: [key, value]
@@ -855,6 +1083,162 @@ components:
         type: number
       minItems: 2
       maxItems: 2
+    ObjectIndices:
+      description: Objects, by their index in Project.objects.
+      type: array
+      minItems: 1
+      items:
+        type: integer
+        minimum: 0
+    ProjectOp:
+      description: >
+        One operation on a project's objects. Objects are named by their index in Project.objects and plates
+        by their index, from 0; `plate` is the plate the user works on, which an op takes for an object that
+        lies on no plate.
+      oneOf:
+        - $ref: "#/components/schemas/DeleteObjectsOp"
+        - $ref: "#/components/schemas/CloneObjectsOp"
+        - $ref: "#/components/schemas/CenterObjectsOp"
+        - $ref: "#/components/schemas/DropObjectsOp"
+        - $ref: "#/components/schemas/MirrorObjectsOp"
+        - $ref: "#/components/schemas/TransformInstanceOp"
+        - $ref: "#/components/schemas/ArrangeOp"
+        - $ref: "#/components/schemas/MoveToPlateOp"
+      discriminator:
+        propertyName: op
+        mapping:
+          object.delete: "#/components/schemas/DeleteObjectsOp"
+          object.clone: "#/components/schemas/CloneObjectsOp"
+          object.center: "#/components/schemas/CenterObjectsOp"
+          object.drop: "#/components/schemas/DropObjectsOp"
+          object.mirror: "#/components/schemas/MirrorObjectsOp"
+          instance.transform: "#/components/schemas/TransformInstanceOp"
+          plate.arrange: "#/components/schemas/ArrangeOp"
+          object.move_to_plate: "#/components/schemas/MoveToPlateOp"
+    DeleteObjectsOp:
+      description: Delete.
+      type: object
+      required: [op, objects]
+      properties:
+        op:
+          type: string
+          enum: [object.delete]
+        objects:
+          $ref: "#/components/schemas/ObjectIndices"
+    CloneObjectsOp:
+      description: >
+        Clone: copies of each object, each put in the free place nearest it on its plate; with `arrange`, the
+        plates of the copies are then arranged (the desktop's "Auto arrange plate after cloning").
+      type: object
+      required: [op, objects]
+      properties:
+        op:
+          type: string
+          enum: [object.clone]
+        objects:
+          $ref: "#/components/schemas/ObjectIndices"
+        count:
+          description: The number of copies of each object.
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 1
+        arrange:
+          type: boolean
+          default: true
+        plate:
+          type: integer
+          minimum: 0
+    CenterObjectsOp:
+      description: Center, the objects on each plate together over the middle of that plate.
+      type: object
+      required: [op, objects]
+      properties:
+        op:
+          type: string
+          enum: [object.center]
+        objects:
+          $ref: "#/components/schemas/ObjectIndices"
+        plate:
+          type: integer
+          minimum: 0
+    DropObjectsOp:
+      description: Drop, each instance that floats above the bed or sinks into it onto the bed.
+      type: object
+      required: [op, objects]
+      properties:
+        op:
+          type: string
+          enum: [object.drop]
+        objects:
+          $ref: "#/components/schemas/ObjectIndices"
+    MirrorObjectsOp:
+      description: Transform > Mirror, each instance along a scene axis about its middle, then onto the bed.
+      type: object
+      required: [op, objects, axis]
+      properties:
+        op:
+          type: string
+          enum: [object.mirror]
+        objects:
+          $ref: "#/components/schemas/ObjectIndices"
+        axis:
+          type: string
+          enum: [x, y, z]
+    TransformInstanceOp:
+      description: >
+        The object manipulation fields of one instance; what is not given stays. Afterwards the instance is
+        put back on the bed unless it sinks into it, as on the desktop.
+      type: object
+      required: [op, object]
+      properties:
+        op:
+          type: string
+          enum: [instance.transform]
+        object:
+          type: integer
+          minimum: 0
+        instance:
+          type: integer
+          minimum: 0
+          default: 0
+        position:
+          description: The instance's offset in the scene, in millimetres.
+          $ref: "#/components/schemas/Point3"
+        rotation:
+          description: The instance's Euler angles about X, Y and Z, in degrees.
+          $ref: "#/components/schemas/Point3"
+        scale:
+          description: The instance's scale factors along X, Y and Z, each more than 0 (1 is 100%).
+          $ref: "#/components/schemas/Point3"
+    ArrangeOp:
+      description: >
+        Arrange: the objects of plate `plate` within it, those that do not fit going to a new plate; with no
+        plate, every object on as many plates as they need ("Arrange all objects"). Plates are never removed.
+      type: object
+      required: [op]
+      properties:
+        op:
+          type: string
+          enum: [plate.arrange]
+        plate:
+          type: integer
+          minimum: 0
+    MoveToPlateOp:
+      description: >
+        Moves the objects to plate `to`, each instance keeping its place on its plate. `to` may be the number
+        of plates, which adds a plate.
+      type: object
+      required: [op, objects, to]
+      properties:
+        op:
+          type: string
+          enum: [object.move_to_plate]
+        objects:
+          $ref: "#/components/schemas/ObjectIndices"
+        to:
+          type: integer
+          minimum: 0
     PrinterCatalog:
       type: object
       required: [vendors]
@@ -970,24 +1354,58 @@ components:
             $ref: "#/components/schemas/ConfigOption"
     ConfigOption:
       type: object
-      required: [type, label, full_label, category, tooltip, sidetext, mode, printer_technology, nullable, default, presets]
+      required:
+        [
+          type,
+          label,
+          full_label,
+          category,
+          tooltip,
+          sidetext,
+          mode,
+          printer_technology,
+          nullable,
+          default,
+          presets,
+        ]
       properties:
         type:
           type: string
-          enum: [none, float, floats, int, ints, string, strings, percent, percents, float_or_percent,
-                 floats_or_percents, point, points, point3, bool, bools, enum, enums, points_groups, ints_groups]
-        label: {type: string}
-        full_label: {type: string}
-        category: {type: string}
-        tooltip: {type: string}
-        sidetext: {type: string}
+          enum:
+            [
+              none,
+              float,
+              floats,
+              int,
+              ints,
+              string,
+              strings,
+              percent,
+              percents,
+              float_or_percent,
+              floats_or_percents,
+              point,
+              points,
+              point3,
+              bool,
+              bools,
+              enum,
+              enums,
+              points_groups,
+              ints_groups,
+            ]
+        label: { type: string }
+        full_label: { type: string }
+        category: { type: string }
+        tooltip: { type: string }
+        sidetext: { type: string }
         mode:
           type: string
           enum: [simple, advanced, expert, develop]
         printer_technology:
           type: string
           enum: [FFF, SLA, any, unknown]
-        nullable: {type: boolean}
+        nullable: { type: boolean }
         default:
           type: [string, "null"]
         presets:
@@ -995,32 +1413,44 @@ components:
           items:
             type: string
             enum: [print, filament, printer]
-        per_extruder: {type: boolean}
-        min: {type: number}
-        max: {type: number}
-        max_literal: {type: number}
+        per_extruder: { type: boolean }
+        min: { type: number }
+        max: { type: number }
+        max_literal: { type: number }
         enum_values:
           type: array
-          items: {type: string}
+          items: { type: string }
         enum_labels:
           type: array
-          items: {type: string}
+          items: { type: string }
         gui_type:
           type: string
-          enum: [i_enum_open, f_enum_open, color, select_open, slider, legend, one_string, plugin_picker,
-                 plugin_config, printer_agent_select, curve]
-        gui_flags: {type: string}
-        ratio_over: {type: string}
+          enum:
+            [
+              i_enum_open,
+              f_enum_open,
+              color,
+              select_open,
+              slider,
+              legend,
+              one_string,
+              plugin_picker,
+              plugin_config,
+              printer_agent_select,
+              curve,
+            ]
+        gui_flags: { type: string }
+        ratio_over: { type: string }
         aliases:
           type: array
-          items: {type: string}
+          items: { type: string }
         shortcut:
           type: array
-          items: {type: string}
-        plugin_type: {type: string}
-        multiline: {type: boolean}
-        full_width: {type: boolean}
-        is_code: {type: boolean}
-        readonly: {type: boolean}
-        height: {type: integer}
-        width: {type: integer}
+          items: { type: string }
+        plugin_type: { type: string }
+        multiline: { type: boolean }
+        full_width: { type: boolean }
+        is_code: { type: boolean }
+        readonly: { type: boolean }
+        height: { type: integer }
+        width: { type: integer }

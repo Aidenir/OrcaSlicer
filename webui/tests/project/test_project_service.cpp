@@ -74,7 +74,7 @@ TEST_CASE("Objects imported one after another do not overlap, and deleting one f
     const std::string pyramid_mesh = scene["objects"][1]["volumes"][0]["mesh"].get<std::string>();
     const uint64_t    revision     = scene["revision"].get<uint64_t>();
 
-    REQUIRE(server.projects.delete_object(id, 1, error));
+    REQUIRE(server.projects.apply(id, Web::DeleteObjects{{1}}, error) == Web::ProjectService::OpStatus::Changed);
     scene = *server.projects.scene(id);
     CHECK(scene["objects"].size() == 1);
     CHECK(scene["revision"].get<uint64_t>() > revision);

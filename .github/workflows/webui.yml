@@ -28,6 +28,10 @@ on:
       - 'src/slic3r/GUI/MeshUtils.hpp'
       - 'src/slic3r/GUI/PartPlate.cpp'
       - 'src/slic3r/GUI/PartPlate.hpp'
+      - 'src/slic3r/GUI/Selection.cpp'
+      - 'src/slic3r/GUI/GLCanvas3D.cpp'
+      - 'src/slic3r/GUI/Operations/ObjectOps.cpp'
+      - 'src/slic3r/GUI/SavePresetDialog.cpp'
   pull_request:
     paths:
       - 'webui/**'
@@ -52,6 +56,10 @@ on:
       - 'src/slic3r/GUI/MeshUtils.hpp'
       - 'src/slic3r/GUI/PartPlate.cpp'
       - 'src/slic3r/GUI/PartPlate.hpp'
+      - 'src/slic3r/GUI/Selection.cpp'
+      - 'src/slic3r/GUI/GLCanvas3D.cpp'
+      - 'src/slic3r/GUI/Operations/ObjectOps.cpp'
+      - 'src/slic3r/GUI/SavePresetDialog.cpp'
   workflow_dispatch:
 
 concurrency:

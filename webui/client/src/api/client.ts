@@ -5,16 +5,19 @@ import type { paths } from './schema.gen';
 /** Typed client of orca-server's REST API, generated from webui/protocol/openapi.yaml. */
 export const api = createClient<paths>({ baseUrl: import.meta.env.BASE_URL.replace(/\/$/, '') });
 
-/** A failed API call: the HTTP status and, when the server sent one, its error code. */
+/** A failed API call: the HTTP status and, when the server sent one, its error code and body. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  /** The error body, which for some errors has more than the code and the message. */
+  readonly body: unknown;
 
-  constructor(status: number, code: string | undefined, message: string) {
+  constructor(status: number, code: string | undefined, message: string, body?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -29,5 +32,5 @@ export async function unwrap<T>(call: Promise<FetchResult<T>>): Promise<T> {
   const { data, error, response } = await call;
   if (response.ok && data !== undefined) return data;
   const body = (error ?? {}) as { error?: string; message?: string };
-  throw new ApiError(response.status, body.error, body.message ?? `HTTP ${response.status}`);
+  throw new ApiError(response.status, body.error, body.message ?? `HTTP ${response.status}`, error);
 }

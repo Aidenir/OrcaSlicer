@@ -2,19 +2,17 @@
 
 #include "BlobStore.hpp"
 #include "MeshBlob.hpp"
-#include "PlateGrid.hpp"
+#include "PlateLayout.hpp"
+#include "ProjectOps.hpp"
 #include "events/EventBus.hpp"
 #include "http/HttpServer.hpp"
 #include "http/StaticFiles.hpp"
 #include "presets/PresetService.hpp"
 
-#include "libslic3r/Arrange.hpp"
 #include "libslic3r/BoundingBox.hpp"
-#include "libslic3r/BuildVolume.hpp"
 #include "libslic3r/Config.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/Model.hpp"
-#include "libslic3r/ModelArrange.hpp"
 #include "libslic3r/Point.hpp"
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PrintConfig.hpp"
@@ -41,59 +39,6 @@ namespace bfs = boost::filesystem;
 
 namespace {
 
-constexpr double EPS = 1e-3;
-
-// The selected printer's plate: its printable area, and where the plates of a project lie.
-struct PlateLayout
-{
-    std::vector<Vec2d> area; // the printable area of the first plate (mm)
-    BoundingBoxf       box;  // its bounding box
-    double             height = 0.;
-    int                count  = 1; // plates
-    int                cols   = 1;
-
-    double width() const { return box.size().x(); }
-    double depth() const { return box.size().y(); }
-    // The offset of plate `index` from the first.
-    Vec2d offset(int index) const { return compute_shape_position(index, cols, width(), depth()); }
-};
-
-PlateLayout plate_layout(const DynamicPrintConfig& config, int count)
-{
-    PlateLayout layout;
-    if (const auto* area = config.option<ConfigOptionPoints>("printable_area"); area != nullptr)
-        layout.area = area->values;
-    if (layout.area.size() < 3)
-        layout.area = {{0., 0.}, {200., 0.}, {200., 200.}, {0., 200.}};
-    layout.box    = BoundingBoxf(layout.area);
-    layout.height = config.opt_float("printable_height");
-    layout.count  = std::max(1, count);
-    layout.cols   = compute_colum_count(layout.count);
-    return layout;
-}
-
-// The plate whose area the centre of `box` lies over, or -1.
-int plate_of(const BoundingBoxf3& box, const PlateLayout& layout)
-{
-    const Vec2d centre = to_2d(box.center());
-    for (int i = 0; i < layout.count; ++i) {
-        const Vec2d min = layout.box.min + layout.offset(i), max = layout.box.max + layout.offset(i);
-        if (centre.x() >= min.x() - EPS && centre.x() <= max.x() + EPS && centre.y() >= min.y() - EPS && centre.y() <= max.y() + EPS)
-            return i;
-    }
-    return -1;
-}
-
-// Whether `box` lies within plate `plate`'s printable box.
-bool fits(const BoundingBoxf3& box, const PlateLayout& layout, int plate)
-{
-    const Vec2d  offset = layout.offset(plate);
-    const double eps    = BuildVolume::SceneEpsilon;
-    return box.min.x() >= layout.box.min.x() + offset.x() - eps && box.max.x() <= layout.box.max.x() + offset.x() + eps &&
-           box.min.y() >= layout.box.min.y() + offset.y() - eps && box.max.y() <= layout.box.max.y() + offset.y() + eps &&
-           box.min.z() >= -eps && box.max.z() <= layout.height + eps;
-}
-
 json matrix(const Transform3d& t)
 {
     json out = json::array();
@@ -119,62 +64,6 @@ const char* volume_type(ModelVolumeType type)
 bool is_project_file(const std::string& filename)
 {
     return boost::iends_with(filename, ".3mf");
-}
-
-// Arranges every instance on the plates of `layout`, as many as they need, as the desktop's "Arrange all
-// objects" does; returns the number of plates.
-int arrange_model(Model& model, const DynamicPrintConfig& config, const PlateLayout& layout)
-{
-    ModelInstancePtrs          instances;
-    arrangement::ArrangePolygons items = get_arrange_polys(model, instances);
-    arrangement::ArrangePolygons fixed;
-    if (items.empty())
-        return 1;
-
-    arrangement::ArrangeParams params; // as init_arrange_params() of the desktop's ArrangeJob, with its default settings
-    params.printable_height        = float(layout.height);
-    params.clearance_height_to_rod = float(config.opt_float("extruder_clearance_height_to_rod"));
-    params.clearance_height_to_lid = float(config.opt_float("extruder_clearance_height_to_lid"));
-    params.clearance_radius        = float(config.opt_float("extruder_clearance_radius"));
-    params.nozzle_height           = float(config.opt_float("nozzle_height"));
-    if (const auto* pos = config.option<ConfigOptionPoint>("best_object_pos"); pos != nullptr)
-        params.align_center = pos->value;
-    params.progressind = [](unsigned, std::string) {};
-
-    // Items too tall for the printer are left where they are (ArrangeJob::check_unprintable()).
-    std::vector<size_t> unprintable;
-    for (size_t i = 0; i < items.size(); ++i)
-        if (items[i].poly.area() < 0.001 || items[i].height > params.printable_height + BuildVolume::SceneEpsilon)
-            unprintable.push_back(i);
-    arrangement::ArrangePolygons selected;
-    std::vector<size_t>          selected_index;
-    for (size_t i = 0; i < items.size(); ++i)
-        if (std::find(unprintable.begin(), unprintable.end(), i) == unprintable.end()) {
-            selected.push_back(items[i]);
-            selected_index.push_back(i);
-        }
-
-    arrangement::update_arrange_items(selected, fixed, &config, params);
-    const Points bed = arrangement::get_shrink_bedpts(&config, params);
-    arrangement::arrange(selected, fixed, bed, params);
-
-    int last = 0;
-    for (const arrangement::ArrangePolygon& ap : selected)
-        last = std::max(last, ap.bed_idx);
-    PlateLayout placed = layout;
-    placed.count       = last + 1;
-    placed.cols        = compute_colum_count(placed.count);
-    for (size_t k = 0; k < selected.size(); ++k) {
-        arrangement::ArrangePolygon& ap = selected[k];
-        if (ap.bed_idx < 0)
-            continue;
-        const Vec2d offset = placed.offset(ap.bed_idx);
-        ap.translation += Point(scaled(offset.x()), scaled(offset.y()));
-        instances[selected_index[k]]->apply_arrange_result(ap.translation.cast<double>(), ap.rotation);
-    }
-    for (ModelObject* object : model.objects)
-        object->ensure_on_bed();
-    return placed.count;
 }
 
 } // namespace
@@ -438,35 +327,25 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     return true;
 }
 
-bool ProjectService::arrange(const std::string& id, std::string& error)
+ProjectService::OpStatus ProjectService::apply(const std::string& id, const ProjectOp& op, std::string& error)
 {
     const auto project = find(id);
     if (!project) {
         error = "No project " + id + ".";
-        return false;
+        return OpStatus::NotFound;
     }
     const DynamicPrintConfig config = m_presets.full_config();
     std::lock_guard          lock(project->mutex);
-    project->plates = arrange_model(project->model, config, plate_layout(config, 1));
-    changed(*project);
-    return true;
-}
-
-bool ProjectService::delete_object(const std::string& id, size_t object_index, std::string& error)
-{
-    const auto project = find(id);
-    if (!project) {
-        error = "No project " + id + ".";
-        return false;
+    int                      plates = project->plates;
+    switch (apply_op(op, project->model, plates, config, error)) {
+    case OpResult::Refused: return OpStatus::Refused;
+    case OpResult::Unchanged: return OpStatus::Unchanged;
+    case OpResult::Changed: break;
     }
-    std::lock_guard lock(project->mutex);
-    if (object_index >= project->model.objects.size()) {
-        error = "No object " + std::to_string(object_index) + ".";
-        return false;
-    }
-    project->model.delete_object(object_index);
+    project->plates = plates;
+    // A new revision: the slices of the project's plates are stale (SliceService::result()).
     changed(*project);
-    return true;
+    return OpStatus::Changed;
 }
 
 bool ProjectService::plate_model(const std::string& id, int plate, Model& out, uint64_t& revision, std::string& error) const
@@ -562,26 +441,19 @@ void ProjectService::add_routes(HttpServer& server)
         return scene_response(req.params.at("id"));
     });
 
-    server.route("POST", "/api/v1/projects/{id}/arrange", [this, scene_response](const HttpRequest& req) {
+    // One operation on the project's objects (ProjectOps.hpp); the reply is the project after it.
+    server.route("POST", "/api/v1/projects/{id}/ops", [this, scene_response](const HttpRequest& req) {
+        const json  body = json::parse(req.body, nullptr, false);
         std::string error;
-        if (!arrange(req.params.at("id"), error))
-            return HttpResponse::error(404, "not_found", error);
-        return scene_response(req.params.at("id"));
-    });
-
-    server.route("DELETE", "/api/v1/projects/{id}/objects/{index}", [this, scene_response](const HttpRequest& req) {
-        size_t index = 0;
-        try {
-            size_t used = 0;
-            index       = std::stoul(req.params.at("index"), &used);
-            if (used != req.params.at("index").size())
-                throw std::invalid_argument("index");
-        } catch (const std::exception&) {
-            return HttpResponse::error(400, "bad_request", "An object is named by its index.");
+        const auto  op = parse_op(body, error);
+        if (!op)
+            return HttpResponse::error(400, "bad_request", error);
+        switch (apply(req.params.at("id"), *op, error)) {
+        case OpStatus::NotFound: return HttpResponse::error(404, "not_found", error);
+        case OpStatus::Refused: return HttpResponse::error(422, "op_refused", error);
+        case OpStatus::Changed:
+        case OpStatus::Unchanged: break;
         }
-        std::string error;
-        if (!delete_object(req.params.at("id"), index, error))
-            return HttpResponse::error(404, "not_found", error);
         return scene_response(req.params.at("id"));
     });
 }

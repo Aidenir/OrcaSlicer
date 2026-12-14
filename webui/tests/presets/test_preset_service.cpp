@@ -248,3 +248,255 @@ TEST_CASE("Settings of the process and the printer can be changed, and are slice
     CHECK(service.full_config().opt_int("wall_loops") != 7);
     CHECK(service.full_config().opt_float("layer_height") == std::stod(height));
 }
+
+namespace {
+
+// A layer height that the edited process does not have, nor any bundled process.
+std::string new_layer_height(const Web::PresetService& service)
+{
+    json        config;
+    std::string error;
+    REQUIRE(service.edited_config("print", config, error));
+    return config["values"]["layer_height"] == "0.13" ? "0.14" : "0.13";
+}
+
+void edit(Web::PresetService& service, const std::string& type, const std::string& key, const std::string& value)
+{
+    std::string error;
+    INFO(error);
+    REQUIRE(service.edit_config(type, json::array({{{"key", key}, {"value", value}}}), error));
+}
+
+std::string value_of(const Web::PresetService& service, const std::string& type, const std::string& key)
+{
+    json        config;
+    std::string error;
+    REQUIRE(service.edited_config(type, config, error));
+    return config["values"][key].get<std::string>();
+}
+
+std::string kind_of(const json& list, const std::string& name)
+{
+    for (const json& preset : list)
+        if (preset["name"] == name)
+            return preset["kind"].get<std::string>();
+    return {};
+}
+
+// Another process the printer offers than the selected one.
+std::string other_process(const Web::PresetService& service)
+{
+    const json state = service.state();
+    for (const std::string& name : names(state["print"]["presets"]))
+        if (name != state["print"]["selected"])
+            return name;
+    FAIL("the printer offers a single process");
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("Preset names are checked as the desktop's save dialog checks them", "[PresetService]")
+{
+    DataDir             dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    json        check;
+
+    const auto reason = [&](const std::string& name) {
+        REQUIRE(service.check_name("print", name, check, error));
+        return check["reason"].get<std::string>();
+    };
+    CHECK(reason("My process") == "");
+    CHECK(check["status"] == "valid");
+    CHECK(reason(service.state()["print"]["selected"].get<std::string>()) == "system_overwrite");
+    CHECK(check["status"] == "invalid");
+    CHECK(reason("a/b") == "illegal_characters");
+    CHECK(reason("") == "empty");
+    CHECK(reason(" x") == "leading_space");
+    CHECK(reason("x ") == "trailing_space");
+    CHECK(reason("CON") == "reserved");
+    CHECK(reason("x (modified)") == "illegal_suffix");
+    CHECK(reason(std::string(231, 'x')) == "too_long");
+    CHECK_FALSE(service.check_name("filament", "x", check, error));
+}
+
+TEST_CASE("An edited system process is saved as a new user preset", "[PresetService]")
+{
+    DataDir           dir;
+    const std::string height = [] {
+        Web::PresetService service;
+        load(service);
+        return new_layer_height(service);
+    }();
+    std::string system_process;
+    {
+        Web::PresetService service;
+        load(service);
+        system_process = service.state()["print"]["selected"].get<std::string>();
+        edit(service, "print", "layer_height", height);
+
+        // A system preset is only saved under a new name.
+        std::string error;
+        CHECK_FALSE(service.save_preset("print", "", false, error));
+        CHECK(error == "Overwriting a system profile is not allowed.");
+        CHECK_FALSE(service.save_preset("print", system_process, false, error));
+        CHECK_FALSE(service.save_preset("print", "a:b", false, error));
+        CHECK(service.state()["print"]["dirty"] == true);
+
+        INFO(error);
+        REQUIRE(service.save_preset("print", "My process", false, error));
+        const json state = service.state();
+        CHECK(state["print"]["selected"] == "My process");
+        CHECK(state["print"]["dirty"] == false);
+        CHECK(kind_of(state["print"]["presets"], "My process") == "user");
+        CHECK(kind_of(state["print"]["presets"], system_process) == "system");
+        CHECK(value_of(service, "print", "layer_height") == height);
+        CHECK(value_of(service, "print", "inherits") == system_process);
+        CHECK(service.full_config().opt_string("print_settings_id") == "My process");
+    }
+    // Saved in the data directory, and still selected.
+    Web::PresetService restarted;
+    load(restarted);
+    CHECK(restarted.state()["print"]["selected"] == "My process");
+    CHECK(value_of(restarted, "print", "layer_height") == height);
+
+    // A user preset is saved over itself.
+    edit(restarted, "print", "wall_loops", "5");
+    std::string error;
+    INFO(error);
+    REQUIRE(restarted.save_preset("print", "", false, error));
+    CHECK(restarted.state()["print"]["dirty"] == false);
+    CHECK(restarted.state()["print"]["selected"] == "My process");
+    CHECK(value_of(restarted, "print", "wall_loops") == "5");
+
+    // Saving under the name of another user preset overwrites it, as the dialog warns.
+    REQUIRE(restarted.select("print", system_process, 0, error));
+    json check;
+    REQUIRE(restarted.check_name("print", "My process", check, error));
+    CHECK(check["status"] == "warning");
+    CHECK(check["reason"] == "exists");
+    edit(restarted, "print", "wall_loops", "4");
+    REQUIRE(restarted.save_preset("print", "My process", false, error));
+    CHECK(restarted.state()["print"]["selected"] == "My process");
+    CHECK(value_of(restarted, "print", "wall_loops") == "4");
+}
+
+TEST_CASE("A printer preset is saved as a user preset that inherits it", "[PresetService]")
+{
+    DataDir             dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    INFO(error);
+    REQUIRE(service.select("printer", "MyKlipper 0.4 nozzle", 0, error));
+    edit(service, "printer", "retraction_length", "1.5");
+    REQUIRE(service.save_preset("printer", "My printer", false, error));
+    const json state = service.state();
+    CHECK(state["printer"]["selected"] == "My printer");
+    CHECK(state["printer"]["dirty"] == false);
+    CHECK(value_of(service, "printer", "inherits") == "MyKlipper 0.4 nozzle");
+    // Still a printer of the same model, with the processes made for it.
+    CHECK(state["printer"]["model"]["id"] == "Generic Klipper Printer");
+    CHECK(contains(names(state["print"]["presets"]), state["print"]["selected"].get<std::string>()));
+}
+
+TEST_CASE("Discarding the changes of a preset restores its saved settings", "[PresetService]")
+{
+    DataDir             dir;
+    Web::PresetService service;
+    load(service);
+    const std::string before = value_of(service, "print", "layer_height");
+    edit(service, "print", "layer_height", new_layer_height(service));
+
+    std::string error;
+    REQUIRE(service.discard_changes("print", error));
+    CHECK(service.state()["print"]["dirty"] == false);
+    CHECK(value_of(service, "print", "layer_height") == before);
+    CHECK_FALSE(service.discard_changes("filament", error));
+}
+
+TEST_CASE("Another preset is selected over unsaved changes only when told what becomes of them", "[PresetService]")
+{
+    DataDir             dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    REQUIRE(service.select("printer", "MyKlipper 0.4 nozzle", 0, error));
+    const std::string process = service.state()["print"]["selected"].get<std::string>();
+    const std::string other   = other_process(service);
+    const std::string height  = new_layer_height(service);
+    edit(service, "print", "layer_height", height);
+
+    // Refused, with the settings that would be lost.
+    std::vector<std::string> modified;
+    CHECK_FALSE(service.select("print", other, 0, error, Web::PresetService::Unsaved::Refuse, &modified));
+    CHECK(modified == std::vector<std::string>{"layer_height"});
+    CHECK(service.state()["print"]["selected"] == process);
+    CHECK(service.state()["print"]["dirty"] == true);
+    // Selecting the edited preset again keeps its changes.
+    CHECK(service.select("print", process, 0, error));
+    CHECK(value_of(service, "print", "layer_height") == height);
+
+    // Transferred to the other process.
+    INFO(error);
+    REQUIRE(service.select("print", other, 0, error, Web::PresetService::Unsaved::Transfer));
+    CHECK(service.state()["print"]["selected"] == other);
+    CHECK(service.state()["print"]["dirty"] == true);
+    CHECK(value_of(service, "print", "layer_height") == height);
+
+    // Discarded.
+    REQUIRE(service.select("print", process, 0, error, Web::PresetService::Unsaved::Discard));
+    CHECK(service.state()["print"]["selected"] == process);
+    CHECK(service.state()["print"]["dirty"] == false);
+    CHECK(value_of(service, "print", "layer_height") != height);
+
+    // A printer's changes cannot be transferred, nor left by picking a variant.
+    edit(service, "printer", "retraction_length", "1.5");
+    modified.clear();
+    CHECK_FALSE(service.select("printer", "MyKlipper 0.6 nozzle", 0, error, Web::PresetService::Unsaved::Transfer, &modified));
+    CHECK(modified.empty());
+    CHECK_FALSE(service.select_variant("0.6", error, Web::PresetService::Unsaved::Refuse, &modified));
+    CHECK(modified == std::vector<std::string>{"retraction_length"});
+    CHECK(service.state()["printer"]["selected"] == "MyKlipper 0.4 nozzle");
+    REQUIRE(service.select("printer", "MyKlipper 0.6 nozzle", 0, error, Web::PresetService::Unsaved::Discard));
+    CHECK(service.state()["printer"]["selected"] == "MyKlipper 0.6 nozzle");
+    CHECK(service.state()["printer"]["dirty"] == false);
+}
+
+TEST_CASE("A user preset is deleted and its parent selected", "[PresetService]")
+{
+    DataDir             dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    INFO(error);
+    const std::string system_process = service.state()["print"]["selected"].get<std::string>();
+    CHECK_FALSE(service.delete_preset("print", system_process, error));
+
+    edit(service, "print", "wall_loops", "5");
+    REQUIRE(service.save_preset("print", "My process", false, error));
+    CHECK_FALSE(service.delete_preset("print", "Not selected", error));
+    REQUIRE(service.delete_preset("print", "My process", error));
+    CHECK(service.state()["print"]["selected"] == system_process);
+    CHECK_FALSE(contains(names(service.state()["print"]["presets"]), "My process"));
+
+    // A preset that another inherits stays.
+    edit(service, "print", "wall_loops", "5");
+    REQUIRE(service.save_preset("print", "Base process", true, error));
+    CHECK(value_of(service, "print", "inherits") == "");
+    edit(service, "print", "wall_loops", "6");
+    REQUIRE(service.save_preset("print", "Child process", false, error));
+    CHECK(value_of(service, "print", "inherits") == "Base process");
+    REQUIRE(service.select("print", "Base process", 0, error));
+    std::vector<std::string> blocking;
+    CHECK_FALSE(service.delete_preset("print", "Base process", error, &blocking));
+    CHECK(blocking == std::vector<std::string>{"Child process"});
+    CHECK(service.state()["print"]["selected"] == "Base process");
+
+    Web::PresetService restarted;
+    load(restarted);
+    CHECK_FALSE(contains(names(restarted.state()["print"]["presets"]), "My process"));
+    CHECK(contains(names(restarted.state()["print"]["presets"]), "Child process"));
+}

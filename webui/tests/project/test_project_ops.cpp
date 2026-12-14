@@ -1,0 +1,267 @@
+#include "project_test_utils.hpp"
+#include "project/PlateLayout.hpp"
+#include "project/ProjectOps.hpp"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <string>
+
+using namespace Slic3r;
+using namespace project_test;
+using Catch::Approx;
+using nlohmann::json;
+using OpStatus = Web::ProjectService::OpStatus;
+
+namespace {
+
+// Applies an op given as the JSON a client posts.
+OpStatus apply(Server& server, const std::string& id, const json& body)
+{
+    std::string error;
+    const auto  op = Web::parse_op(body, error);
+    INFO(body.dump() << ": " << error);
+    REQUIRE(op);
+    const OpStatus status = server.projects.apply(id, *op, error);
+    INFO(error);
+    return status;
+}
+
+json scene(Server& server, const std::string& id) { return *server.projects.scene(id); }
+
+const json& bbox(const json& scene, size_t object, size_t instance = 0) { return scene["objects"][object]["instances"][instance]["bbox"]; }
+
+double centre(const json& box, int axis) { return (box["min"][axis].get<double>() + box["max"][axis].get<double>()) / 2.; }
+double size(const json& box, int axis) { return box["max"][axis].get<double>() - box["min"][axis].get<double>(); }
+
+bool apart(const json& a, const json& b)
+{
+    return a["max"][0].get<double>() <= b["min"][0].get<double>() || b["max"][0].get<double>() <= a["min"][0].get<double>() ||
+           a["max"][1].get<double>() <= b["min"][1].get<double>() || b["max"][1].get<double>() <= a["min"][1].get<double>();
+}
+
+// The determinant of the upper 3×3 of a column-major 4×4 matrix.
+double determinant(const json& m)
+{
+    const auto a = [&m](int row, int col) { return m[col * 4 + row].get<double>(); };
+    return a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1)) - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0)) +
+           a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
+}
+
+} // namespace
+
+TEST_CASE("Ops are parsed from the JSON a client posts, and malformed ones refused", "[ProjectOps]")
+{
+    std::string error;
+    CHECK(Web::parse_op(json{{"op", "object.delete"}, {"objects", {2, 0, 2}}}, error));
+    CHECK(std::get<Web::DeleteObjects>(*Web::parse_op(json{{"op", "object.delete"}, {"objects", {2, 0, 2}}}, error)).objects ==
+          std::vector<size_t>{0, 2});
+    const auto clone = Web::parse_op(json{{"op", "object.clone"}, {"objects", {0}}, {"count", 3}}, error);
+    REQUIRE(clone);
+    CHECK(std::get<Web::CloneObjects>(*clone).count == 3);
+    CHECK(std::get<Web::CloneObjects>(*clone).arrange);
+    CHECK(std::get<Web::MirrorObjects>(*Web::parse_op(json{{"op", "object.mirror"}, {"objects", {0}}, {"axis", "y"}}, error)).axis == 1);
+    CHECK_FALSE(std::get<Web::ArrangeObjects>(*Web::parse_op(json{{"op", "plate.arrange"}}, error)).plate);
+
+    for (const json& bad : {json::array(), json{{"op", "object.explode"}}, json{{"op", "object.delete"}},
+                            json{{"op", "object.delete"}, {"objects", {-1}}}, json{{"op", "object.mirror"}, {"objects", {0}}, {"axis", "w"}},
+                            json{{"op", "instance.transform"}, {"object", 0}}, json{{"op", "instance.transform"}, {"object", 0}, {"scale", {1, 2}}},
+                            json{{"op", "object.move_to_plate"}, {"objects", {0}}}}) {
+        error.clear();
+        INFO(bad.dump());
+        CHECK_FALSE(Web::parse_op(bad, error));
+        CHECK_FALSE(error.empty());
+    }
+}
+
+TEST_CASE("Deleting objects removes each named one; a bad index changes nothing", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    std::string       error;
+    REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
+    REQUIRE(server.projects.import_file(id, "2x20x10.obj", test_model("2x20x10.obj"), error));
+    const uint64_t revision = *server.projects.revision(id);
+
+    CHECK(apply(server, id, {{"op", "object.delete"}, {"objects", {0, 5}}}) == OpStatus::Refused);
+    CHECK(*server.projects.revision(id) == revision);
+    CHECK(scene(server, id)["objects"].size() == 3);
+
+    CHECK(apply(server, id, {{"op", "object.delete"}, {"objects", {2, 0}}}) == OpStatus::Changed);
+    const json after = scene(server, id);
+    REQUIRE(after["objects"].size() == 1);
+    CHECK(after["objects"][0]["name"] == "pyramid.obj");
+    CHECK(after["revision"].get<uint64_t>() == revision + 1);
+}
+
+TEST_CASE("Clone adds copies that share the mesh and, arranged, do not overlap", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id     = server.import("20mm_cube.obj");
+    const json        before = scene(server, id);
+
+    CHECK(apply(server, id, {{"op", "object.clone"}, {"objects", {0}}, {"count", 2}}) == OpStatus::Changed);
+    json after = scene(server, id);
+    REQUIRE(after["objects"].size() == 3);
+    CHECK(after["revision"].get<uint64_t>() > before["revision"].get<uint64_t>());
+    for (size_t o = 0; o < 3; ++o) {
+        CHECK(after["objects"][o]["volumes"][0]["mesh"] == before["objects"][0]["volumes"][0]["mesh"]);
+        CHECK(after["objects"][o]["instances"][0]["plate"] == 0);
+        CHECK(after["objects"][o]["instances"][0]["inside"] == true);
+        CHECK(size(bbox(after, o), 2) == Approx(20.));
+    }
+    CHECK(apart(bbox(after, 0), bbox(after, 1)));
+    CHECK(apart(bbox(after, 0), bbox(after, 2)));
+    CHECK(apart(bbox(after, 1), bbox(after, 2)));
+
+    // Without arranging, the copy goes to the free cell nearest the object, beside it.
+    CHECK(apply(server, id, {{"op", "object.clone"}, {"objects", {0}}, {"arrange", false}}) == OpStatus::Changed);
+    after = scene(server, id);
+    REQUIRE(after["objects"].size() == 4);
+    CHECK(apart(bbox(after, 0), bbox(after, 3)));
+    CHECK(after["objects"][3]["instances"][0]["plate"] == 0);
+
+    CHECK(apply(server, id, {{"op", "object.clone"}, {"objects", {0}}, {"count", 0}}) == OpStatus::Refused);
+}
+
+TEST_CASE("Center puts the objects over the middle of their plate", "[ProjectOps]")
+{
+    Server                 server;
+    const std::string      id     = server.import("20mm_cube.obj");
+    const Web::PlateLayout layout = Web::plate_layout(server.presets.full_config(), 1);
+    const Vec2d            middle = layout.center(0);
+
+    CHECK(apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"position", {middle.x() - 30., middle.y() + 20., 10.}}}) ==
+          OpStatus::Changed);
+    CHECK(centre(bbox(scene(server, id), 0), 0) == Approx(middle.x() - 30.));
+
+    CHECK(apply(server, id, {{"op", "object.center"}, {"objects", {0}}}) == OpStatus::Changed);
+    const json after = scene(server, id);
+    CHECK(centre(bbox(after, 0), 0) == Approx(middle.x()));
+    CHECK(centre(bbox(after, 0), 1) == Approx(middle.y()));
+    CHECK(bbox(after, 0)["min"][2].get<double>() == Approx(0.).margin(1e-6));
+
+    // Centred already: nothing to do, and no new revision.
+    CHECK(apply(server, id, {{"op", "object.center"}, {"objects", {0}}}) == OpStatus::Unchanged);
+    CHECK(scene(server, id)["revision"] == after["revision"]);
+}
+
+TEST_CASE("Moving an object settles it on the bed unless it sinks; Drop lifts a sunk one", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    const json        at = scene(server, id)["objects"][0]["instances"][0]["transform"];
+    const double      x = at[12].get<double>(), y = at[13].get<double>();
+
+    // Lifted, it drops back, as the desktop's objects do.
+    apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"position", {x, y, 40.}}});
+    CHECK(bbox(scene(server, id), 0)["min"][2].get<double>() == Approx(0.).margin(1e-6));
+    CHECK(apply(server, id, {{"op", "object.drop"}, {"objects", {0}}}) == OpStatus::Unchanged);
+
+    // Sunk 5 mm into the bed, it stays there until dropped.
+    apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"position", {x, y, 5.}}});
+    CHECK(bbox(scene(server, id), 0)["min"][2].get<double>() == Approx(-5.));
+    CHECK(apply(server, id, {{"op", "object.drop"}, {"objects", {0}}}) == OpStatus::Changed);
+    CHECK(bbox(scene(server, id), 0)["min"][2].get<double>() == Approx(0.).margin(1e-6));
+}
+
+TEST_CASE("Mirror flips each instance about its centre and keeps it on the bed", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id     = server.import("pyramid.obj");
+    const json        before = scene(server, id);
+
+    for (const char* axis : {"x", "z"}) {
+        INFO(axis);
+        const json was = scene(server, id);
+        CHECK(apply(server, id, {{"op", "object.mirror"}, {"objects", {0}}, {"axis", axis}}) == OpStatus::Changed);
+        const json now = scene(server, id);
+        CHECK(determinant(now["objects"][0]["instances"][0]["transform"]) ==
+              Approx(-determinant(was["objects"][0]["instances"][0]["transform"])));
+        CHECK(centre(bbox(now, 0), 0) == Approx(centre(bbox(was, 0), 0)));
+        CHECK(centre(bbox(now, 0), 1) == Approx(centre(bbox(was, 0), 1)));
+        CHECK(size(bbox(now, 0), 2) == Approx(size(bbox(was, 0), 2)));
+        CHECK(bbox(now, 0)["min"][2].get<double>() == Approx(0.).margin(1e-6));
+    }
+}
+
+TEST_CASE("Setting an instance's rotation and scale transforms it and keeps it on the bed", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("2x20x10.obj");
+    const json        was = bbox(scene(server, id), 0);
+    REQUIRE(size(was, 2) == Approx(10.));
+
+    CHECK(apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"rotation", {90., 0., 0.}}}) == OpStatus::Changed);
+    json box = bbox(scene(server, id), 0);
+    CHECK(size(box, 2) == Approx(size(was, 1)));
+    CHECK(size(box, 1) == Approx(size(was, 2)));
+    CHECK(box["min"][2].get<double>() == Approx(0.).margin(1e-6));
+
+    CHECK(apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"rotation", {0., 0., 0.}}, {"scale", {2., 2., 2.}}}) ==
+          OpStatus::Changed);
+    box = bbox(scene(server, id), 0);
+    CHECK(size(box, 0) == Approx(2. * size(was, 0)));
+    CHECK(size(box, 2) == Approx(2. * size(was, 2)));
+    CHECK(box["min"][2].get<double>() == Approx(0.).margin(1e-6));
+
+    CHECK(apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"scale", {0., 1., 1.}}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"instance", 1}, {"scale", {1., 1., 1.}}}) == OpStatus::Refused);
+}
+
+TEST_CASE("Objects move to another plate, a new one included, and keep their place on it", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    std::string       error;
+    REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
+    const json before = scene(server, id);
+    REQUIRE(before["plates"].size() == 1);
+
+    CHECK(apply(server, id, {{"op", "object.move_to_plate"}, {"objects", {1}}, {"to", 2}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.move_to_plate"}, {"objects", {1}}, {"to", 1}}) == OpStatus::Changed);
+    const json after = scene(server, id);
+    REQUIRE(after["plates"].size() == 2);
+    const json& offset = after["plates"][1]["offset"];
+    CHECK(after["objects"][0]["instances"][0]["plate"] == 0);
+    CHECK(after["objects"][1]["instances"][0]["plate"] == 1);
+    CHECK(after["objects"][1]["instances"][0]["inside"] == true);
+    CHECK(centre(bbox(after, 1), 0) == Approx(centre(bbox(before, 1), 0) + offset[0].get<double>()));
+    CHECK(centre(bbox(after, 1), 1) == Approx(centre(bbox(before, 1), 1) + offset[1].get<double>()));
+    CHECK(apply(server, id, {{"op", "object.move_to_plate"}, {"objects", {1}}, {"to", 1}}) == OpStatus::Unchanged);
+}
+
+TEST_CASE("Arranging one plate leaves the objects of the others where they are", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    std::string       error;
+    REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
+    REQUIRE(apply(server, id, {{"op", "object.move_to_plate"}, {"objects", {1}}, {"to", 1}}) == OpStatus::Changed);
+    // The cube in a corner of plate 1, and a copy of it beside it.
+    const Web::PlateLayout layout = Web::plate_layout(server.presets.full_config(), 2);
+    const Vec2d            corner = layout.box.min + Vec2d(15., 15.);
+    apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"position", {corner.x(), corner.y(), 10.}}});
+    apply(server, id, {{"op", "object.clone"}, {"objects", {0}}, {"arrange", false}});
+    const json before = scene(server, id);
+    REQUIRE(before["objects"].size() == 3);
+
+    CHECK(apply(server, id, {{"op", "plate.arrange"}, {"plate", 2}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "plate.arrange"}, {"plate", 0}}) == OpStatus::Changed);
+    const json after = scene(server, id);
+    CHECK(after["plates"].size() == 2);
+    CHECK(bbox(after, 1) == bbox(before, 1));
+    for (size_t o : {size_t(0), size_t(2)}) {
+        CHECK(after["objects"][o]["instances"][0]["plate"] == 0);
+        CHECK(after["objects"][o]["instances"][0]["inside"] == true);
+    }
+    CHECK(apart(bbox(after, 0), bbox(after, 2)));
+    CHECK(bbox(after, 0) != bbox(before, 0));
+
+    // Arranging all keeps both plates, though one would hold every object.
+    CHECK(apply(server, id, {{"op", "plate.arrange"}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["plates"].size() == 2);
+}

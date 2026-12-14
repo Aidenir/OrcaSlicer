@@ -1,12 +1,14 @@
 import { useState } from 'react';
 
-import { useSelectPreset, type PresetState } from '../api/presets';
+import type { PresetState } from '../api/presets';
 import { useProject } from '../api/projects';
 import { useT } from '../i18n/store';
 import { SettingsTabs } from '../settings/SettingsTabs';
 import { Icon } from '../ui/Icon';
 import { ModeSwitch, SwitchButton, type Mode } from '../ui/Switches';
+import { PresetActions } from './PresetActions';
 import { PresetCombo } from './PresetCombo';
+import { usePresetSwitch } from './usePresetSwitch';
 
 const MODE_KEY = 'orca.settingsMode';
 
@@ -22,7 +24,7 @@ function savedMode(): Mode {
  */
 export function ProcessPanel({ print, busy }: { print: PresetState['print']; busy: boolean }) {
   const { t } = useT();
-  const select = useSelectPreset();
+  const select = usePresetSwitch('print', print);
   const project = useProject();
   const [objects, setObjects] = useState(false);
   const [mode, setMode] = useState<Mode>(savedMode);
@@ -55,15 +57,19 @@ export function ProcessPanel({ print, busy }: { print: PresetState['print']; bus
         </ul>
       ) : (
         <>
-          <PresetCombo
-            label={t('Process')}
-            presets={print.presets}
-            selected={print.selected}
-            dirty={print.dirty}
-            disabled={busy || select.isPending}
-            onSelect={(name) => select.mutate({ type: 'print', name })}
-          />
-          {select.isError && <p className="sidebar-error">{select.error.message}</p>}
+          <div className="preset-row">
+            <PresetCombo
+              label={t('Process')}
+              presets={print.presets}
+              selected={print.selected}
+              dirty={print.dirty}
+              disabled={busy || select.isPending}
+              onSelect={select.selectPreset}
+            />
+            <PresetActions type="print" state={print} />
+          </div>
+          {select.error && <p className="sidebar-error">{select.error.message}</p>}
+          {select.dialogs}
           <SettingsTabs type="print" mode={mode} label={t('Process')} />
         </>
       )}

@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import type { ModelObject, Project } from '../api/projects';
 import { useDarkMode } from '../app/theme';
 import { useT } from '../i18n/store';
-import { SceneView, type Bed } from './sceneView';
+import { SceneView, type Bed, type Pick } from './sceneView';
 
 interface PlateViewProps {
   bed: Bed;
@@ -13,12 +13,24 @@ interface PlateViewProps {
   objects: readonly ModelObject[];
   /** The filaments' colours, by slot. */
   colors: readonly string[];
-  selected: number | undefined;
-  onSelect(object: number | undefined): void;
+  /** The selected objects' indices. */
+  selected: ReadonlySet<number>;
+  onPick(pick: Pick): void;
+  /** A right click or a long press, at (x, y) in the page. */
+  onContextMenu(pick: Pick, x: number, y: number): void;
 }
 
 /** The plates and objects in 3D (sceneView.ts). */
-export function PlateView({ bed, plates, current, objects, colors, selected, onSelect }: PlateViewProps) {
+export function PlateView({
+  bed,
+  plates,
+  current,
+  objects,
+  colors,
+  selected,
+  onPick,
+  onContextMenu,
+}: PlateViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<SceneView | null>(null);
   const dark = useDarkMode();
@@ -45,8 +57,10 @@ export function PlateView({ bed, plates, current, objects, colors, selected, onS
   }, [objects, colors, selected]);
 
   useEffect(() => {
-    if (view.current) view.current.onPick = onSelect;
-  }, [onSelect]);
+    if (!view.current) return;
+    view.current.onPick = onPick;
+    view.current.onContextMenu = onContextMenu;
+  }, [onPick, onContextMenu]);
 
   const xs = bed.area.map((p) => p[0]!);
   const ys = bed.area.map((p) => p[1]!);
@@ -58,6 +72,7 @@ export function PlateView({ bed, plates, current, objects, colors, selected, onS
       role="img"
       aria-label={`${t('Plate')} ${current + 1}: ${size}`}
       data-objects={objects.length}
+      data-selected={[...selected].join(',')}
     />
   );
 }

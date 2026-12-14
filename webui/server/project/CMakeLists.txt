@@ -5,9 +5,15 @@ add_library(orca_web_project STATIC
     BlobStore.hpp
     MeshBlob.cpp
     MeshBlob.hpp
+    ObjectOps.hpp
+    PlateLayout.cpp
+    PlateLayout.hpp
+    ProjectOps.cpp
+    ProjectOps.hpp
     ProjectService.cpp
     ProjectService.hpp
     PlateGrid.hpp
+    ../ported/ObjectOps.cpp
     ../ported/PlateGrid.cpp
     )
 target_include_directories(orca_web_project PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)

@@ -1,0 +1,407 @@
+#include "ProjectOps.hpp"
+
+#include "ObjectOps.hpp"
+#include "PlateLayout.hpp"
+
+#include "libslic3r/BoundingBox.hpp"
+#include "libslic3r/Config.hpp"
+#include "libslic3r/Model.hpp"
+#include "libslic3r/PrintConfig.hpp"
+#include "libslic3r/libslic3r.h"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+
+namespace Slic3r { namespace Web {
+
+using nlohmann::json;
+
+namespace {
+
+// The desktop's Clone dialog takes 1 to 1000 copies (CloneDialog's SpinInput).
+constexpr int MAX_COPIES = 1000;
+
+bool read_objects(const json& body, std::vector<size_t>& out, std::string& error)
+{
+    const auto it = body.find("objects");
+    if (it == body.end() || !it->is_array() || it->empty()) {
+        error = "Name the objects: \"objects\" is a list of indices into the project's objects.";
+        return false;
+    }
+    for (const json& index : *it) {
+        if (!index.is_number_unsigned()) {
+            error = "An object is named by its index, a number from 0.";
+            return false;
+        }
+        out.push_back(index.get<size_t>());
+    }
+    // Each object once, in the order of the project.
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return true;
+}
+
+bool read_int(const json& body, const char* key, int& out, bool required, std::string& error)
+{
+    const auto it = body.find(key);
+    if (it == body.end()) {
+        if (required)
+            error = std::string("\"") + key + "\" is missing.";
+        return !required;
+    }
+    if (!it->is_number_integer()) {
+        error = std::string("\"") + key + "\" is a whole number.";
+        return false;
+    }
+    out = it->get<int>();
+    return true;
+}
+
+bool read_vec3(const json& body, const char* key, std::optional<Vec3d>& out, std::string& error)
+{
+    const auto it = body.find(key);
+    if (it == body.end())
+        return true;
+    if (!it->is_array() || it->size() != 3 || !std::all_of(it->begin(), it->end(), [](const json& v) { return v.is_number(); })) {
+        error = std::string("\"") + key + "\" is three numbers, [x, y, z].";
+        return false;
+    }
+    out = Vec3d((*it)[0].get<double>(), (*it)[1].get<double>(), (*it)[2].get<double>());
+    if (!out->allFinite()) {
+        error = std::string("\"") + key + "\" is not a finite number.";
+        return false;
+    }
+    return true;
+}
+
+bool check_objects(const Model& model, const std::vector<size_t>& objects, std::string& error)
+{
+    for (size_t o : objects)
+        if (o >= model.objects.size()) {
+            error = "No object " + std::to_string(o) + ".";
+            return false;
+        }
+    return true;
+}
+
+bool check_plate(int plate, int plates, std::string& error)
+{
+    if (plate < 0 || plate >= plates) {
+        error = "No plate " + std::to_string(plate + 1) + ".";
+        return false;
+    }
+    return true;
+}
+
+// The plate of an object, by its first instance as the desktop's PartPlateList::find_instance(object, 0);
+// one on no plate counts as on `current`.
+int object_plate(const ModelObject& object, const PlateLayout& layout, int current)
+{
+    const int plate = object.instances.empty() ? -1 : plate_of(*object.instances.front(), layout);
+    return plate < 0 ? current : plate;
+}
+
+// Plate::arrange() refuses when sequential printing keeps a skirt around each object that must be long.
+bool arrange_refused(const DynamicPrintConfig& config, std::string& error)
+{
+    const ConfigOption* skirt    = config.option("skirt_type");
+    const ConfigOption* sequence = config.option("print_sequence");
+    if (config.has("min_skirt_length") && config.opt_float("min_skirt_length") != 0. && skirt != nullptr && sequence != nullptr &&
+        skirt->getInt() == int(stPerObject) && sequence->getInt() == int(PrintSequence::ByObject)) {
+        error = "Arrange is not available when printing by object with a per-object skirt and Skirt minimum extrusion length is not "
+                "zero.\nPlease set Skirt minimum extrusion length to zero or change the print sequence or skirt type to use Arrange.";
+        return true;
+    }
+    return false;
+}
+
+OpResult delete_objects(const DeleteObjects& op, Model& model, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    for (auto it = op.objects.rbegin(); it != op.objects.rend(); ++it)
+        model.delete_object(*it);
+    return OpResult::Changed;
+}
+
+OpResult clone_objects(const CloneObjects& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    if (op.count < 1 || op.count > MAX_COPIES) {
+        error = "The number of copies is from 1 to " + std::to_string(MAX_COPIES) + ".";
+        return OpResult::Refused;
+    }
+    // Plater::arrange() declines to arrange after the copies are made, which stay.
+    std::string declined;
+    const bool  arrange = op.arrange && !arrange_refused(config, declined);
+    const PlateLayout layout = plate_layout(config, plates);
+
+    // Selection::paste_objects_from_clipboard(), for each object: the copy goes to the free cell
+    // nearest the object, on the plate it is on.
+    std::vector<const ModelObject*> sources;
+    for (size_t o : op.objects)
+        sources.push_back(model.objects[o]);
+    std::set<int> touched;
+    for (const ModelObject* src : sources) {
+        if (src->instances.empty())
+            continue;
+        const int           plate    = object_plate(*src, layout, op.plate);
+        const BoundingBoxf3 bbox     = src->instance_convex_hull_bounding_box(size_t(0));
+        BoundingBoxf        on_plate = layout.box;
+        on_plate.translate(layout.offset(plate));
+        const bool  in_current   = plate_of(bbox, layout) == plate;
+        const Vec2d start_point  = in_current ? to_2d(bbox.center()) : on_plate.center();
+        const Vec3d start_offset = src->instances.front()->get_offset();
+        const Vec2d point_offset = in_current ? Vec2d(to_2d(start_offset) - start_point) : Vec2d::Zero();
+        const Vec2d step(bbox.size().x() + 1, bbox.size().y() + 1);
+        const double max_bed = std::max(layout.width(), layout.depth());
+        for (int k = 0; k < op.count; ++k) {
+            ModelObject* dst  = model.add_object(*src);
+            const Vec2d  cell = nearest_empty_cell(model, on_plate, start_point, step, max_bed);
+            // The desktop puts every instance of a copy at the cell; here they keep their places around it.
+            const Vec3d displacement = to_3d(Vec2d(cell + point_offset - to_2d(start_offset)), 0.);
+            dst->translate_instances(displacement);
+            for (ModelInstance* inst : dst->instances)
+                inst->set_assemble_transformation(inst->get_transformation());
+            model.set_assembly_pos(dst);
+        }
+        touched.insert(plate);
+    }
+    if (arrange)
+        for (int plate : touched)
+            plates = arrange_plate(model, config, plate_layout(config, plates), plate);
+    return OpResult::Changed;
+}
+
+OpResult center_objects(const CenterObjects& op, Model& model, int plates, const DynamicPrintConfig& config, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    const PlateLayout layout = plate_layout(config, plates);
+    // Ops::center_objects(): the objects on each plate are centred on it together.
+    std::map<int, std::vector<size_t>> groups;
+    for (size_t o : op.objects)
+        groups[object_plate(*model.objects[o], layout, op.plate)].push_back(o);
+    OpResult result = OpResult::Unchanged;
+    for (const auto& [plate, objects] : groups) {
+        if (plate < 0 || plate >= layout.count)
+            continue;
+        BoundingBoxf3 box;
+        for (size_t o : objects)
+            for (size_t i = 0; i < model.objects[o]->instances.size(); ++i)
+                box.merge(model.objects[o]->instance_bounding_box(i));
+        if (!box.defined)
+            continue;
+        const Vec3d distance = center_displacement(box, layout.center(plate));
+        // Selection::can_center(): a centred selection stays as it is.
+        if (std::abs(distance.x()) <= EPSILON && std::abs(distance.y()) <= EPSILON)
+            continue;
+        for (size_t o : objects)
+            model.objects[o]->translate_instances(distance);
+        result = OpResult::Changed;
+    }
+    return result;
+}
+
+OpResult drop_objects(const DropObjects& op, Model& model, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    OpResult result = OpResult::Unchanged;
+    for (size_t o : op.objects) {
+        ModelObject& object = *model.objects[o];
+        for (size_t i = 0; i < object.instances.size(); ++i)
+            if (can_drop(object, i)) {
+                drop_instance(object, i);
+                result = OpResult::Changed;
+            }
+    }
+    return result;
+}
+
+OpResult mirror_objects(const MirrorObjects& op, Model& model, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    for (size_t o : op.objects)
+        if (model.objects[o]->is_cut()) {
+            error = "Cut objects can't be mirrored.";
+            return OpResult::Refused;
+        }
+    for (size_t o : op.objects)
+        for (size_t i = 0; i < model.objects[o]->instances.size(); ++i)
+            mirror_instance(*model.objects[o], i, op.axis);
+    return OpResult::Changed;
+}
+
+OpResult transform_instance(const TransformInstance& op, Model& model, std::string& error)
+{
+    if (op.object >= model.objects.size() || op.instance >= model.objects[op.object]->instances.size()) {
+        error = "No instance " + std::to_string(op.instance) + " of object " + std::to_string(op.object) + ".";
+        return OpResult::Refused;
+    }
+    if (op.scale && (op.scale->minCoeff() <= 0.)) {
+        error = "A scale factor is more than 0.";
+        return OpResult::Refused;
+    }
+    ModelObject&   object   = *model.objects[op.object];
+    ModelInstance& instance = *object.instances[op.instance];
+    const double   min_z    = object.get_instance_min_z(op.instance);
+    if (op.rotation)
+        instance.set_rotation(*op.rotation * (PI / 180.));
+    if (op.scale)
+        instance.set_scaling_factor(*op.scale);
+    if (op.position)
+        instance.set_offset(*op.position);
+    object.invalidate_bounding_box();
+    // A rotation or a scale settles as do_rotate() and do_scale() do, a move alone as do_move().
+    settle_instance(object, op.instance, op.rotation || op.scale ? std::optional<double>(min_z) : std::nullopt);
+    return OpResult::Changed;
+}
+
+OpResult arrange_objects(const ArrangeObjects& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+{
+    if (op.plate && !check_plate(*op.plate, plates, error))
+        return OpResult::Refused;
+    if (arrange_refused(config, error))
+        return OpResult::Refused;
+    if (model.objects.empty())
+        return OpResult::Unchanged;
+    const PlateLayout layout = plate_layout(config, plates);
+    plates = op.plate ? arrange_plate(model, config, layout, *op.plate) : arrange_model(model, config, layout);
+    return OpResult::Changed;
+}
+
+OpResult move_to_plate(const MoveToPlate& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    if (op.to < 0 || op.to > plates || op.to >= MAX_PLATES) {
+        error = "No plate " + std::to_string(op.to + 1) + ".";
+        return OpResult::Refused;
+    }
+    PlateLayout layout = plate_layout(config, plates);
+    OpResult    result = OpResult::Unchanged;
+    if (op.to == plates) {
+        layout = set_plate_count(model, layout, plates + 1);
+        result = OpResult::Changed;
+    }
+    for (size_t o : op.objects) {
+        ModelObject& object = *model.objects[o];
+        for (size_t i = 0; i < object.instances.size(); ++i) {
+            const int from = plate_of(*object.instances[i], layout);
+            if (from == op.to)
+                continue;
+            const Vec3d move = from < 0 ? center_displacement(object.instance_bounding_box(i), layout.center(op.to)) :
+                                          to_3d(Vec2d(layout.offset(op.to) - layout.offset(from)), 0.);
+            object.translate_instance(i, move);
+            result = OpResult::Changed;
+        }
+    }
+    plates = layout.count;
+    return result;
+}
+
+} // namespace
+
+std::optional<ProjectOp> parse_op(const json& body, std::string& error)
+{
+    if (!body.is_object() || !body.contains("op") || !body["op"].is_string()) {
+        error = "Expected {\"op\": …}.";
+        return std::nullopt;
+    }
+    const std::string name = body["op"].get<std::string>();
+    if (name == "object.delete") {
+        DeleteObjects op;
+        if (read_objects(body, op.objects, error))
+            return op;
+    } else if (name == "object.clone") {
+        CloneObjects op;
+        if (read_objects(body, op.objects, error) && read_int(body, "count", op.count, false, error) &&
+            read_int(body, "plate", op.plate, false, error)) {
+            if (body.contains("arrange") && !body["arrange"].is_boolean())
+                error = "\"arrange\" is true or false.";
+            else {
+                op.arrange = body.value("arrange", true);
+                return op;
+            }
+        }
+    } else if (name == "object.center") {
+        CenterObjects op;
+        if (read_objects(body, op.objects, error) && read_int(body, "plate", op.plate, false, error))
+            return op;
+    } else if (name == "object.drop") {
+        DropObjects op;
+        if (read_objects(body, op.objects, error))
+            return op;
+    } else if (name == "object.mirror") {
+        MirrorObjects op;
+        const std::string axis = body.contains("axis") && body["axis"].is_string() ? body["axis"].get<std::string>() : "";
+        if (axis != "x" && axis != "y" && axis != "z")
+            error = "\"axis\" is \"x\", \"y\" or \"z\".";
+        else if (read_objects(body, op.objects, error)) {
+            op.axis = axis[0] - 'x';
+            return op;
+        }
+    } else if (name == "instance.transform") {
+        TransformInstance op;
+        int object = -1, instance = 0;
+        if (read_int(body, "object", object, true, error) && read_int(body, "instance", instance, false, error) &&
+            read_vec3(body, "position", op.position, error) && read_vec3(body, "rotation", op.rotation, error) &&
+            read_vec3(body, "scale", op.scale, error)) {
+            if (object < 0 || instance < 0)
+                error = "Objects and instances are numbered from 0.";
+            else if (!op.position && !op.rotation && !op.scale)
+                error = "Give a \"position\", a \"rotation\" or a \"scale\".";
+            else {
+                op.object   = size_t(object);
+                op.instance = size_t(instance);
+                return op;
+            }
+        }
+    } else if (name == "plate.arrange") {
+        ArrangeObjects op;
+        int            plate = 0;
+        if (read_int(body, "plate", plate, false, error)) {
+            if (body.contains("plate"))
+                op.plate = plate;
+            return op;
+        }
+    } else if (name == "object.move_to_plate") {
+        MoveToPlate op;
+        if (read_objects(body, op.objects, error) && read_int(body, "to", op.to, true, error))
+            return op;
+    } else {
+        error = "Unknown op \"" + name + "\".";
+    }
+    return std::nullopt;
+}
+
+OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+{
+    struct Visitor
+    {
+        Model&                    model;
+        int&                      plates;
+        const DynamicPrintConfig& config;
+        std::string&              error;
+
+        OpResult operator()(const DeleteObjects& op) { return delete_objects(op, model, error); }
+        OpResult operator()(const CloneObjects& op) { return clone_objects(op, model, plates, config, error); }
+        OpResult operator()(const CenterObjects& op) { return center_objects(op, model, plates, config, error); }
+        OpResult operator()(const DropObjects& op) { return drop_objects(op, model, error); }
+        OpResult operator()(const MirrorObjects& op) { return mirror_objects(op, model, error); }
+        OpResult operator()(const TransformInstance& op) { return transform_instance(op, model, error); }
+        OpResult operator()(const ArrangeObjects& op) { return arrange_objects(op, model, plates, config, error); }
+        OpResult operator()(const MoveToPlate& op) { return move_to_plate(op, model, plates, config, error); }
+    };
+    return std::visit(Visitor{model, plates, config, error}, op);
+}
+
+}} // namespace Slic3r::Web
