@@ -16,11 +16,12 @@ cmake --build build --config Release --target orca-server webui_schema_dump webu
     webui_server_tests webui_schema_tests webui_toolpaths_tests webui_toolpath_export_tests
 ```
 
-Instead of building the dependencies, a Linux x64 machine can fetch the ones CI built: each push to
-`webui/main` publishes them, once per version of `deps/`, as the pre-release
-`webui-deps-linux-<hash>` with the asset `OrcaSlicer_dep-linux-x64.tar.zst`. Unpack it into
-`deps/build/` (`tar -C deps/build -I zstd -xf OrcaSlicer_dep-linux-x64.tar.zst`) and build with clang,
-as CI does (`-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++`).
+Instead of building the dependencies, a Linux x64 machine can fetch the ones CI built:
+`webui-deps.yml` publishes them, once per version of `deps/`, as the pre-release
+`webui-deps-linux-<hash>` with the asset `OrcaSlicer_dep-linux-x64.tar.zst`.
+`webui/tools/local_build.sh` fetches the newest one into `deps/build/`, configures `build-webui/` with
+clang as CI does, builds the server and its tests (incrementally after the first time) and runs the
+tests; `webui/tools/local_build.sh <targets>` builds only those targets.
 
 `ORCA_BUILD_WEBUI_TESTS` follows `BUILD_TESTS` unless set. `webui_server_tests` link only the HTTP
 layer, the event bus and the job registry, not libslic3r; `webui_schema_tests` check the schema against libslic3r; `webui_toolpaths_tests` the toolpath format

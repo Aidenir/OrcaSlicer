@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds orca-server and its tests on a Linux machine that cannot build OrcaSlicer's dependencies
 # itself (no access to every dependency's download site), with the dependencies CI publishes as a
-# GitHub release (webui.yml, "Publish the dependencies"). Later runs are incremental.
+# GitHub release (webui-deps.yml). Later runs are incremental.
 #
 #   webui/tools/local_build.sh            # fetch the dependencies once, configure, build, test
 #   webui/tools/local_build.sh --no-test  # build only

@@ -3,6 +3,10 @@ name: Web UI
 # Builds orca-server (webui/) against libslic3r without the GUI, runs its tests, and checks that
 # the binary starts and answers; tests the generators and the browser client. The desktop build is
 # not touched: ORCA_BUILD_WEBUI is off by default.
+# GitHub Actions minutes are paid for: a push runs only the extractors' tests (a minute). The client,
+# wasm and server jobs run when the workflow is started by hand (Actions > Web UI > Run workflow);
+# otherwise build and test locally (webui/tools/local_build.sh, with the dependencies webui-deps.yml
+# publishes).
 on:
   push:
     paths:
@@ -88,6 +92,7 @@ jobs:
 
   client:
     name: Client
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -128,6 +133,7 @@ jobs:
 
   wasm:
     name: libvgcode (WebAssembly)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -168,6 +174,7 @@ jobs:
 
   server_linux:
     name: orca-server (Linux)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
       contents: write # to publish the dependencies as a release asset
@@ -207,29 +214,6 @@ jobs:
         with:
           path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep
           key: ${{ steps.deps.outputs.cache-primary-key }}
-
-      # The built dependencies as a release asset, so a machine without access to every dependency's
-      # download site (or a Docker build) can fetch them in one file. Once per deps/ version, on webui/main,
-      # before the build, so that a failing build or test does not hold it back.
-      # The repository's settings may give workflows read-only tokens (Settings > Actions > General >
-      # Workflow permissions); the release is a convenience, so that does not fail the job.
-      - name: Publish the dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/webui/main'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: webui-deps-linux-${{ hashFiles('deps/**') }}
-        run: |
-          tag=${TAG:0:36}
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "$tag already published"
-            exit 0
-          fi
-          tar -C deps/build -cf - OrcaSlicer_dep | zstd -T0 -12 -o "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst"
-          ls -l "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst"
-          gh release create "$tag" "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst" \
-            --prerelease --target "$GITHUB_SHA" --title "Web UI: Linux x64 dependencies ($tag)" \
-            --notes "deps/build/OrcaSlicer_dep built by ./build_linux.sh -drlL (clang) on ubuntu-24.04, for deps/ at $GITHUB_SHA."
 
       - name: Configure
         run: |
@@ -348,7 +332,7 @@ jobs:
 
       # Needs workflow tokens that may write packages (see the dependencies' release below).
       - name: Push the Docker image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/webui/main'
+        if: github.ref == 'refs/heads/webui/main'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

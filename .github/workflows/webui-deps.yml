@@ -1,0 +1,81 @@
+name: Web UI dependencies
+
+# Publishes OrcaSlicer's Linux dependencies (deps/build/OrcaSlicer_dep) as a release asset, so a
+# machine that cannot build them itself builds orca-server with webui/tools/local_build.sh instead of
+# in CI. Once per deps/ version: a restored cache makes a run take a few minutes; a changed deps/
+# builds them (an hour). The build and tests themselves run locally, or by hand in webui.yml.
+on:
+  push:
+    branches: [webui/main]
+    paths:
+      - 'deps/**'
+      - '.github/workflows/webui-deps.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: webui-deps
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the dependencies
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to publish the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: webui-deps-linux-${{ hashFiles('deps/**') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+
+      - name: Already published?
+        id: published
+        run: |
+          tag=${TAG:0:36}
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already published"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The same key and path as webui.yml and build_all.yml's Linux amd64 deps.
+      - name: Restore dependencies
+        id: deps
+        if: steps.published.outputs.found != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep
+          key: linux-clang-cache-orcaslicer_deps-build-${{ hashFiles('deps/**') }}
+
+      - name: Apt-Install Dependencies
+        if: steps.published.outputs.found != 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: ./.github/actions/apt-install-deps
+
+      - uses: lukka/get-cmake@latest
+        if: steps.published.outputs.found != 'true' && steps.deps.outputs.cache-hit != 'true'
+        with:
+          cmakeVersion: "~4.3.0"
+
+      - name: Build dependencies
+        if: steps.published.outputs.found != 'true' && steps.deps.outputs.cache-hit != 'true'
+        run: ./build_linux.sh -drlL
+
+      - name: Save dependencies
+        if: steps.published.outputs.found != 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Publish
+        if: steps.published.outputs.found != 'true'
+        run: |
+          tag=${{ steps.published.outputs.tag }}
+          tar -C deps/build -cf - OrcaSlicer_dep | zstd -T0 -12 -o "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst"
+          ls -l "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst"
+          gh release create "$tag" "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst" \
+            --prerelease --target "$GITHUB_SHA" --title "Web UI: Linux x64 dependencies ($tag)" \
+            --notes "deps/build/OrcaSlicer_dep built by ./build_linux.sh -drlL (clang) on ubuntu-24.04, for deps/ at $GITHUB_SHA."
