@@ -8,6 +8,8 @@ import type { components } from './schema.gen';
 export type Project = components['schemas']['Project'];
 export type ModelObject = components['schemas']['ModelObject'];
 export type SliceResult = components['schemas']['SliceResult'];
+/** An operation on the project's objects (POST /api/v1/projects/{id}/ops). */
+export type ProjectOp = components['schemas']['ProjectOp'];
 
 const projectKey = (id: string) => ['project', id] as const;
 const sliceKey = (id: string, plate: number) => ['slice', id, plate] as const;
@@ -87,18 +89,11 @@ export function useImportFiles() {
   });
 }
 
-export function useDeleteObject() {
+/** Applies an operation to the current project; the server replies with the project after it. */
+export function useProjectOp() {
   return useMutation({
-    mutationFn: ({ id, index }: { id: string; index: number }) =>
-      unwrap(api.DELETE('/api/v1/projects/{id}/objects/{index}', { params: { path: { id, index } } })),
-    onSuccess: setProject,
-  });
-}
-
-export function useArrange() {
-  return useMutation({
-    mutationFn: (id: string) =>
-      unwrap(api.POST('/api/v1/projects/{id}/arrange', { params: { path: { id } } })),
+    mutationFn: ({ id, op }: { id: string; op: ProjectOp }) =>
+      unwrap(api.POST('/api/v1/projects/{id}/ops', { params: { path: { id } }, body: op })),
     onSuccess: setProject,
   });
 }

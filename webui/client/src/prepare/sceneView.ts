@@ -40,8 +40,105 @@ const ICON_GAP_LEFT = 3;
 const TEXT_OFFSET_X2 = 1;
 const TEXT_OFFSET_Y = 1;
 const PLATE_GAP = 1 / 5;
-const SELECTED = new THREE.Color(0x009688);
 const DRAG_THRESHOLD = 4; // px a pointer may move and still pick
+const LONG_PRESS = 500; // ms a touch rests to open the context menu
+// The layer of the selected objects' meshes, which the outline pass draws.
+const SELECTED_LAYER = 1;
+// The desktop's selection outline (SelectionOutline.cpp, opengl_selection_outline_color): a white
+// ring around the selected objects, RING_WIDTH_PX wide at a scale of 1.
+const OUTLINE_COLOR = new THREE.Color(0xffffff);
+const OUTLINE_WIDTH = 2.5;
+
+/**
+ * Draws a ring around the selected objects over the rendered scene: their silhouette goes into a
+ * mask, and the pixels outside it but within the ring's width of it are painted.
+ */
+class SelectionOutline {
+  private readonly mask = new THREE.WebGLRenderTarget(1, 1);
+  private readonly white = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  private readonly quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private readonly screen = new THREE.Scene();
+  private readonly screenCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  constructor() {
+    this.quad = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: {
+          mask: { value: this.mask.texture },
+          texel: { value: new THREE.Vector2(1, 1) },
+          width: { value: OUTLINE_WIDTH },
+          color: { value: OUTLINE_COLOR },
+        },
+        vertexShader:
+          'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: `
+          uniform sampler2D mask;
+          uniform vec2 texel;
+          uniform float width;
+          uniform vec3 color;
+          varying vec2 vUv;
+          void main() {
+            if (texture2D(mask, vUv).r > 0.5) discard;
+            float near = 0.0;
+            for (int i = 0; i < 16; ++i) {
+              float a = float(i) * 0.3926991;
+              vec2 dir = vec2(cos(a), sin(a)) * texel;
+              near = max(near, texture2D(mask, vUv + dir * width).r);
+              near = max(near, texture2D(mask, vUv + dir * width * 0.5).r);
+            }
+            if (near < 0.5) discard;
+            gl_FragColor = vec4(color, 1.0);
+          }`,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+      }),
+    );
+    this.screen.add(this.quad);
+  }
+
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (this.mask.width !== size.x || this.mask.height !== size.y) this.mask.setSize(size.x, size.y);
+    const ratio = renderer.getPixelRatio();
+    this.quad.material.uniforms.texel!.value.set(1 / size.x, 1 / size.y);
+    this.quad.material.uniforms.width!.value = OUTLINE_WIDTH * ratio;
+
+    const background = scene.background;
+    const layers = camera.layers.mask;
+    scene.background = null;
+    scene.overrideMaterial = this.white;
+    camera.layers.set(SELECTED_LAYER);
+    renderer.setRenderTarget(this.mask);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    camera.layers.mask = layers;
+    scene.overrideMaterial = null;
+    scene.background = background;
+
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.render(this.screen, this.screenCamera);
+    renderer.autoClear = autoClear;
+  }
+
+  dispose() {
+    this.mask.dispose();
+    this.white.dispose();
+    this.quad.geometry.dispose();
+    this.quad.material.dispose();
+  }
+}
+
+/** Where the pointer picked: an object's index, or undefined for empty space. */
+export interface Pick {
+  object: number | undefined;
+  /** Ctrl, Shift or Cmd was held: the pick adds to the selection or takes from it. */
+  additive: boolean;
+}
 
 const geometries = new Map<string, Promise<THREE.BufferGeometry>>();
 
@@ -123,8 +220,10 @@ function bedText(text: string, x: number, y: number, height: number, width?: num
  * one finger works the same way.
  */
 export class SceneView {
-  /** Called with the picked object's index, or undefined when the pick hit nothing. */
-  onPick: (object: number | undefined) => void = () => {};
+  /** Called on a click or tap. */
+  onPick: (pick: Pick) => void = () => {};
+  /** Called on a right click, or a long press of a finger, with where it happened in the page. */
+  onContextMenu: (pick: Pick, x: number, y: number) => void = () => {};
 
   private readonly host: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -137,7 +236,10 @@ export class SceneView {
   private frame = 0;
   private fitted = '';
   private generation = 0;
-  private down: { x: number; y: number } | undefined;
+  private readonly outline = new SelectionOutline();
+  private selected = false;
+  private down: { x: number; y: number; button: number } | undefined;
+  private longPress = 0;
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -166,6 +268,8 @@ export class SceneView {
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', this.pointerDown);
     canvas.addEventListener('pointerup', this.pointerUp);
+    canvas.addEventListener('pointermove', this.pointerMove);
+    canvas.addEventListener('pointercancel', this.cancelLongPress);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.resize = new ResizeObserver(() => this.layout());
     this.resize.observe(host);
@@ -174,7 +278,9 @@ export class SceneView {
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    this.cancelLongPress();
     this.resize.disconnect();
+    this.outline.dispose();
     this.controls.dispose();
     disposeChildren(this.plates);
     disposeChildren(this.objects);
@@ -276,10 +382,18 @@ export class SceneView {
     this.render();
   }
 
-  /** Shows the objects; `colors` are the filaments' colours, by filament from 1. */
-  setObjects(objects: readonly ModelObject[], colors: readonly string[], selected: number | undefined): void {
+  /**
+   * Shows the objects, the selected ones outlined; `colors` are the filaments' colours, by filament
+   * from 1.
+   */
+  setObjects(
+    objects: readonly ModelObject[],
+    colors: readonly string[],
+    selected: ReadonlySet<number>,
+  ): void {
     const generation = ++this.generation;
     disposeChildren(this.objects);
+    this.selected = selected.size > 0;
     objects.forEach((object, index) => {
       for (const instance of object.instances) {
         const group = new THREE.Group();
@@ -295,8 +409,6 @@ export class SceneView {
             shininess: 20,
             transparent: !instance.inside || volume.type !== 'part',
             opacity: volume.type !== 'part' ? 0.4 : instance.inside ? 1 : 0.55,
-            emissive: index === selected ? SELECTED : new THREE.Color(0),
-            emissiveIntensity: index === selected ? 0.45 : 0,
           });
           void geometry(volume.mesh).then(
             (g) => {
@@ -305,6 +417,7 @@ export class SceneView {
               mesh.matrixAutoUpdate = false;
               mesh.matrix.copy(matrix(volume.transform));
               mesh.userData.object = index;
+              if (selected.has(index)) mesh.layers.enable(SELECTED_LAYER);
               group.add(mesh);
               this.render();
             },
@@ -358,16 +471,16 @@ export class SceneView {
 
   private draw() {
     this.renderer.render(this.scene, this.camera);
+    if (this.selected) this.outline.render(this.renderer, this.scene, this.camera);
   }
 
-  private readonly pointerDown = (e: PointerEvent) => {
-    this.down = e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined;
-  };
-
-  private readonly pointerUp = (e: PointerEvent) => {
-    const down = this.down;
-    this.down = undefined;
-    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD) return;
+  private pick(e: {
+    clientX: number;
+    clientY: number;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+    metaKey: boolean;
+  }): Pick {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const pointer = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -377,6 +490,49 @@ export class SceneView {
     raycaster.setFromCamera(pointer, this.camera);
     this.objects.updateMatrixWorld(true);
     const hit = raycaster.intersectObjects(this.objects.children, true)[0];
-    this.onPick(hit ? (hit.object.userData.object as number) : undefined);
+    return {
+      object: hit ? (hit.object.userData.object as number) : undefined,
+      additive: e.ctrlKey || e.shiftKey || e.metaKey,
+    };
+  }
+
+  private readonly cancelLongPress = () => {
+    clearTimeout(this.longPress);
+    this.longPress = 0;
+  };
+
+  private readonly pointerDown = (e: PointerEvent) => {
+    this.cancelLongPress();
+    this.down =
+      e.button === 0 || e.button === 2 ? { x: e.clientX, y: e.clientY, button: e.button } : undefined;
+    // A finger has no right button: resting it opens the context menu.
+    if (e.pointerType !== 'mouse' && e.button === 0) {
+      const at = { clientX: e.clientX, clientY: e.clientY, ctrlKey: false, shiftKey: false, metaKey: false };
+      this.longPress = window.setTimeout(() => {
+        this.longPress = 0;
+        this.down = undefined;
+        this.onContextMenu(this.pick(at), at.clientX, at.clientY);
+      }, LONG_PRESS);
+    }
+  };
+
+  private readonly pointerMove = (e: PointerEvent) => {
+    const down = this.down;
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD) this.cancelLongPress();
+  };
+
+  private readonly pointerUp = (e: PointerEvent) => {
+    this.cancelLongPress();
+    const down = this.down;
+    this.down = undefined;
+    // A drag turns or pans the camera.
+    if (
+      !down ||
+      down.button !== e.button ||
+      Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD
+    )
+      return;
+    if (e.button === 2) this.onContextMenu(this.pick(e), e.clientX, e.clientY);
+    else this.onPick(this.pick(e));
   };
 }

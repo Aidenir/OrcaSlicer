@@ -107,6 +107,7 @@ async function fakeServer(page: Page) {
     objects: [] as ReturnType<typeof object>[],
   };
   const imported: string[] = [];
+  const ops: Record<string, unknown>[] = [];
   let sliced = false;
   let sliceRequests = 0;
 
@@ -125,8 +126,11 @@ async function fakeServer(page: Page) {
     project.revision += 1;
     return route.fulfill({ json: project });
   });
-  await page.route('**/api/v1/projects/1/objects/*', (route) => {
-    project.objects.splice(Number(route.request().url().split('/').pop()), 1);
+  await page.route('**/api/v1/projects/1/ops', (route) => {
+    const op = route.request().postDataJSON() as { op: string; objects?: number[] };
+    ops.push(op);
+    if (op.op === 'object.delete')
+      project.objects = project.objects.filter((_, i) => !op.objects!.includes(i));
     project.revision += 1;
     return route.fulfill({ json: project });
   });
@@ -157,6 +161,7 @@ async function fakeServer(page: Page) {
   return {
     project,
     imported,
+    ops,
     sliceRequests: () => sliceRequests,
     finishSlice: () => {
       sliced = true;
@@ -281,4 +286,133 @@ test('selects an object by clicking it, and deletes it', async ({ page }) => {
     .toBe(true);
   await remove.click();
   await expect(plate).toHaveAttribute('data-objects', '0');
+});
+
+/** Right-clicks the middle of the plate, where the default view frames a cube at the plate's centre. */
+async function openMenuOnCube(page: Page) {
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toHaveAttribute('data-objects', '1');
+  const box = (await plate.boundingBox())!;
+  const menu = page.getByRole('menu', { name: 'cube.stl' });
+  await expect
+    .poll(async () => {
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+      return menu.isVisible();
+    })
+    .toBe(true);
+  return { plate, menu };
+}
+
+test("right-clicking an object opens the desktop's object menu", async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  const { plate, menu } = await openMenuOnCube(page);
+  await expect(plate).toHaveAttribute('data-selected', '0');
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    /^Clone/,
+    'Center',
+    'Drop',
+    'Transform',
+    'Plate',
+    /^Delete/,
+  ]);
+  // The cube stands centred on the bed: Center and Drop have nothing to do.
+  await expect(menu.getByRole('menuitem', { name: 'Center' })).toBeDisabled();
+  await expect(menu.getByRole('menuitem', { name: 'Drop' })).toBeDisabled();
+
+  await menu.getByRole('menuitem', { name: 'Transform' }).click();
+  const transform = page.getByRole('menu', { name: 'Transform' });
+  await expect(transform).toContainText('Mirror:');
+  await transform.getByRole('menuitem', { name: 'Along Y Axis' }).click();
+  await expect(menu).toBeHidden();
+  await expect.poll(() => server.ops).toEqual([{ op: 'object.mirror', objects: [0], axis: 'y' }]);
+
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: 'Plate' }).click();
+  await page.getByRole('menuitem', { name: 'Add plate' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.move_to_plate', objects: [0], to: 1 });
+
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: /^Delete/ }).click();
+  await expect(plate).toHaveAttribute('data-objects', '0');
+  expect(server.ops.at(-1)).toEqual({ op: 'object.delete', objects: [0] });
+});
+
+test('clones the selected object through the Clone dialog', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: /^Clone/ }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Clone' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Number of copies:').fill('3');
+  await expect(dialog.getByLabel('Auto arrange plate after cloning:')).toBeChecked();
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(() => server.ops)
+    .toEqual([{ op: 'object.clone', objects: [0], count: 3, arrange: true, plate: 0 }]);
+
+  // Ctrl+K opens it for the selection too.
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  expect(server.ops).toHaveLength(1);
+});
+
+test("the plate's menu arranges it, and the toolbar arranges all plates", async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toHaveAttribute('data-objects', '1');
+  const box = (await plate.boundingBox())!;
+  // A right click beside the plate, on nothing.
+  const empty = { x: box.x + box.width - 30, y: box.y + box.height / 2 };
+  const menu = page.getByRole('menu', { name: 'Plate' });
+  await expect
+    .poll(async () => {
+      await page.mouse.click(empty.x, empty.y, { button: 'right' });
+      return menu.isVisible();
+    })
+    .toBe(true);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Select All', 'Delete All', 'Arrange']);
+  await menu.getByRole('menuitem', { name: 'Arrange' }).click();
+  await expect.poll(() => server.ops).toEqual([{ op: 'plate.arrange', plate: 0 }]);
+
+  await page.getByRole('button', { name: 'Arrange all objects' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'plate.arrange' });
+
+  // Select All selects the plate's objects, and Delete removes them.
+  await page.mouse.click(empty.x, empty.y, { button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Select All' }).click();
+  await expect(plate).toHaveAttribute('data-selected', '0');
+  await page.keyboard.press('Delete');
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.delete', objects: [0] });
+});
+
+test('a long press of a finger opens the object menu', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toHaveAttribute('data-objects', '1');
+  const box = (await plate.boundingBox())!;
+  const menu = page.getByRole('menu', { name: 'cube.stl' });
+  // A finger rests on the cube, then lifts after the menu opened.
+  const touch = await page.context().newCDPSession(page);
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await expect
+    .poll(async () => {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await page.waitForTimeout(700);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      return menu.isVisible();
+    })
+    .toBe(true);
+  await expect(menu.getByRole('menuitem', { name: 'Center' })).toBeVisible();
 });

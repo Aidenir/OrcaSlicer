@@ -718,3 +718,72 @@
   font-size: var(--orca-font-12, 12px);
   color: var(--orca-text);
 }
+
+.clone-dialog {
+  min-width: min(360px, 92vw);
+  padding: 0;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 6px;
+}
+
+.clone-dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.clone-dialog-body {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 14px;
+}
+
+.clone-dialog-body input[type='number'] {
+  width: 120px;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.clone-dialog-body input[type='checkbox'] {
+  justify-self: start;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--orca-accent);
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+
+.dialog-button {
+  min-width: 72px;
+  min-height: var(--orca-target);
+  padding: 0 14px;
+  font: inherit;
+  color: var(--orca-text);
+  background: var(--orca-button-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.dialog-button-ok {
+  color: #fff;
+  background: var(--orca-accent);
+  border-color: var(--orca-accent);
+}
+
+.dialog-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
