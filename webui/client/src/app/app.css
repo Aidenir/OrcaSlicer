@@ -193,25 +193,86 @@ body {
 }
 
 /* The desktop's "Slice plate": a filled button in the Orca colour at the right of the top bar. */
-.topbar-slice {
+/* The desktop's SideButton pair (SideButton.cpp): the arrow and the action, 2px apart, in its fixed
+   colours in both themes; the menu of modes below. */
+.split-button {
+  position: relative;
+  display: flex;
+  gap: 2px;
   height: 28px;
-  min-width: 110px;
-  margin-right: 8px;
-  padding: 0 16px;
+  margin-right: 10px;
+}
+
+.split-button-arrow,
+.split-button-main {
   font: inherit;
-  font-weight: 700;
   color: #fff;
-  background: var(--orca-accent);
-  border: 1px solid rgb(255 255 255 / 0.35);
-  border-radius: 14px;
+  border: 0;
   cursor: pointer;
 }
 
-.topbar-slice:hover:not(:disabled) {
-  filter: brightness(1.1);
+.split-button-arrow {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  padding: 0;
+  background: #009688;
+  border-radius: 14px 0 0 14px;
 }
 
-.topbar-slice:disabled {
+.split-button-main {
+  min-width: 120px;
+  padding: 0 18px 0 14px;
+  background: #009688;
+  border-radius: 0 14px 14px 0;
+}
+
+.split-button-arrow:hover,
+.split-button-main:hover:not(:disabled) {
+  background: #26a69a;
+}
+
+.split-button-arrow:active,
+.split-button-main:active:not(:disabled) {
+  background: #00897b;
+}
+
+.split-button-main:disabled {
+  color: #acacac;
+  background: #6b6b6b;
   cursor: default;
-  opacity: 0.55;
+}
+
+.split-button-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 28px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: calc(100% - 28px);
+  padding: 4px 0;
+  background: #00675b;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+}
+
+.split-button-item {
+  padding: 5px 14px;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  color: #fff;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.split-button-item:hover:not(:disabled),
+.split-button-item[aria-checked='true'] {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.split-button-item:disabled {
+  color: rgb(255 255 255 / 0.5);
+  cursor: default;
 }

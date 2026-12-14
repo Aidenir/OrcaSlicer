@@ -1,4 +1,4 @@
-import { gcodeUrl, useCurrentProject, useSliceResult } from '../api/projects';
+import { useCurrentProject, useSliceResult } from '../api/projects';
 import { useT } from '../i18n/store';
 import { useSliceJob } from './slicing';
 import { shortTime } from './time';
@@ -30,25 +30,20 @@ export function SlicedInfo() {
         </p>
       ))}
       {done && (
-        <>
-          <dl className="sliced-info">
-            <dt>{t('Used Filament (m)')}</dt>
-            <dd>{((result.filament_used_mm ?? 0) / 1000).toFixed(2)}</dd>
-            <dt>{t('Used Filament (g)')}</dt>
-            <dd>{(result.filament_weight_g ?? 0).toFixed(2)}</dd>
-            {(result.filament_cost ?? 0) > 0 && (
-              <>
-                <dt>{t('Cost')}</dt>
-                <dd>{(result.filament_cost ?? 0).toFixed(2)}</dd>
-              </>
-            )}
-            <dt>{t('Estimated time')}</dt>
-            <dd>{shortTime(result.print_time ?? 0)}</dd>
-          </dl>
-          <a className="sidebar-button" href={gcodeUrl(id, plate)} download={result.gcode_name}>
-            {t('Export G-code file')}
-          </a>
-        </>
+        <dl className="sliced-info">
+          <dt>{t('Used Filament (m)')}</dt>
+          <dd>{((result.filament_used_mm ?? 0) / 1000).toFixed(2)}</dd>
+          <dt>{t('Used Filament (g)')}</dt>
+          <dd>{(result.filament_weight_g ?? 0).toFixed(2)}</dd>
+          {(result.filament_cost ?? 0) > 0 && (
+            <>
+              <dt>{t('Cost')}</dt>
+              <dd>{(result.filament_cost ?? 0).toFixed(2)}</dd>
+            </>
+          )}
+          <dt>{t('Estimated time')}</dt>
+          <dd>{shortTime(result.print_time ?? 0)}</dd>
+        </dl>
       )}
     </section>
   );

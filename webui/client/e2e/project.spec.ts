@@ -179,7 +179,7 @@ test('imports models, slices the plate and downloads its G-code', async ({ page 
   await page.goto('/');
   const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
   await expect(plate).toBeVisible();
-  const slice = page.getByRole('button', { name: 'Slice plate' });
+  const slice = page.getByRole('button', { name: 'Slice plate', exact: true });
   await expect(slice).toBeDisabled();
 
   // With the toolbar's Add button, which opens the file chooser...
@@ -213,16 +213,39 @@ test('imports models, slices the plate and downloads its G-code', async ({ page 
   await expect(info).toContainText('4.53');
   await expect(slice).toBeEnabled();
 
+  // The print button's mode is "Export G-code file" while printing waits for the Device tab.
   const download = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Export G-code file' }).click();
+  await page.getByRole('button', { name: 'Export G-code file' }).click();
   expect((await download).suggestedFilename()).toBe('cube_plate_1.gcode');
+});
+
+test('chooses what the slice and print buttons do from their menus', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+
+  const slicing = page.getByRole('group', { name: 'Slice plate' });
+  await slicing.getByRole('button', { name: 'Options' }).click();
+  const menu = page.getByRole('menu', { name: 'Slice plate' });
+  await expect(menu.getByRole('menuitemradio')).toHaveText(['Slice all', 'Slice plate']);
+  await menu.getByRole('menuitemradio', { name: 'Slice all' }).click();
+  await expect(menu).toBeHidden();
+  await page.getByRole('button', { name: 'Slice all', exact: true }).click();
+  await expect.poll(() => server.sliceRequests()).toBe(1);
+
+  await page.getByRole('group', { name: 'Print plate' }).getByRole('button', { name: 'Options' }).click();
+  const printing = page.getByRole('menu', { name: 'Print plate' });
+  await expect(printing.getByRole('menuitemradio', { name: 'Print plate' })).toBeDisabled();
+  await expect(printing.getByRole('menuitemradio', { name: 'Export G-code file' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(printing).toBeHidden();
 });
 
 test('shows why a slice failed', async ({ page }) => {
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Slice plate' }).click();
+  await page.getByRole('button', { name: 'Slice plate', exact: true }).click();
   await expect.poll(() => server.sliceRequests()).toBe(1);
   await server.emit({
     seq: 1,

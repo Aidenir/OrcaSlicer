@@ -4,6 +4,7 @@ import { useArrange, useCurrentProject, useDeleteObject, useImportFiles, useProj
 import { useDarkMode } from '../app/theme';
 import { useT } from '../i18n/store';
 import { Icon } from '../ui/Icon';
+import { PlateList } from './PlateList';
 import { PlateView } from './PlateView';
 import type { Bed } from './sceneView';
 
@@ -11,9 +12,22 @@ import type { Bed } from './sceneView';
 const MODEL_FILES = '.3mf,.stl,.obj,.step,.stp,.amf,.drc,.ply,.svg';
 
 /** The plates in 3D, the canvas toolbar above them, and the drop target for model files. */
-export function PlateArea({ bed, colors }: { bed: Bed; colors: readonly string[] }) {
+export function PlateArea({
+  bed,
+  colors,
+  sidebar,
+  onToggleSidebar,
+}: {
+  bed: Bed;
+  colors: readonly string[];
+  /** Whether the sidebar shows; the button at the canvas's top left collapses and expands it. */
+  sidebar: boolean;
+  onToggleSidebar(): void;
+}) {
   const { t } = useT();
   const id = useCurrentProject((s) => s.id);
+  const plate = useCurrentProject((s) => s.plate);
+  const setPlate = useCurrentProject((s) => s.setPlate);
   const project = useProject();
   const importFiles = useImportFiles();
   const arrange = useArrange();
@@ -72,11 +86,32 @@ export function PlateArea({ bed, colors }: { bed: Bed; colors: readonly string[]
       <PlateView
         bed={bed}
         plates={plates}
+        current={plate}
         objects={objects}
         colors={colors}
         selected={current}
         onSelect={setSelected}
       />
+      <div className="canvas-left">
+        <button
+          type="button"
+          className="sidebar-toggle"
+          aria-label={sidebar ? t('Collapse sidebar') : t('Expand sidebar')}
+          title={sidebar ? t('Collapse sidebar') : t('Expand sidebar')}
+          aria-expanded={sidebar}
+          onClick={onToggleSidebar}
+        >
+          <Icon name="collapse" size={16} />
+        </button>
+        <PlateList
+          bed={bed}
+          plates={plates}
+          objects={objects}
+          colors={colors}
+          current={plate}
+          onSelect={setPlate}
+        />
+      </div>
       <div className="canvas-toolbar" role="toolbar" aria-label={t('Plate')}>
         <button
           type="button"

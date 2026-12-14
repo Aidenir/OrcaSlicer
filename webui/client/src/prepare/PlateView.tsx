@@ -8,6 +8,8 @@ import { SceneView, type Bed } from './sceneView';
 interface PlateViewProps {
   bed: Bed;
   plates: Project['plates'];
+  /** The plate the user works on, from 0. */
+  current: number;
   objects: readonly ModelObject[];
   /** The filaments' colours, by slot. */
   colors: readonly string[];
@@ -16,7 +18,7 @@ interface PlateViewProps {
 }
 
 /** The plates and objects in 3D (sceneView.ts). */
-export function PlateView({ bed, plates, objects, colors, selected, onSelect }: PlateViewProps) {
+export function PlateView({ bed, plates, current, objects, colors, selected, onSelect }: PlateViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<SceneView | null>(null);
   const dark = useDarkMode();
@@ -34,8 +36,9 @@ export function PlateView({ bed, plates, objects, colors, selected, onSelect }: 
   }, []);
 
   useEffect(() => {
-    view.current?.setPlates(bed, plates, dark);
-  }, [bed, plates, dark]);
+    // The desktop names a plate "Untitled" until the user names it.
+    view.current?.setPlates(bed, plates, current, t('Untitled'), dark);
+  }, [bed, plates, current, dark, t]);
 
   useEffect(() => {
     view.current?.setObjects(objects, colors, selected);
@@ -53,7 +56,7 @@ export function PlateView({ bed, plates, objects, colors, selected, onSelect }: 
       ref={host}
       className="plate-view"
       role="img"
-      aria-label={`${t('Plate')} 1: ${size}`}
+      aria-label={`${t('Plate')} ${current + 1}: ${size}`}
       data-objects={objects.length}
     />
   );

@@ -1,26 +1,95 @@
-import { useCurrentProject, useProject, useSlicePlate } from '../api/projects';
+import { useState } from 'react';
+
+import { gcodeUrl, useCurrentProject, useProject, useSlicePlate, useSliceResult } from '../api/projects';
 import { useT } from '../i18n/store';
+import { SplitButton } from './SplitButton';
 import { useSliceJob } from './slicing';
 
-/** The desktop's "Slice plate" button, at the right of the top bar. */
-export function SliceButton() {
+type SliceMode = 'plate' | 'all';
+type PrintMode =
+  'print_plate' | 'print_all' | 'send' | 'send_all' | 'export_sliced' | 'export_all_sliced' | 'export_gcode';
+
+// The desktop remembers the chosen print mode (app config "print_select_type"); so does the browser.
+function useRemembered<T extends string>(key: string, fallback: T): [T, (value: T) => void] {
+  const [value, setValue] = useState<T>(() => (localStorage.getItem(key) as T | null) ?? fallback);
+  return [
+    value,
+    (next) => {
+      localStorage.setItem(key, next);
+      setValue(next);
+    },
+  ];
+}
+
+/** The desktop's "Slice plate" and "Print plate" buttons, at the right of the top bar. */
+export function SliceButtons() {
   const { t } = useT();
   const id = useCurrentProject((s) => s.id);
   const plate = useCurrentProject((s) => s.plate);
   const project = useProject();
   const slice = useSlicePlate();
   const job = useSliceJob(id, plate);
+  const result = useSliceResult(id, plate).data;
+  const [sliceMode, setSliceMode] = useRemembered<SliceMode>('orca.sliceMode', 'plate');
+  // Printing and sending need the Device tab; until then, exporting the G-code is what this button does.
+  const [printMode, setPrintMode] = useRemembered<PrintMode>('orca.printMode', 'export_gcode');
+
+  const objects = project.data?.objects ?? [];
+  const filled = (index: number) => objects.some((o) => o.instances.some((i) => i.plate === index));
+  const plates = (project.data?.plates ?? []).map((p) => p.index).filter(filled);
   const running = job?.state === 'running';
-  const empty = !project.data?.objects.some((o) => o.instances.some((i) => i.plate === plate));
+  const sliced = result?.state === 'done' && !result.stale;
+
+  const runSlice = async () => {
+    if (id === undefined) return;
+    // The server slices one plate at a time; it queues the others.
+    for (const index of sliceMode === 'all' ? plates : [plate]) await slice.mutateAsync({ id, plate: index });
+  };
+  const runPrint = () => {
+    if (id === undefined || printMode !== 'export_gcode') return;
+    const a = document.createElement('a');
+    a.href = gcodeUrl(id, plate);
+    a.download = result?.gcode_name ?? '';
+    a.click();
+  };
 
   return (
-    <button
-      type="button"
-      className="topbar-slice"
-      disabled={id === undefined || empty || running || slice.isPending}
-      onClick={() => id !== undefined && slice.mutate({ id, plate })}
-    >
-      {running ? `${t('Slicing')} ${job.percent}%` : t('Slice plate')}
-    </button>
+    <>
+      <SplitButton<SliceMode>
+        menuLabel={t('Slice plate')}
+        arrowLabel={t('Options')}
+        options={[
+          { value: 'all', label: t('Slice all') },
+          { value: 'plate', label: t('Slice plate') },
+        ]}
+        mode={sliceMode}
+        onMode={setSliceMode}
+        onRun={() => void runSlice().catch(() => undefined)}
+        label={running ? `${t('Slicing')} ${job.percent}%` : undefined}
+        disabled={
+          id === undefined ||
+          running ||
+          slice.isPending ||
+          (sliceMode === 'all' ? plates.length === 0 : !filled(plate))
+        }
+      />
+      <SplitButton<PrintMode>
+        menuLabel={t('Print plate')}
+        arrowLabel={t('Options')}
+        options={[
+          { value: 'print_plate', label: t('Print plate'), disabled: true },
+          { value: 'print_all', label: t('Print all'), disabled: true },
+          { value: 'send', label: t('Send'), disabled: true },
+          { value: 'send_all', label: t('Send all'), disabled: true },
+          { value: 'export_sliced', label: t('Export plate sliced file'), disabled: true },
+          { value: 'export_all_sliced', label: t('Export all sliced file'), disabled: true },
+          { value: 'export_gcode', label: t('Export G-code file') },
+        ]}
+        mode={printMode}
+        onMode={setPrintMode}
+        onRun={runPrint}
+        disabled={!sliced}
+      />
+    </>
   );
 }

@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
 
 import { useI18n, useT } from '../i18n/store';
-import { SliceButton } from '../prepare/SliceButton';
+import { SliceButtons } from '../prepare/SliceButton';
 import { Icon } from '../ui/Icon';
 import type { IconName } from '../ui/icons.gen';
 import { navigate, TABS, tabPath, useTab, type TabId } from './routes';
@@ -104,7 +104,7 @@ export function TopBar() {
         ))}
       </nav>
       <div className="topbar-tools">
-        <SliceButton />
+        <SliceButtons />
         <LanguageSelect />
         <DarkModeToggle />
       </div>
