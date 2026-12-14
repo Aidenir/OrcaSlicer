@@ -14,6 +14,7 @@
 #include "presets/PresetService.hpp"
 #include "project/BlobStore.hpp"
 #include "project/ProjectService.hpp"
+#include "slicing/SliceService.hpp"
 #include "services/HealthService.hpp"
 #include "services/SchemaService.hpp"
 
@@ -186,6 +187,7 @@ int main(int argc, char** argv)
 
     Web::BlobStore      blobs;
     Web::ProjectService projects(presets, blobs, &events);
+    Web::SliceService   slicing(projects, presets, jobs);
 
     Web::HttpServer server(http);
     server.websocket("/api/v1/events", events.websocket_handler());
@@ -193,6 +195,7 @@ int main(int argc, char** argv)
     presets.add_routes(server);
     blobs.add_routes(server);
     projects.add_routes(server);
+    slicing.add_routes(server);
     Web::register_health_service(server);
     Web::register_schema_service(server);
 

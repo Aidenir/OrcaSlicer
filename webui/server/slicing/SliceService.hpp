@@ -1,0 +1,58 @@
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Slic3r { namespace Web {
+
+class HttpServer;
+class JobRegistry;
+class PresetService;
+class ProjectService;
+
+// Slices a project's plate with the selected presets, as a job (kind "slice") that reports its progress
+// and can be cancelled, and keeps the latest result of each plate: its G-code and its toolpaths for the
+// client's preview. One plate is sliced at a time, as on the desktop.
+//
+// The slice is the desktop's: Print::apply(), validate(), process() and export_gcode() with the
+// GCodeProcessor, on the plate's objects moved to the first plate's place (ProjectService::plate_model()).
+class SliceService
+{
+public:
+    SliceService(ProjectService& projects, PresetService& presets, JobRegistry& jobs);
+    ~SliceService();
+    SliceService(const SliceService&)            = delete;
+    SliceService& operator=(const SliceService&) = delete;
+
+    // Starts slicing; returns the job's id, or nothing with the reason in `error`.
+    std::optional<std::string> start(const std::string& project, int plate, std::string& error);
+
+    // The latest result of a plate: {"state": "none"} or the job's result with "stale" set when the
+    // project or the presets have changed since.
+    nlohmann::json result(const std::string& project, int plate) const;
+
+    // POST /api/v1/projects/{id}/plates/{plate}/slice, GET …/slice, GET …/gcode, GET …/toolpaths.
+    void add_routes(HttpServer& server);
+
+    struct Result; // public only so SliceService.cpp can name it
+
+private:
+    std::shared_ptr<const Result> find(const std::string& project, int plate) const;
+
+    ProjectService& m_projects;
+    PresetService&  m_presets;
+    JobRegistry&    m_jobs;
+    std::mutex      m_slice_mutex; // one slice at a time: libslic3r keeps some slicing state in globals
+    mutable std::mutex m_mutex;    // m_results
+    std::map<std::pair<std::string, int>, std::shared_ptr<const Result>> m_results;
+};
+
+}} // namespace Slic3r::Web

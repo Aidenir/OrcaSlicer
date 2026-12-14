@@ -8,7 +8,7 @@ add_executable(orca-server
     services/SchemaService.hpp
     )
 target_include_directories(orca-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(orca-server PRIVATE orca_web_http orca_web_events orca_web_schema orca_web_presets orca_web_project libslic3r boost_libs nlohmann_json ${CMAKE_DL_LIBS})
+target_link_libraries(orca-server PRIVATE orca_web_http orca_web_events orca_web_schema orca_web_presets orca_web_project orca_web_slicing libslic3r boost_libs nlohmann_json ${CMAKE_DL_LIBS})
 target_compile_definitions(orca-server PRIVATE
     ORCA_SOURCE_RESOURCES_DIR="${SLIC3R_RESOURCES_DIR}"
     -DBOOST_ALL_NO_LIB -DBOOST_USE_WINAPI_VERSION=0x602 -DBOOST_SYSTEM_USE_UTF8)

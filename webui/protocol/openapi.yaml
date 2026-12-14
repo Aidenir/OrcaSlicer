@@ -334,6 +334,76 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/plates/{plate}/slice:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+    post:
+      operationId: slicePlate
+      summary: >
+        Starts slicing the plate with the selected presets, as a job of kind slice whose info is
+        {project, plate} and whose result is a SliceResult.
+      responses:
+        "202":
+          description: The slice has started.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job:
+                    description: The job's id.
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      operationId: getSliceResult
+      summary: The plate's latest slice.
+      responses:
+        "200":
+          description: The latest slice, or state none.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SliceResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/plates/{plate}/gcode:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+    get:
+      operationId: downloadGcode
+      summary: The G-code of the plate's latest slice, as an attachment.
+      responses:
+        "200":
+          description: The G-code.
+          content:
+            text/x-gcode:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/plates/{plate}/toolpaths:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+    get:
+      operationId: getToolpaths
+      summary: The toolpaths of the plate's latest slice, in the toolpath format (binary.md).
+      responses:
+        "200":
+          description: The toolpaths.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/blobs/{hash}:
     parameters:
       - name: hash
@@ -357,6 +427,20 @@ paths:
 components:
   parameters:
     ProjectId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    Plate:
+      name: plate
+      in: path
+      required: true
+      description: The plate's number, from 1.
+      schema:
+        type: integer
+        minimum: 1
+    JobId:
       name: id
       in: path
       required: true
@@ -476,6 +560,40 @@ components:
                     $ref: "#/components/schemas/Point3"
                   max:
                     $ref: "#/components/schemas/Point3"
+    SliceResult:
+      description: A plate's latest slice; state none when it has none.
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [none, done]
+        stale:
+          description: Whether the project or the presets have changed since.
+          type: boolean
+        project:
+          type: string
+        plate:
+          description: From 0.
+          type: integer
+        revision:
+          description: The project's revision it was sliced from.
+          type: integer
+        gcode_name:
+          type: string
+        gcode_size:
+          type: integer
+        toolpaths_size:
+          type: integer
+        print_time:
+          description: Estimated print time, in seconds (normal mode).
+          type: number
+        filament_used_mm:
+          type: number
+        filament_weight_g:
+          type: number
+        filament_cost:
+          type: number
     PresetType:
       type: string
       enum: [printer, print, filament]

@@ -1,6 +1,6 @@
 # Tests of the project and slicing services against the bundled profiles and the test models of tests/data.
-add_executable(webui_project_tests project_test_utils.hpp test_project_service.cpp)
-target_link_libraries(webui_project_tests PRIVATE orca_web_project Catch2::Catch2WithMain)
+add_executable(webui_project_tests project_test_utils.hpp test_project_service.cpp test_slice_service.cpp)
+target_link_libraries(webui_project_tests PRIVATE orca_web_project orca_web_slicing Catch2::Catch2WithMain)
 target_compile_definitions(webui_project_tests PRIVATE
     CATCH_CONFIG_FAST_COMPILE
     ORCA_SOURCE_RESOURCES_DIR="${SLIC3R_RESOURCES_DIR}"

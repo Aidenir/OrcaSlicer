@@ -2,6 +2,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -60,6 +62,9 @@ public:
 
     // The config to slice with: the selected presets merged.
     DynamicPrintConfig full_config() const;
+    // Counts the changes of the selection and of the installed printers, so that a slice can tell
+    // whether it was made with the presets selected now.
+    uint64_t generation() const { return m_generation.load(); }
 
     // GET /api/v1/presets, POST /api/v1/presets/select, GET /api/v1/printers/catalog,
     // PUT /api/v1/printers/catalog/{vendor}/{model}.
@@ -73,6 +78,7 @@ private:
     void           changed();
 
     EventBus*                             m_events;
+    std::atomic<uint64_t>                 m_generation{0};
     mutable std::mutex                    m_mutex;
     std::unique_ptr<AppConfig>            m_app_config;
     std::unique_ptr<PresetBundle>         m_bundle;

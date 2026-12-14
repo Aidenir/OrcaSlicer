@@ -159,6 +159,7 @@ void PresetService::save_selections()
 
 void PresetService::changed()
 {
+    ++m_generation;
     if (m_events != nullptr)
         m_events->publish("presets.changed", json::object());
 }
