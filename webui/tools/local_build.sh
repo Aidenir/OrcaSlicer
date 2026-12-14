@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Builds orca-server and its tests on a Linux machine that cannot build OrcaSlicer's dependencies
+# itself (no access to every dependency's download site), with the dependencies CI publishes as a
+# GitHub release (webui.yml, "Publish the dependencies"). Later runs are incremental.
+#
+#   webui/tools/local_build.sh            # fetch the dependencies once, configure, build, test
+#   webui/tools/local_build.sh --no-test  # build only
+#   webui/tools/local_build.sh <targets>  # build only these targets (then runs no tests)
+#
+# Needs gh (signed in), zstd, clang, ninja and cmake; the system packages build_linux.sh -u installs.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+repo=${ORCA_WEBUI_REPO:-$(git remote get-url origin | sed -E 's#.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##')}
+build=${ORCA_WEBUI_BUILD_DIR:-build-webui}
+
+run_tests=1
+targets=()
+for arg in "$@"; do
+    case $arg in
+    --no-test) run_tests=0 ;;
+    *) targets+=("$arg"); run_tests=0 ;;
+    esac
+done
+if [ ${#targets[@]} -eq 0 ]; then
+    targets=(orca-server webui_schema_dump webui_toolpath_dump
+        webui_server_tests webui_schema_tests webui_toolpaths_tests webui_toolpath_export_tests
+        webui_presets_tests webui_project_tests)
+fi
+
+# The newest published dependencies. CI tags them by a hash of deps/, which only GitHub computes, so
+# a deps/ change shows as an older release here: rebuild after CI has published the new one.
+if [ ! -d deps/build/OrcaSlicer_dep ]; then
+    tag=$(gh api "repos/$repo/releases?per_page=100" \
+        --jq '[.[] | select(.tag_name | startswith("webui-deps-linux-"))] | sort_by(.created_at) | last | .tag_name // empty')
+    if [ -z "$tag" ]; then
+        echo "No webui-deps-linux-* release in $repo yet: a push to webui/main publishes one." >&2
+        exit 1
+    fi
+    echo "Fetching the dependencies of $tag"
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    gh release download "$tag" -R "$repo" -p OrcaSlicer_dep-linux-x64.tar.zst -D "$tmp"
+    mkdir -p deps/build
+    tar -C deps/build -I zstd -xf "$tmp/OrcaSlicer_dep-linux-x64.tar.zst"
+fi
+
+if [ ! -f "$build/build.ninja" ] && [ ! -f "$build/CMakeCache.txt" ]; then
+    cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+        -DSLIC3R_GUI=OFF -DSLIC3R_PCH=OFF \
+        -DORCA_BUILD_WEBUI=ON -DORCA_BUILD_WEBUI_TESTS=ON
+fi
+
+cmake --build "$build" --target "${targets[@]}"
+
+if [ $run_tests = 1 ]; then
+    ctest --test-dir "$build/webui" --output-on-failure
+fi

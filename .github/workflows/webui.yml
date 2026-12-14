@@ -200,6 +200,29 @@ jobs:
           path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
+      # The built dependencies as a release asset, so a machine without access to every dependency's
+      # download site (or a Docker build) can fetch them in one file. Once per deps/ version, on webui/main,
+      # before the build, so that a failing build or test does not hold it back.
+      # The repository's settings may give workflows read-only tokens (Settings > Actions > General >
+      # Workflow permissions); the release is a convenience, so that does not fail the job.
+      - name: Publish the dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/webui/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: webui-deps-linux-${{ hashFiles('deps/**') }}
+        run: |
+          tag=${TAG:0:36}
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already published"
+            exit 0
+          fi
+          tar -C deps/build -cf - OrcaSlicer_dep | zstd -T0 -12 -o "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst"
+          ls -l "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst"
+          gh release create "$tag" "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst" \
+            --prerelease --target "$GITHUB_SHA" --title "Web UI: Linux x64 dependencies ($tag)" \
+            --notes "deps/build/OrcaSlicer_dep built by ./build_linux.sh -drlL (clang) on ubuntu-24.04, for deps/ at $GITHUB_SHA."
+
       - name: Configure
         run: |
           cmake -S . -B build -G "Ninja Multi-Config" \
@@ -329,24 +352,3 @@ jobs:
           docker push "$image:main"
           docker push "$image:${GITHUB_SHA:0:8}"
 
-      # The built dependencies as a release asset, so a machine without access to every dependency's
-      # download site (or a Docker build) can fetch them in one file. Once per deps/ version, on webui/main.
-      # The repository's settings may give workflows read-only tokens (Settings > Actions > General >
-      # Workflow permissions); the release is a convenience, so that does not fail the job.
-      - name: Publish the dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/webui/main'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: webui-deps-linux-${{ hashFiles('deps/**') }}
-        run: |
-          tag=${TAG:0:36}
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "$tag already published"
-            exit 0
-          fi
-          tar -C deps/build -cf - OrcaSlicer_dep | zstd -T0 -12 -o "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst"
-          ls -l "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst"
-          gh release create "$tag" "$RUNNER_TEMP/OrcaSlicer_dep-linux-x64.tar.zst" \
-            --prerelease --target "$GITHUB_SHA" --title "Web UI: Linux x64 dependencies ($tag)" \
-            --notes "deps/build/OrcaSlicer_dep built by ./build_linux.sh -drlL (clang) on ubuntu-24.04, for deps/ at $GITHUB_SHA."
