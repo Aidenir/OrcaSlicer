@@ -10,12 +10,19 @@
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "libslic3r/PrintConfig.hpp"
+#include "libslic3r/Thread.hpp"
 
 #include <boost/log/trivial.hpp>
 
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
 #include <exception>
+#include <functional>
+#include <future>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -26,6 +33,60 @@ using nlohmann::json;
 namespace {
 
 const ForwardCompatibilitySubstitutionRule SUBSTITUTION_RULE = ForwardCompatibilitySubstitutionRule::EnableSystemSilent;
+
+// AppConfig::save() refuses to run on any thread but the one save_main_thread_id() named: the
+// desktop's UI thread. The server has no UI thread and handles requests on many, so its saves run
+// on this one thread, which names itself the main thread. Nothing else in libslic3r asks.
+class ConfigThread
+{
+public:
+    static void run(std::function<void()> task)
+    {
+        static ConfigThread instance;
+        std::packaged_task<void()> job(std::move(task));
+        std::future<void>          done = job.get_future();
+        {
+            std::lock_guard lock(instance.m_mutex);
+            instance.m_queue.push_back(std::move(job));
+        }
+        instance.m_wake.notify_one();
+        done.get(); // rethrows what the task threw
+    }
+
+private:
+    ConfigThread()
+        : m_thread([this] {
+            save_main_thread_id();
+            std::unique_lock lock(m_mutex);
+            for (;;) {
+                m_wake.wait(lock, [this] { return m_stop || !m_queue.empty(); });
+                if (m_queue.empty())
+                    return;
+                std::packaged_task<void()> job = std::move(m_queue.front());
+                m_queue.pop_front();
+                lock.unlock();
+                job();
+                lock.lock();
+            }
+        })
+    {}
+
+    ~ConfigThread()
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            m_stop = true;
+        }
+        m_wake.notify_one();
+        m_thread.join();
+    }
+
+    std::mutex                              m_mutex;
+    std::condition_variable                 m_wake;
+    std::deque<std::packaged_task<void()>> m_queue;
+    bool                                    m_stop = false;
+    std::thread                             m_thread; // last: starts once the rest exists
+};
 
 const char* kind_of(const Preset& preset)
 {
@@ -151,7 +212,7 @@ void PresetService::save_selections()
 {
     m_bundle->export_selections(*m_app_config);
     try {
-        m_app_config->save();
+        ConfigThread::run([this] { m_app_config->save(); });
     } catch (const std::exception& ex) {
         BOOST_LOG_TRIVIAL(error) << "Cannot save " << m_app_config->config_path() << ": " << ex.what();
     }

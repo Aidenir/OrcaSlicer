@@ -126,10 +126,12 @@ TEST_CASE("Installing a printer model selects its printer and offers its process
     const json state = service.state();
     CHECK(state["printer"]["selected"] == "Voxelab Aquila X2 0.4 nozzle");
     CHECK(contains(names(state["print"]["presets"]), state["print"]["selected"].get<std::string>()));
-    CHECK(state["print"]["selected"].get<std::string>().find("Aquila X2") != std::string::npos);
+    // the printer's own processes, which Orca names "@Voxelab AquilaX2"
+    CHECK(state["print"]["selected"].get<std::string>().find("AquilaX2") != std::string::npos);
 
-    bool listed = false;
-    for (const json& vendor : service.catalog()["vendors"])
+    bool       listed  = false;
+    const json catalog = service.catalog(); // kept: a loop over a temporary's member would outlive it
+    for (const json& vendor : catalog["vendors"])
         for (const json& model : vendor["models"])
             if (vendor["id"] == "Voxelab" && model["id"] == "Voxelab Aquila X2") {
                 listed = true;
