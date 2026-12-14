@@ -25,6 +25,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -53,7 +54,8 @@ struct SlicedBox
         DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
         config.set_deserialize_strict({{"layer_height", LAYER_HEIGHT},
                                        {"initial_layer_print_height", LAYER_HEIGHT},
-                                       {"filament_colour", "#FF0000"}});
+                                       {"filament_colour", "#FF0000"},
+                                       {"layer_change_gcode", "G92 E0\n"}}); // validate() wants relative E reset
         Model        model;
         ModelObject* object = model.add_object();
         object->add_volume(make_cube(CUBE_SIZE, CUBE_SIZE, CUBE_HEIGHT));
@@ -64,7 +66,7 @@ struct SlicedBox
 
         Print print;
         print.apply(model, config);
-        REQUIRE(print.validate().string.empty());
+        REQUIRE_THAT(print.validate().string, Catch::Matchers::Equals(std::string()));
         print.set_status_silent();
         print.process();
         const boost::filesystem::path gcode = boost::filesystem::temp_directory_path() /
@@ -122,10 +124,11 @@ TEST_CASE("The toolpaths are those of the print", "[ToolpathExport]")
 
 TEST_CASE("Filament colours are drawn as on the desktop", "[ToolpathExport]")
 {
-    // an opaque colour as it is; black lifted to grey, so that the shading shows (3DScene.cpp)
+    // an opaque colour as it is, each channel at least 48 (LibVGCodeWrapper.cpp); black lifted to grey,
+    // so that the shading shows (3DScene.cpp)
     const libvgcode::GCodeInputData data = Web::toolpaths_of(GCodeProcessorResult{}, {"#FF0000", "#000000"});
     REQUIRE(data.tools_colors.size() == 2);
-    CHECK(data.tools_colors[0] == libvgcode::ColorWithAlpha{255, 0, 0, 255});
+    CHECK(data.tools_colors[0] == libvgcode::ColorWithAlpha{255, 48, 48, 255});
     CHECK(data.tools_colors[1][0] == data.tools_colors[1][1]);
     CHECK(data.tools_colors[1][0] > 0);
     CHECK(data.tools_colors[1][3] == 255);
