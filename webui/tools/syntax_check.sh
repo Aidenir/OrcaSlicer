@@ -25,7 +25,7 @@ EOF
 
 status=0
 for f in "$@"; do
-  out=$(clang++ -std=gnu++17 -fsyntax-only -Wall -Wno-unused-function -Wno-deprecated-declarations -Wno-unknown-pragmas \
+  if ! out=$(clang++ -std=gnu++17 -fsyntax-only -Wall -Wno-unused-function -Wno-deprecated-declarations -Wno-unknown-pragmas \
     -DSLIC3R_GUI=0 -DUSE_TBB -DTBB_USE_CAPTURED_EXCEPTION=0 -DBOOST_LOG_DYN_LINK \
     -DORCA_SOURCE_RESOURCES_DIR=\"/x\" -DORCA_TEST_DATA_DIR=\"/x\" \
     -I"$GEN" -isystem "$ROOT/tests/catch2/src" \
@@ -34,8 +34,7 @@ for f in "$@"; do
     -isystem "$ROOT/src" -isystem "$ROOT/src/libslic3r" -isystem "$ROOT/deps_src" \
     -isystem "$ROOT/deps_src/admesh" -isystem "$ROOT/deps_src/libigl" \
     -isystem "$ROOT/deps_src/libnest2d/include" -isystem "$ROOT/deps_src/miniz" \
-    -isystem /usr/include/eigen3 "$f" 2>&1)
-  if [ $? -ne 0 ]; then
+    -isystem /usr/include/eigen3 "$f" 2>&1); then
     echo "$out" | grep -E 'error|warning: ' | head -20
     echo "FAIL $f"
     status=1
