@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { usePresets, useSelectPreset } from '../api/presets';
+import { openProject } from '../api/projects';
 import { useT } from '../i18n/store';
-import { BedView } from './BedView';
+import { PlateArea } from './PlateArea';
 import { PresetSelect } from './PresetSelect';
 import { PrinterDialog } from './PrinterDialog';
+import { SlicedInfo } from './SlicedInfo';
 import './prepare.css';
 
 /** The Prepare tab: the preset sidebar beside the plate, as the desktop lays them out. */
@@ -15,6 +17,10 @@ export function PreparePage() {
   const [printerDialog, setPrinterDialog] = useState(false);
   const state = presets.data;
   const busy = select.isPending;
+
+  useEffect(() => {
+    openProject().catch((error: unknown) => console.error('Cannot open a project:', error));
+  }, []);
 
   return (
     <div className="prepare">
@@ -84,9 +90,11 @@ export function PreparePage() {
 
         {presets.isError && <p className="sidebar-error">{presets.error.message}</p>}
         {select.isError && <p className="sidebar-error">{select.error.message}</p>}
+
+        <SlicedInfo />
       </aside>
 
-      <div className="plate-area">{state && <BedView bed={state.bed} />}</div>
+      {state ? <PlateArea bed={state.bed} colors={state.filament.colors} /> : <div className="plate-area" />}
 
       <PrinterDialog open={printerDialog} onClose={() => setPrinterDialog(false)} />
     </div>

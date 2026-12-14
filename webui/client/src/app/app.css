@@ -191,3 +191,27 @@ body {
 .statusbar-job-cancel:hover {
   background: var(--orca-button-bg-hover);
 }
+
+/* The desktop's "Slice plate": a filled button in the Orca colour at the right of the top bar. */
+.topbar-slice {
+  height: 28px;
+  min-width: 110px;
+  margin-right: 8px;
+  padding: 0 16px;
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: var(--orca-accent);
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.topbar-slice:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.topbar-slice:disabled {
+  cursor: default;
+  opacity: 0.55;
+}

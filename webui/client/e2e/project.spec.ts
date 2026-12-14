@@ -1,0 +1,254 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { encodeMesh } from '../src/prepare/meshBlob';
+
+const HEALTH = {
+  status: 'ok',
+  app: 'OrcaSlicer',
+  version: '2.6.0-dev',
+  build_id: 'test',
+  api: 'v1',
+  config_options: 1200,
+};
+
+const preset = (name: string) => ({ name, label: name, vendor: 'Custom Printer', kind: 'system' });
+
+const PRESETS = {
+  printer: { selected: 'MyKlipper 0.4 nozzle', presets: [preset('MyKlipper 0.4 nozzle')] },
+  print: { selected: '0.20mm Standard @MyKlipper', presets: [preset('0.20mm Standard @MyKlipper')] },
+  filament: {
+    selected: ['Generic PLA @System'],
+    colors: ['#F2754E'],
+    presets: [preset('Generic PLA @System')],
+  },
+  bed: {
+    area: [
+      [0, 0],
+      [250, 0],
+      [250, 250],
+      [0, 250],
+    ],
+    exclude: [],
+    height: 250,
+  },
+};
+
+// A 20 mm cube: 8 vertices, 12 triangles.
+const CUBE = encodeMesh({
+  positions: new Float32Array([
+    -10, -10, -10, 10, -10, -10, 10, 10, -10, -10, 10, -10, -10, -10, 10, 10, -10, 10, 10, 10, 10, -10, 10,
+    10,
+  ]),
+  indices: new Uint32Array([
+    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4,
+    7,
+  ]),
+});
+
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const at = (x: number, y: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, 10, 1];
+
+const object = (name: string, x: number, y: number, id: number) => ({
+  id,
+  name,
+  volumes: [{ id: id + 1, name, type: 'part', mesh: 'cube', transform: IDENTITY, extruder: 1 }],
+  instances: [
+    {
+      id: id + 2,
+      transform: at(x, y),
+      plate: 0,
+      inside: true,
+      printable: true,
+      bbox: { min: [x - 10, y - 10, 0], max: [x + 10, y + 10, 20] },
+    },
+  ],
+});
+
+const job = (state: string, percent: number, message: string, extra: object = {}) => ({
+  id: '7',
+  kind: 'slice',
+  info: { project: '1', plate: 0 },
+  state,
+  percent,
+  message,
+  warnings: [],
+  created: 1,
+  ...extra,
+});
+
+const RESULT = {
+  state: 'done',
+  stale: false,
+  project: '1',
+  plate: 0,
+  revision: 3,
+  gcode_name: 'cube_plate_1.gcode',
+  gcode_size: 1234,
+  toolpaths_size: 999,
+  print_time: 3725,
+  filament_used_mm: 1520,
+  filament_weight_g: 4.53,
+  filament_cost: 0,
+};
+
+/** A fake orca-server with one project, which imports every file as a cube. */
+async function fakeServer(page: Page) {
+  const project = {
+    id: '1',
+    name: 'Untitled',
+    revision: 1,
+    plates: [{ index: 0, offset: [0, 0] }],
+    objects: [] as ReturnType<typeof object>[],
+  };
+  const imported: string[] = [];
+  let sliced = false;
+  let sliceRequests = 0;
+
+  await page.route('**/api/v1/health', (route) => route.fulfill({ json: HEALTH }));
+  await page.route('**/api/v1/presets', (route) => route.fulfill({ json: PRESETS }));
+  await page.route('**/api/v1/jobs', (route) => route.fulfill({ json: { jobs: [] } }));
+  await page.route('**/api/v1/projects', (route) =>
+    route.fulfill({ json: { projects: [{ id: '1', name: project.name, revision: project.revision }] } }),
+  );
+  await page.route('**/api/v1/projects/1', (route) => route.fulfill({ json: project }));
+  await page.route('**/api/v1/projects/1/import?*', (route) => {
+    const name = new URL(route.request().url()).searchParams.get('filename')!;
+    imported.push(name);
+    project.objects.push(object(name, 60 + 40 * project.objects.length, 125, 10 * project.objects.length));
+    project.revision += 1;
+    return route.fulfill({ json: project });
+  });
+  await page.route('**/api/v1/projects/1/objects/*', (route) => {
+    project.objects.splice(Number(route.request().url().split('/').pop()), 1);
+    project.revision += 1;
+    return route.fulfill({ json: project });
+  });
+  await page.route('**/api/v1/blobs/cube', (route) =>
+    route.fulfill({ body: Buffer.from(CUBE), contentType: 'application/octet-stream' }),
+  );
+  await page.route('**/api/v1/projects/1/plates/1/slice', (route) => {
+    if (route.request().method() === 'POST') {
+      sliceRequests += 1;
+      return route.fulfill({ status: 202, json: { job: '7' } });
+    }
+    return route.fulfill({ json: sliced ? RESULT : { state: 'none' } });
+  });
+  await page.route('**/api/v1/projects/1/plates/1/gcode', (route) =>
+    route.fulfill({
+      body: 'G1 X10 Y10\n',
+      contentType: 'text/x-gcode',
+      headers: { 'Content-Disposition': 'attachment; filename="cube_plate_1.gcode"' },
+    }),
+  );
+
+  let send: ((message: object) => void) | null = null;
+  await page.routeWebSocket('**/api/v1/events', (ws) => {
+    send = (message) => ws.send(JSON.stringify(message));
+    send({ seq: 0, type: 'hello', data: { resync: false } });
+  });
+
+  return {
+    project,
+    imported,
+    sliceRequests: () => sliceRequests,
+    finishSlice: () => {
+      sliced = true;
+    },
+    emit: async (message: object) => {
+      await expect.poll(() => send !== null).toBe(true);
+      send!(message);
+    },
+  };
+}
+
+/** Drops files on an element as the browser does when they are dragged from the desktop. */
+async function dropFiles(page: Page, selector: string, files: { name: string; text: string }[]) {
+  const transfer = await page.evaluateHandle((list) => {
+    const dt = new DataTransfer();
+    for (const f of list) dt.items.add(new File([f.text], f.name));
+    return dt;
+  }, files);
+  await page.dispatchEvent(selector, 'dragover', { dataTransfer: transfer });
+  await page.dispatchEvent(selector, 'drop', { dataTransfer: transfer });
+}
+
+test.use({ locale: 'en-US' });
+
+test('imports models, slices the plate and downloads its G-code', async ({ page }) => {
+  const server = await fakeServer(page);
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toBeVisible();
+  const slice = page.getByRole('button', { name: 'Slice plate' });
+  await expect(slice).toBeDisabled();
+
+  // With the toolbar's Add button, which opens the file chooser...
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await (await chooser).setFiles({ name: 'cube.stl', mimeType: 'model/stl', buffer: Buffer.from('solid') });
+  await expect(plate).toHaveAttribute('data-objects', '1');
+
+  // ...and by dropping a file on the plate.
+  await dropFiles(page, '.plate-area', [{ name: 'second.obj', text: 'v 0 0 0' }]);
+  await expect(plate).toHaveAttribute('data-objects', '2');
+  expect(server.imported).toEqual(['cube.stl', 'second.obj']);
+
+  await expect(slice).toBeEnabled();
+  await slice.click();
+  await expect.poll(() => server.sliceRequests()).toBe(1);
+  await server.emit({ seq: 1, type: 'job.started', data: job('running', 0, 'Slicing') });
+  await server.emit({
+    seq: 2,
+    type: 'job.progress',
+    data: { id: '7', percent: 40, message: 'Generating perimeters' },
+  });
+  await expect(page.getByRole('button', { name: 'Slicing 40%' })).toBeDisabled();
+
+  server.finishSlice();
+  await server.emit({ seq: 3, type: 'job.finished', data: job('done', 100, '', { result: RESULT }) });
+  const info = page.getByRole('region', { name: 'Sliced Info' });
+  await expect(info).toContainText('Estimated time');
+  await expect(info).toContainText('1h2m');
+  await expect(info).toContainText('1.52');
+  await expect(info).toContainText('4.53');
+  await expect(slice).toBeEnabled();
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Export G-code file' }).click();
+  expect((await download).suggestedFilename()).toBe('cube_plate_1.gcode');
+});
+
+test('shows why a slice failed', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Slice plate' }).click();
+  await expect.poll(() => server.sliceRequests()).toBe(1);
+  await server.emit({
+    seq: 1,
+    type: 'job.finished',
+    data: job('failed', 10, '', { error: 'Some objects are too close.' }),
+  });
+  await expect(page.getByRole('alert')).toHaveText('Some objects are too close.');
+});
+
+test('selects an object by clicking it, and deletes it', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toHaveAttribute('data-objects', '1');
+  const remove = page.getByRole('button', { name: 'Delete the selected object' });
+  await expect(remove).toBeDisabled();
+
+  // The cube stands at the plate's centre, which the default view frames at the centre of the canvas.
+  const box = (await plate.boundingBox())!;
+  await expect
+    .poll(async () => {
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      return remove.isEnabled();
+    })
+    .toBe(true);
+  await remove.click();
+  await expect(plate).toHaveAttribute('data-objects', '0');
+});

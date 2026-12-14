@@ -74,3 +74,8 @@
 :root:lang(th) {
   --orca-font: 'Sarabun', var(--orca-font-system);
 }
+
+:root {
+  /* The least size of a control you click or tap; the touch layouts raise it (ROADMAP.md §7). */
+  --orca-target: 32px;
+}

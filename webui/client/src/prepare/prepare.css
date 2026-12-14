@@ -248,3 +248,120 @@
   white-space: nowrap;
   accent-color: var(--orca-accent);
 }
+
+/* The 3D view fills the area; the toolbar and notices float over it, as the desktop's canvas widgets. */
+.plate-area {
+  position: relative;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+
+.plate-area[data-dragging] {
+  outline: 3px dashed var(--orca-accent);
+  outline-offset: -6px;
+}
+
+.plate-view {
+  position: absolute;
+  inset: 0;
+}
+
+.plate-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.canvas-toolbar {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-separator);
+  border-radius: 6px;
+  transform: translateX(-50%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+}
+
+.canvas-tool {
+  display: grid;
+  place-items: center;
+  min-width: var(--orca-target);
+  min-height: var(--orca-target);
+  padding: 2px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.canvas-tool:hover:not(:disabled) {
+  background: var(--orca-button-bg-hover);
+  border-color: var(--orca-input-border);
+}
+
+.canvas-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.canvas-notice {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  max-width: 80%;
+  padding: 6px 12px;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-separator);
+  border-radius: 4px;
+  transform: translateX(-50%);
+}
+
+.canvas-error {
+  color: var(--orca-error);
+  border-color: var(--orca-error);
+}
+
+.sliced-info {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.sliced-info dt {
+  color: var(--orca-text-dim);
+}
+
+.sliced-info dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sliced-warning {
+  margin: 0;
+  color: var(--orca-secondary);
+}
+
+.sidebar-button {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  margin-top: 6px;
+  font-weight: 600;
+  color: #fff;
+  text-decoration: none;
+  background: var(--orca-accent);
+  border-radius: 4px;
+}
+
+.sidebar-button:hover {
+  filter: brightness(1.1);
+}
