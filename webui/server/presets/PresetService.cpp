@@ -564,7 +564,8 @@ bool PresetService::discard_changes(const std::string& type, std::string& error)
 }
 
 // As the desktop's Tab::delete_preset, then Tab::select_preset("", true).
-bool PresetService::delete_preset(const std::string& type, const std::string& name, std::string& error, std::vector<std::string>* blocking)
+bool PresetService::delete_preset(
+    const std::string& type, const std::string& name, std::string& error, std::vector<std::string>* blocking, std::string* reason)
 {
     {
         std::lock_guard   lock(m_mutex);
@@ -592,6 +593,8 @@ bool PresetService::delete_preset(const std::string& type, const std::string& na
                 error = "Presets inherited by other presets cannot be deleted!";
                 if (blocking != nullptr)
                     *blocking = std::move(others);
+                if (reason != nullptr)
+                    *reason = "inherited";
                 return false;
             }
             // The desktop deletes a custom printer's own processes and filaments along with it, after asking.
@@ -604,6 +607,8 @@ bool PresetService::delete_preset(const std::string& type, const std::string& na
                     error = "Presets are attached to this printer. Those presets would be deleted if the printer is deleted.";
                     if (blocking != nullptr)
                         *blocking = std::move(others);
+                    if (reason != nullptr)
+                        *reason = "attached";
                     return false;
                 }
             }
@@ -881,13 +886,18 @@ void PresetService::add_routes(HttpServer& server)
             return HttpResponse::error(400, "bad_request", "Expected {\"name\"}.");
         const std::string        type = req.params.at("type");
         std::vector<std::string> blocking;
+        std::string              blocking_reason;
         std::string              error;
-        if (!delete_preset(type, body["name"].get<std::string>(), error, &blocking)) {
+        if (!delete_preset(type, body["name"].get<std::string>(), error, &blocking, &blocking_reason)) {
             if (type != "print" && type != "printer")
                 return HttpResponse::error(404, "not_found", error);
             if (blocking.empty())
                 return HttpResponse::error(422, "invalid_preset", error);
-            return HttpResponse::json(409, json{{"error", "preset_in_use"}, {"message", error}, {"presets", blocking}}.dump());
+            return HttpResponse::json(409, json{{"error", "preset_in_use"},
+                                                {"reason", blocking_reason},
+                                                {"message", error},
+                                                {"presets", blocking}}
+                                               .dump());
         }
         return HttpResponse::json(200, state().dump());
     });

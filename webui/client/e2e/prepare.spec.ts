@@ -11,7 +11,12 @@ const HEALTH = {
   config_options: 1200,
 };
 
-const preset = (name: string, vendor: string, label = name) => ({ name, label, vendor, kind: 'system' });
+const preset = (name: string, vendor: string, label = name) => ({
+  name,
+  label,
+  vendor,
+  kind: 'system' as 'system' | 'user',
+});
 
 const PRINTERS = [
   preset('MyKlipper 0.4 nozzle', 'Custom Printer'),
@@ -59,7 +64,14 @@ async function fakeServer(page: Page) {
     state[type].dirty = true;
   });
   await page.route('**/api/v1/presets/variant', async (route) => {
-    const { variant } = route.request().postDataJSON() as { variant: string };
+    const { variant, unsaved } = route.request().postDataJSON() as { variant: string; unsaved?: string };
+    if (state.printer.dirty && !unsaved)
+      return route.fulfill({
+        status: 409,
+        json: { error: 'unsaved_changes', message: 'unsaved', modified: configs.printer.modified },
+      });
+    state.printer.dirty = false;
+    configs.printer.modified = [];
     state.printer.selected = `MyKlipper ${variant} nozzle`;
     state.printer.variant = variant;
     configs.printer.values.nozzle_diameter = variant;
@@ -68,11 +80,25 @@ async function fakeServer(page: Page) {
   await page.route('**/api/v1/health', (route) => route.fulfill({ json: HEALTH }));
   await page.route('**/api/v1/presets', (route) => route.fulfill({ json: state }));
   await page.route('**/api/v1/presets/select', async (route) => {
-    const { type, name, slot } = route.request().postDataJSON() as {
+    const { type, name, slot, unsaved } = route.request().postDataJSON() as {
       type: string;
       name: string;
       slot?: number;
+      unsaved?: 'discard' | 'transfer';
     };
+    // As the server does: over unsaved changes only when told what becomes of them.
+    if (type === 'print' || type === 'printer') {
+      if (state[type].dirty && !unsaved && name !== state[type].selected)
+        return route.fulfill({
+          status: 409,
+          json: { error: 'unsaved_changes', message: 'unsaved', modified: configs[type].modified },
+        });
+      if (unsaved !== 'transfer') {
+        state[type].dirty = false;
+        configs[type].modified = [];
+      }
+      configs[type].preset = name;
+    }
     if (type === 'printer') {
       state.printer.selected = name;
       state.printer.variant = name.split(' ')[1] ?? '';
@@ -82,6 +108,49 @@ async function fakeServer(page: Page) {
       state.filament.selected[slot ?? 0] = name;
       state.filament.colors[slot ?? 0] = name.includes('PETG') ? '#2850E0' : '#F2754E';
     }
+    await route.fulfill({ json: state });
+  });
+  const editable = (url: string) => new URL(url).pathname.split('/')[4] as 'print' | 'printer';
+  await page.route('**/api/v1/presets/*/check-name', async (route) => {
+    const type = editable(route.request().url());
+    const { name } = route.request().postDataJSON() as { name: string };
+    const existing = state[type].presets.find((p) => p.name === name);
+    const check = (status: string, reason: string) => ({ status, reason, message: reason });
+    await route.fulfill({
+      json: !name
+        ? check('invalid', 'empty')
+        : /[<>[\]:/\\|?*"]/.test(name)
+          ? check('invalid', 'illegal_characters')
+          : existing?.kind === 'system'
+            ? check('invalid', 'system_overwrite')
+            : existing && name !== state[type].selected
+              ? check('warning', 'exists')
+              : check('valid', ''),
+    });
+  });
+  await page.route('**/api/v1/presets/*/save', async (route) => {
+    const type = editable(route.request().url());
+    const { name } = route.request().postDataJSON() as { name: string };
+    if (!state[type].presets.some((p) => p.name === name))
+      state[type].presets.push({ name, label: name, vendor: '', kind: 'user' });
+    state[type].selected = name;
+    state[type].dirty = false;
+    configs[type].preset = name;
+    configs[type].modified = [];
+    await route.fulfill({ json: state });
+  });
+  await page.route('**/api/v1/presets/*/discard', async (route) => {
+    const type = editable(route.request().url());
+    state[type].dirty = false;
+    configs[type].modified = [];
+    await route.fulfill({ json: state });
+  });
+  await page.route('**/api/v1/presets/*/delete', async (route) => {
+    const type = editable(route.request().url());
+    const { name } = route.request().postDataJSON() as { name: string };
+    state[type].presets = state[type].presets.filter((p) => p.name !== name);
+    state[type].selected = state[type].presets[0]!.name;
+    state[type].dirty = false;
     await route.fulfill({ json: state });
   });
   await page.route('**/api/v1/printers/catalog', (route) =>
@@ -258,5 +327,131 @@ test.describe('prepare', () => {
     await expect(dialog.getByRole('textbox', { name: 'Printable height' })).toHaveValue('250');
     await expect(dialog.getByRole('tab', { name: 'Machine G-code' })).toBeVisible();
     await page.screenshot({ path: 'test-results/prepare-printer-settings.png' });
+  });
+
+  async function editLayerHeight(page: Page, value = '0.12') {
+    const layer = page.getByRole('textbox', { name: 'Layer height', exact: true });
+    await layer.fill(value);
+    await layer.press('Enter');
+    await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper*');
+  }
+
+  test('saves an edited process as a new user preset, then deletes it', async ({ page }) => {
+    await fakeServer(page);
+    await page.goto('/');
+    await editLayerHeight(page);
+
+    await page.getByRole('button', { name: 'Save current Process' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Save preset' });
+    const name = dialog.getByRole('textbox', { name: 'Save Process as' });
+    // A system preset is proposed as a copy.
+    await expect(name).toHaveValue('0.20mm Standard @MyKlipper - Copy');
+    await name.fill('0.20mm Standard @MyKlipper');
+    await expect(dialog.getByText('Overwriting a system profile is not allowed.')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await name.fill('My/process');
+    await expect(dialog.getByText('illegal characters:', { exact: false })).toBeVisible();
+    await name.fill('My process');
+    await expect(dialog.getByRole('status')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/prepare-save-preset.png' });
+    const save = page.waitForRequest((r) => r.url().endsWith('/presets/print/save'));
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    expect((await save).postDataJSON()).toEqual({ name: 'My process' });
+    await expect(dialog).toBeHidden();
+    await expect(combo(page, 'Process')).toHaveText('My process');
+
+    // A user preset can be deleted, after a question.
+    await page.getByRole('button', { name: 'Delete this preset' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Delete Preset' });
+    await expect(confirm.getByText('Are you sure you want to delete the selected preset?')).toBeVisible();
+    await confirm.getByRole('button', { name: 'Yes' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper');
+    await expect(page.getByRole('button', { name: 'Delete this preset' })).toHaveCount(0);
+  });
+
+  test('discards the changes of the process', async ({ page }) => {
+    await fakeServer(page);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Discard' })).toHaveCount(0);
+    await editLayerHeight(page);
+    await page.getByRole('button', { name: 'Discard' }).click();
+    await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper');
+    await expect(page.getByRole('button', { name: 'Discard' })).toHaveCount(0);
+  });
+
+  test('asks what becomes of unsaved changes when another process is selected', async ({ page }) => {
+    await fakeServer(page);
+    await page.goto('/');
+    await editLayerHeight(page);
+
+    await pick(page, 'Process', '0.16mm Optimal @MyKlipper');
+    const dialog = page.getByRole('dialog', { name: 'Transfer or discard changes' });
+    await expect(
+      dialog.getByText('You have changed some settings of preset "0.20mm Standard @MyKlipper".'),
+    ).toBeVisible();
+    await expect(dialog.getByRole('row', { name: 'Layer height 0.12' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Transfer' })).toBeVisible();
+    await page.screenshot({ path: 'test-results/prepare-unsaved-changes.png' });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper*');
+
+    await pick(page, 'Process', '0.16mm Optimal @MyKlipper');
+    const select = page.waitForRequest(
+      (r) => r.url().endsWith('/presets/select') && r.postDataJSON().unsaved === 'discard',
+    );
+    await dialog.getByRole('button', { name: 'Discard' }).click();
+    expect((await select).postDataJSON()).toEqual({
+      type: 'print',
+      name: '0.16mm Optimal @MyKlipper',
+      unsaved: 'discard',
+    });
+    await expect(dialog).toBeHidden();
+    await expect(combo(page, 'Process')).toHaveText('0.16mm Optimal @MyKlipper');
+  });
+
+  test('saves unsaved changes as a new preset before another process is selected', async ({ page }) => {
+    await fakeServer(page);
+    await page.goto('/');
+    await editLayerHeight(page);
+    await pick(page, 'Process', '0.16mm Optimal @MyKlipper');
+    await page
+      .getByRole('dialog', { name: 'Transfer or discard changes' })
+      .getByRole('button', { name: 'Save' })
+      .click();
+    const save = page.getByRole('dialog', { name: 'Save preset' });
+    await save.getByRole('textbox').fill('Fine');
+    await save.getByRole('button', { name: 'Save' }).click();
+    await expect(combo(page, 'Process')).toHaveText('0.16mm Optimal @MyKlipper');
+    await combo(page, 'Process').click();
+    await expect(page.getByRole('option', { name: 'Fine' })).toBeVisible();
+  });
+
+  test('offers no transfer of printer changes, and saves the printer from its settings', async ({ page }) => {
+    await fakeServer(page);
+    await page.goto('/');
+    await combo(page, 'Printer').hover();
+    await page.getByRole('button', { name: 'Click to edit preset' }).click();
+    const settings = page.getByRole('dialog', { name: 'Printer settings' });
+    const height = settings.getByRole('textbox', { name: 'Printable height' });
+    await height.fill('300');
+    await height.press('Enter');
+    await expect(settings.getByText('MyKlipper 0.4 nozzle*')).toBeVisible();
+    await settings.getByRole('button', { name: 'Save current Printer' }).click();
+    const save = page.getByRole('dialog', { name: 'Save preset' });
+    await expect(save.getByRole('textbox', { name: 'Save Printer as' })).toHaveValue(
+      'MyKlipper 0.4 nozzle - Copy',
+    );
+    await page.screenshot({ path: 'test-results/prepare-save-printer.png' });
+    await save.getByRole('button', { name: 'Cancel' }).click();
+    await settings.getByRole('button', { name: 'Close' }).click();
+
+    await page.getByRole('combobox', { name: 'Variant' }).selectOption('0.6');
+    const dialog = page.getByRole('dialog', { name: 'Transfer or discard changes' });
+    await expect(dialog.getByRole('row', { name: 'Printable height 300' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Transfer' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Discard' }).click();
+    await expect(combo(page, 'Printer')).toHaveText('MyKlipper 0.6 nozzle');
   });
 });

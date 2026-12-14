@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 
-import { api, unwrap } from './client';
+import { ApiError, api, unwrap } from './client';
 import { queryClient } from './queryClient';
 import type { components } from './schema.gen';
 
@@ -11,6 +11,8 @@ export type PrinterCatalog = components['schemas']['PrinterCatalog'];
 export type EditableType = components['schemas']['EditableType'];
 export type EditedConfig = components['schemas']['EditedConfig'];
 export type ConfigChange = components['schemas']['ConfigChange'];
+export type UnsavedAction = components['schemas']['UnsavedAction'];
+export type PresetNameCheck = components['schemas']['PresetNameCheck'];
 
 export const PRESETS_KEY = ['presets'] as const;
 const CATALOG_KEY = ['printer-catalog'] as const;
@@ -30,18 +32,70 @@ function presetsChanged(state: PresetState) {
   void queryClient.invalidateQueries({ queryKey: ['preset-config'] });
 }
 
+export interface SelectRequest {
+  type: PresetType;
+  name: string;
+  slot?: number;
+  unsaved?: UnsavedAction;
+}
+
+/**
+ * Selects a preset. Over unsaved changes of the edited process or printer the server refuses with an
+ * ApiError that unsavedChanges() reads, unless the request says what becomes of them.
+ */
 export function useSelectPreset() {
   return useMutation({
-    mutationFn: (body: { type: PresetType; name: string; slot?: number }) =>
-      unwrap(api.POST('/api/v1/presets/select', { body })),
+    mutationFn: (body: SelectRequest) => unwrap(api.POST('/api/v1/presets/select', { body })),
     onSuccess: presetsChanged,
   });
 }
 
-/** Switches the printer to another variant (nozzle) of its model. */
+/** Switches the printer to another variant (nozzle) of its model; unsaved changes as useSelectPreset. */
 export function useSelectVariant() {
   return useMutation({
-    mutationFn: (variant: string) => unwrap(api.POST('/api/v1/presets/variant', { body: { variant } })),
+    mutationFn: ({ variant, unsaved }: { variant: string; unsaved?: UnsavedAction }) =>
+      unwrap(api.POST('/api/v1/presets/variant', { body: { variant, unsaved } })),
+    onSuccess: presetsChanged,
+  });
+}
+
+/** The settings that a refused selection would have lost, or undefined for any other error. */
+export function unsavedChanges(error: unknown): string[] | undefined {
+  if (!(error instanceof ApiError) || error.status !== 409 || error.code !== 'unsaved_changes')
+    return undefined;
+  const body = error.body as { modified?: unknown };
+  return Array.isArray(body.modified) ? body.modified.filter((k): k is string => typeof k === 'string') : [];
+}
+
+/** Whether the edited preset may be saved under a name, as the desktop's save dialog tells. */
+export function checkPresetName(type: EditableType, name: string, signal?: AbortSignal) {
+  return unwrap(
+    api.POST('/api/v1/presets/{type}/check-name', { params: { path: { type } }, body: { name }, signal }),
+  );
+}
+
+/** Saves the edited preset: over the selected user preset without a name, else under the name. */
+export function useSavePreset(type: EditableType) {
+  return useMutation({
+    mutationFn: (name?: string) =>
+      unwrap(api.POST('/api/v1/presets/{type}/save', { params: { path: { type } }, body: { name } })),
+    onSuccess: presetsChanged,
+  });
+}
+
+/** Drops the unsaved changes of the edited preset. */
+export function useDiscardChanges(type: EditableType) {
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/presets/{type}/discard', { params: { path: { type } } })),
+    onSuccess: presetsChanged,
+  });
+}
+
+/** Deletes the selected user preset. */
+export function useDeletePreset(type: EditableType) {
+  return useMutation({
+    mutationFn: (name: string) =>
+      unwrap(api.POST('/api/v1/presets/{type}/delete', { params: { path: { type } }, body: { name } })),
     onSuccess: presetsChanged,
   });
 }

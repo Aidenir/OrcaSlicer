@@ -786,7 +786,14 @@ components:
                 type: string
               type:
                 type: string
-                enum: [part, negative_volume, modifier, support_blocker, support_enforcer]
+                enum:
+                  [
+                    part,
+                    negative_volume,
+                    modifier,
+                    support_blocker,
+                    support_enforcer,
+                  ]
               mesh:
                 description: The hash of the volume's mesh blob (/api/v1/blobs/{hash}).
                 type: string
@@ -880,7 +887,8 @@ components:
       properties:
         printer:
           type: object
-          required: [selected, dirty, presets, model, variant, variants, nozzle_type]
+          required:
+            [selected, dirty, presets, model, variant, variants, nozzle_type]
           properties:
             selected:
               type: string
@@ -1044,11 +1052,15 @@ components:
           type: string
     PresetInUse:
       type: object
-      required: [error, message, presets]
+      required: [error, reason, message, presets]
       properties:
         error:
           type: string
           enum: [preset_in_use]
+        reason:
+          description: Other presets inherit from it, or (of a printer) were made for it alone.
+          type: string
+          enum: [inherited, attached]
         message:
           type: string
         presets:
@@ -1190,24 +1202,58 @@ components:
             $ref: "#/components/schemas/ConfigOption"
     ConfigOption:
       type: object
-      required: [type, label, full_label, category, tooltip, sidetext, mode, printer_technology, nullable, default, presets]
+      required:
+        [
+          type,
+          label,
+          full_label,
+          category,
+          tooltip,
+          sidetext,
+          mode,
+          printer_technology,
+          nullable,
+          default,
+          presets,
+        ]
       properties:
         type:
           type: string
-          enum: [none, float, floats, int, ints, string, strings, percent, percents, float_or_percent,
-                 floats_or_percents, point, points, point3, bool, bools, enum, enums, points_groups, ints_groups]
-        label: {type: string}
-        full_label: {type: string}
-        category: {type: string}
-        tooltip: {type: string}
-        sidetext: {type: string}
+          enum:
+            [
+              none,
+              float,
+              floats,
+              int,
+              ints,
+              string,
+              strings,
+              percent,
+              percents,
+              float_or_percent,
+              floats_or_percents,
+              point,
+              points,
+              point3,
+              bool,
+              bools,
+              enum,
+              enums,
+              points_groups,
+              ints_groups,
+            ]
+        label: { type: string }
+        full_label: { type: string }
+        category: { type: string }
+        tooltip: { type: string }
+        sidetext: { type: string }
         mode:
           type: string
           enum: [simple, advanced, expert, develop]
         printer_technology:
           type: string
           enum: [FFF, SLA, any, unknown]
-        nullable: {type: boolean}
+        nullable: { type: boolean }
         default:
           type: [string, "null"]
         presets:
@@ -1215,32 +1261,44 @@ components:
           items:
             type: string
             enum: [print, filament, printer]
-        per_extruder: {type: boolean}
-        min: {type: number}
-        max: {type: number}
-        max_literal: {type: number}
+        per_extruder: { type: boolean }
+        min: { type: number }
+        max: { type: number }
+        max_literal: { type: number }
         enum_values:
           type: array
-          items: {type: string}
+          items: { type: string }
         enum_labels:
           type: array
-          items: {type: string}
+          items: { type: string }
         gui_type:
           type: string
-          enum: [i_enum_open, f_enum_open, color, select_open, slider, legend, one_string, plugin_picker,
-                 plugin_config, printer_agent_select, curve]
-        gui_flags: {type: string}
-        ratio_over: {type: string}
+          enum:
+            [
+              i_enum_open,
+              f_enum_open,
+              color,
+              select_open,
+              slider,
+              legend,
+              one_string,
+              plugin_picker,
+              plugin_config,
+              printer_agent_select,
+              curve,
+            ]
+        gui_flags: { type: string }
+        ratio_over: { type: string }
         aliases:
           type: array
-          items: {type: string}
+          items: { type: string }
         shortcut:
           type: array
-          items: {type: string}
-        plugin_type: {type: string}
-        multiline: {type: boolean}
-        full_width: {type: boolean}
-        is_code: {type: boolean}
-        readonly: {type: boolean}
-        height: {type: integer}
-        width: {type: integer}
+          items: { type: string }
+        plugin_type: { type: string }
+        multiline: { type: boolean }
+        full_width: { type: boolean }
+        is_code: { type: boolean }
+        readonly: { type: boolean }
+        height: { type: integer }
+        width: { type: integer }

@@ -99,8 +99,12 @@ public:
     // Deletes the selected preset of `type`, which must be the user preset `name`, and selects its
     // parent or the next preset, as the desktop's delete button does. A preset that others inherit,
     // or a printer that has user presets made for it alone, is not deleted; `blocking` (if given) then
-    // lists those presets.
-    bool delete_preset(const std::string& type, const std::string& name, std::string& error, std::vector<std::string>* blocking = nullptr);
+    // lists those presets, and `reason` is "inherited" or "attached".
+    bool delete_preset(const std::string&        type,
+                       const std::string&        name,
+                       std::string&              error,
+                       std::vector<std::string>* blocking = nullptr,
+                       std::string*              reason   = nullptr);
 
     // The picture of a printer model that the profiles ship (<model>_cover.png), or "".
     std::string cover_path(const std::string& vendor, const std::string& model) const;
