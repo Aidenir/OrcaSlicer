@@ -168,3 +168,104 @@ export function KeepZDialog({ onAnswer, onClose }: { onAnswer(keep: boolean): vo
     </Dialog>
   );
 }
+
+// double_to_string(value, 2): at most two decimals, without trailing zeros.
+const mm = (value: number) => String(Number(value.toFixed(2)));
+
+/**
+ * PrimitiveSizeDialog: the dimensions of a shape before Add Part / Add Modifier / … adds it. Uniform scale
+ * changes the others in proportion; Save these settings as default keeps the size for the shape.
+ */
+export function PrimitiveSizeDialog({
+  title,
+  fields,
+  onAdd,
+  onClose,
+}: {
+  /** The shape's translated name. */
+  title: string;
+  fields: readonly { label: string; value: number }[];
+  onAdd(size: number[], saveAsDefault: boolean): void;
+  onClose(): void;
+}) {
+  const { t } = useT();
+  const id = useId();
+  const [texts, setTexts] = useState(() => fields.map((f) => mm(f.value)));
+  // The last valid value of each field, which Uniform scale scales from.
+  const [last, setLast] = useState(() => fields.map((f) => f.value));
+  const [uniform, setUniform] = useState(false);
+  const [save, setSave] = useState(false);
+  const values = texts.map((text) => Number(text.trim().replace(',', '.')));
+  // PrimitiveSizeDialog::read_values(): the first field that is not a size, and why.
+  const bad = values.findIndex((v, i) => texts[i]!.trim() === '' || !Number.isFinite(v) || v <= 0);
+  const problem =
+    bad < 0
+      ? undefined
+      : Number.isFinite(values[bad]) && texts[bad]!.trim() !== ''
+        ? t('The size must be greater than zero')
+        : t('Invalid numeric input.');
+  const change = (index: number, text: string) => {
+    const value = Number(text.trim().replace(',', '.'));
+    const next = [...texts];
+    next[index] = text;
+    if (text.trim() !== '' && Number.isFinite(value) && value > 0) {
+      const scaled = [...last];
+      if (uniform)
+        scaled.forEach((v, i) => {
+          if (i === index) return;
+          scaled[i] = (v * value) / last[index]!;
+          next[i] = mm(scaled[i]!);
+        });
+      scaled[index] = value;
+      setLast(scaled);
+    }
+    setTexts(next);
+  };
+  return (
+    <Dialog title={title} valid={bad < 0} onOk={() => onAdd(values, save)} onClose={onClose}>
+      <div className="clone-dialog-body primitive-size-body">
+        {fields.map((field, i) => (
+          <div key={field.label} className="primitive-size-row">
+            <label htmlFor={`${id}-${i}`}>{field.label}</label>
+            <span className="primitive-size-input">
+              <input
+                id={`${id}-${i}`}
+                type="text"
+                inputMode="decimal"
+                value={texts[i]}
+                autoFocus={i === 0}
+                onFocus={i === 0 ? (e) => e.target.select() : undefined}
+                aria-invalid={i === bad || undefined}
+                onChange={(e) => change(i, e.target.value)}
+              />
+              <span>{t('mm')}</span>
+            </span>
+          </div>
+        ))}
+        {problem && (
+          <p className="rename-dialog-error" role="alert">
+            {problem}
+          </p>
+        )}
+        {fields.length > 1 && (
+          <label
+            className="primitive-size-check"
+            title={t('Changing one dimension changes the others in proportion.')}
+          >
+            <input type="checkbox" checked={uniform} onChange={(e) => setUniform(e.target.checked)} />
+            {t('Uniform scale')}
+          </label>
+        )}
+        <label
+          className="primitive-size-check"
+          title={t(
+            'If enabled, these dimensions are used for this shape from now on, also when this dialog is not shown.',
+          )}
+        >
+          <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
+          {t('Save these settings as default')}
+        </label>
+      </div>
+    </Dialog>
+  );
+}

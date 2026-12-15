@@ -1260,3 +1260,56 @@ button.object-list-filament {
   padding-bottom: 6px;
   border-bottom: 1px solid var(--orca-separator);
 }
+
+/* PrimitiveSizeDialog: a label and an input in mm per dimension, then its check boxes. */
+.primitive-size-body {
+  grid-template-columns: 1fr;
+}
+
+.primitive-size-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 20px;
+}
+
+.primitive-size-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.primitive-size-input:focus-within {
+  border-color: var(--orca-accent);
+}
+
+.primitive-size-input input {
+  width: 90px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.primitive-size-input input[aria-invalid='true'] {
+  color: var(--orca-error);
+}
+
+.primitive-size-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.primitive-size-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--orca-accent);
+}

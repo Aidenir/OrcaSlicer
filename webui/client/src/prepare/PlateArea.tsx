@@ -17,8 +17,14 @@ import { ContextMenu, type MenuEntry } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
 import type { IconName } from '../ui/icons.gen';
 import { CloneDialog } from './CloneDialog';
-import { InstancesDialog, KeepZDialog, RenameDialog } from './ObjectDialogs';
-import { addVolumeMenu, type VolumeType } from './addVolumeMenu';
+import { InstancesDialog, KeepZDialog, PrimitiveSizeDialog, RenameDialog } from './ObjectDialogs';
+import {
+  addVolumeMenu,
+  primitiveSizeFields,
+  savePrimitiveSize,
+  type Shape,
+  type VolumeType,
+} from './addVolumeMenu';
 import { changeFilament } from './filamentMenu';
 import { PlateList } from './PlateList';
 import { PlateView } from './PlateView';
@@ -29,6 +35,13 @@ import type { Bed, Gizmo, InstanceMatrix, Pick, PlateAction } from './sceneView'
 const MODEL_FILES = '.3mf,.stl,.obj,.step,.stp,.amf,.drc,.ply,.svg';
 // The desktop's limit on plates (PartPlate.hpp, MAX_PLATE_COUNT).
 const MAX_PLATES = 36;
+// The larger side of the bed (mm), which the desktop's default sizes are proportional to.
+function maxBedSize(bed: Bed): number {
+  const xs = bed.area.map((p) => p[0]!);
+  const ys = bed.area.map((p) => p[1]!);
+  return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+}
+
 // Selection::can_drop() and can_center(): what counts as on the bed, and as centred (mm).
 const ON_BED = 0.001;
 const CENTRED = 1e-4;
@@ -116,6 +129,14 @@ export function PlateArea({
   const [instancesOf, setInstancesOf] = useState<number>();
   const [renaming, setRenaming] = useState<number>();
   const [splitting, setSplitting] = useState<number>();
+  // The shape whose size the dialog asks for before it is added.
+  const [sizing, setSizing] = useState<{
+    object: number;
+    type: VolumeType;
+    shape: Shape;
+    name: string;
+    label: string;
+  }>();
   const [dragging, setDragging] = useState(false);
   // The gizmo the user turned on; it shows while something is selected.
   const [gizmo, setGizmo] = useState<Gizmo>();
@@ -394,8 +415,7 @@ export function PlateArea({
             ...addVolumeMenu(
               t,
               (type) => setLoadInto({ object: targets[0]!, type }),
-              (type, shape, name) =>
-                run({ op: 'volume.add_primitive', object: targets[0]!, instance: 0, type, shape, name }),
+              (type, shape, name, label) => setSizing({ object: targets[0]!, type, shape, name, label }),
             ),
             'separator' as const,
           ]
@@ -620,6 +640,18 @@ export function PlateArea({
           name={objects[renaming].name}
           onRename={(name) => run({ op: 'object.rename', object: renaming, name })}
           onClose={() => setRenaming(undefined)}
+        />
+      )}
+      {sizing && (
+        <PrimitiveSizeDialog
+          title={sizing.label}
+          fields={primitiveSizeFields(t, sizing.shape, maxBedSize(bed))}
+          onAdd={(size, saveAsDefault) => {
+            if (saveAsDefault) savePrimitiveSize(sizing.shape, size);
+            const { object, type, shape, name } = sizing;
+            run({ op: 'volume.add_primitive', object, instance: 0, type, shape, size, name });
+          }}
+          onClose={() => setSizing(undefined)}
         />
       )}
       {splitting !== undefined && (

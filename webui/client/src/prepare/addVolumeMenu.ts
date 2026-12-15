@@ -29,12 +29,12 @@ const SHAPES: readonly (readonly [Shape, string, IconName])[] = [
 /**
  * MenuFactory::append_menu_items_add_volume(): Add Part, Add Negative Part, Add Modifier, Add Support
  * Blocker and Add Support Enforcer, each with Load... and the shapes. `onShape` gets the volume's name as
- * ObjectList::load_generic_subobject() makes it, "Generic-" and the shape's name.
+ * ObjectList::load_generic_subobject() makes it, "Generic-" and the shape's name, and the shape's name.
  */
 export function addVolumeMenu(
   t: Translator['t'],
   onLoad: (type: VolumeType) => void,
-  onShape: (type: VolumeType, shape: Shape, name: string) => void,
+  onShape: (type: VolumeType, shape: Shape, name: string, label: string) => void,
 ): MenuEntry[] {
   return VOLUME_ITEMS.map(([type, label, icon]) => ({
     label: t(label),
@@ -45,8 +45,51 @@ export function addVolumeMenu(
       ...SHAPES.map(([shape, name, shapeIcon]) => ({
         label: t(name),
         icon: shapeIcon,
-        onSelect: () => onShape(type, shape, `${t('Generic')}-${t(name)}`),
+        onSelect: () => onShape(type, shape, `${t('Generic')}-${t(name)}`, t(name)),
       })),
     ],
   }));
+}
+
+/** A dimension of a shape, as the size dialog asks for it. */
+export interface SizeField {
+  label: string;
+  value: number;
+}
+
+// primitive_size_names(): the dimensions of each shape.
+const SIZE_NAMES: Record<Shape, readonly string[]> = {
+  cube: ['X', 'Y', 'Z'],
+  cylinder: ['Diameter', 'Height'],
+  cone: ['Diameter', 'Height'],
+  disc: ['Diameter', 'Height'],
+  sphere: ['Diameter'],
+  torus: ['Inner diameter', 'Tube diameter'],
+};
+
+// The desktop keeps a saved size in its app config ("primitive_size", <shape>); the browser keeps it here.
+const savedKey = (shape: Shape) => `primitive_size.${shape}`;
+
+/**
+ * primitive_size_fields() and apply_saved_primitive_size(): the size the dialog starts from, the one the
+ * user saved for the shape or else the default for a bed this large (its larger side, in mm).
+ */
+export function primitiveSizeFields(t: Translator['t'], shape: Shape, maxBedSize: number): SizeField[] {
+  // GLCanvas3D::get_size_proportional_to_max_bed_size(0.1)
+  const side = 0.1 * maxBedSize;
+  const fields = SIZE_NAMES[shape].map((name) => ({ label: t(name), value: side }));
+  if (shape === 'disc') fields[1]!.value = 0.2;
+  else if (shape === 'torus') {
+    fields[0]!.value = 0.75 * side;
+    fields[1]!.value = 0.25 * side;
+  }
+  const saved = (localStorage.getItem(savedKey(shape)) ?? '').trim().split(/\s+/).map(Number);
+  if (saved.length === fields.length && saved.every((v) => Number.isFinite(v) && v > 0))
+    saved.forEach((v, i) => (fields[i]!.value = v));
+  return fields;
+}
+
+/** "Save these settings as default": the size the shape is offered with from now on. */
+export function savePrimitiveSize(shape: Shape, size: readonly number[]): void {
+  localStorage.setItem(savedKey(shape), size.join(' '));
 }

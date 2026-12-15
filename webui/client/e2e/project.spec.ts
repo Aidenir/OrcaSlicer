@@ -508,6 +508,27 @@ test("the object menu's Add Part and Add Modifier add a shape or load a file int
     'Torus',
   ]);
   await shapes.getByRole('menuitem', { name: 'Cylinder' }).click();
+  // The size dialog asks for the shape's dimensions, at the default for the bed.
+  const size = page.getByRole('dialog', { name: 'Cylinder' });
+  const diameter = size.getByLabel('Diameter');
+  const height = size.getByLabel('Height');
+  const side = await diameter.inputValue();
+  await expect(height).toHaveValue(side);
+  await diameter.fill('0');
+  await expect(size.getByRole('alert')).toHaveText('The size must be greater than zero');
+  await expect(size.getByRole('button', { name: 'OK' })).toBeDisabled();
+  await diameter.fill('x');
+  await expect(size.getByRole('alert')).toHaveText('Invalid numeric input.');
+  await diameter.fill('10');
+  // Uniform scale changes the others in proportion.
+  await size.getByLabel('Uniform scale').check();
+  await diameter.fill('20');
+  await expect(height).toHaveValue(String(Number((Number(side) * 2).toFixed(2))));
+  await size.getByLabel('Uniform scale').uncheck();
+  await height.fill('5');
+  await expect(diameter).toHaveValue('20');
+  await size.getByLabel('Save these settings as default').check();
+  await size.getByRole('button', { name: 'OK' }).click();
   await expect
     .poll(() => server.ops.at(-1))
     .toEqual({
@@ -516,8 +537,21 @@ test("the object menu's Add Part and Add Modifier add a shape or load a file int
       instance: 0,
       type: 'modifier',
       shape: 'cylinder',
+      size: [20, 5],
       name: 'Generic-Cylinder',
     });
+  // The saved size is offered next time; Cancel adds nothing.
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: 'Add Negative Part', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Add Negative Part' })
+    .getByRole('menuitem', { name: 'Cylinder' })
+    .click();
+  await expect(size.getByLabel('Diameter')).toHaveValue('20');
+  await expect(size.getByLabel('Height')).toHaveValue('5');
+  await size.getByRole('button', { name: 'Cancel' }).click();
+  await expect(size).toBeHidden();
+  expect(server.ops).toHaveLength(1);
 
   // Load... chooses files, each posted to the import route for the object.
   await openMenuOnCube(page);
