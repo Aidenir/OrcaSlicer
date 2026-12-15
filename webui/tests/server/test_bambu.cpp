@@ -114,7 +114,20 @@ TEST_CASE("AMS rehearsal validates profile, spools and sparse filament indices",
     CHECK_THROWS(service.check_mapping(plan, body));
     service.load_replay(BAMBU_TEST_FIXTURE);
     REQUIRE(service.advance());
+    CHECK(service.check_mapping(plan, body).at("plates")[0].at("auto_flow_cali") == 0);
+    for (const auto& invalid : {"null", R"({"flow_calibration":"yes"})", R"({"bed_leveling":2})",
+                                R"({"timelapse":1})", R"({"other":true})"}) {
+        body["options"] = json::parse(invalid);
+        CHECK_THROWS(service.check_mapping(plan, body));
+    }
+    body["options"] = {{"bed_leveling", "on"}, {"flow_calibration", "auto"}, {"timelapse", true}};
     const auto result = service.check_mapping(plan, body);
+    const auto& params = result.at("plates")[0];
+    CHECK(params.at("auto_bed_leveling") == 1);
+    CHECK(params.at("task_bed_leveling") == true);
+    CHECK(params.at("auto_flow_cali") == 2);
+    CHECK(params.at("task_flow_cali") == false);
+    CHECK(params.at("task_record_timelapse") == true);
     CHECK(result.at("simulated") == true);
     CHECK(result.at("plates")[0].at("ams_mapping") == json::parse("[-1,-1,1]"));
     auto changed = plan;
@@ -131,4 +144,21 @@ TEST_CASE("AMS rehearsal validates profile, spools and sparse filament indices",
     body["mapping"]["2"] = 0;
     body["slots"][0]["remaining"] = 0;
     CHECK_THROWS(service.check_mapping(plan, body));
+}
+
+TEST_CASE("Rehearsal rejects calibration modes missing from the printer baseline", "[bambu]")
+{
+    EventBus events;
+    BambuService service(events, ORCA_TEST_RESOURCES);
+    auto fixture = json::parse(std::ifstream(BAMBU_TEST_FIXTURE));
+    fixture["model_id"] = "C11";
+    webui_test::TempDir tmp;
+    tmp.write("printer.json", fixture.dump());
+    service.load_replay(tmp.path / "printer.json");
+    REQUIRE(service.advance());
+    const auto plan = json::parse(R"({"model_id":"C11","items":[{"plate":1,"materials":[{"filament":0,"type":"PLA"}]}]})");
+    json body = {{"device", "replay"}, {"slots", bambu_status_patch(fixture["reports"][0]).at("slots")}, {"mapping", {{"0", 0}}}};
+    CHECK(service.check_mapping(plan, body).at("plates")[0].at("plate_index") == 2);
+    body["options"] = {{"flow_calibration", "on"}};
+    CHECK_THROWS_AS(service.check_mapping(plan, body), std::invalid_argument);
 }

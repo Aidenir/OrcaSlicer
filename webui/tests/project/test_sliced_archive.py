@@ -108,8 +108,17 @@ class SlicedArchive(unittest.TestCase):
         request = {"device": device["id"], "slots": device["state"]["slots"],
                    "plan": plan, "mapping": {"0": 0}}
         check = project + "/bambu/check"
-        self.assertEqual(self.api(check, request), {"simulated": True, "plates": [
-            {"plate": 0, "ams_mapping": [0]}, {"plate": 1, "ams_mapping": [0]}]})
+        self.assertEqual(device["print_options"]["bed_leveling"], ["off", "on", "auto"])
+        request["options"] = {"bed_leveling": "auto", "flow_calibration": "on", "timelapse": True}
+        result = self.api(check, request)
+        self.assertTrue(result["simulated"])
+        self.assertEqual(result["plates"], [
+            {"plate": i, "plate_index": i + 1, "ams_mapping": [0], "task_use_ams": True,
+             "task_bed_leveling": False, "auto_bed_leveling": 2, "task_flow_cali": True,
+             "auto_flow_cali": 1, "task_record_timelapse": True} for i in range(2)])
+        with self.assertRaises(HTTPError) as invalid:
+            self.api(check, dict(request, options={"timelapse": "false"}))
+        self.assertEqual(invalid.exception.code, 400)
         with self.assertRaises(HTTPError) as incompatible:
             self.api(check, dict(request, mapping={"0": 2}))
         self.assertEqual(incompatible.exception.code, 409)
