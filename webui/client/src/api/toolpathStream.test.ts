@@ -60,3 +60,20 @@ it('abandons superseded transfers before publishing another frame', async () => 
   ).rejects.toThrow();
   expect(show).not.toHaveBeenCalled();
 });
+
+it('skips the download when the view is discarded in the same turn', async () => {
+  const controller = new AbortController();
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const task = downloadToolpaths(
+    '/preview',
+    fixture().length,
+    undefined,
+    undefined,
+    controller.signal,
+    vi.fn(),
+  );
+  controller.abort();
+  await expect(task).rejects.toMatchObject({ name: 'AbortError' });
+  expect(fetch).not.toHaveBeenCalled();
+});

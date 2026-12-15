@@ -8,6 +8,7 @@ import { elementOf, escapeString, joinStrings, splitStrings, unescapeString } fr
 
 interface Props {
   showSlider?: boolean;
+  printerValues?: Record<string, string>;
   name: string;
   option: ConfigOption;
   /** The setting's whole value, serialized as in a preset file. */
@@ -41,6 +42,7 @@ function textCodec(option: ConfigOption, index: number | undefined) {
 export function SettingField({
   name,
   showSlider,
+  printerValues,
   option,
   value,
   index,
@@ -71,7 +73,7 @@ export function SettingField({
   const off = disabled || option.readonly;
   const sidetext = option.sidetext ? t(option.sidetext) : '';
 
-  const slider = showSlider ? sliderFor(name, option, shown) : undefined;
+  const slider = showSlider ? sliderFor(name, option, shown, printerValues) : undefined;
   const sliding = useRef(false);
   let editor;
   if (name === 'printable_area' && option.type === 'points') {
@@ -213,7 +215,7 @@ export function SettingField({
             disabled={off}
             aria-label={(label || t(option.label)) + ' ' + t('slider')}
             aria-valuetext={text}
-            value={sliderFor(name, option, text)?.position ?? slider.position}
+            value={sliderFor(name, option, text, printerValues)?.position ?? slider.position}
             onPointerDown={(e) => {
               sliding.current = true;
               e.currentTarget.setPointerCapture(e.pointerId);

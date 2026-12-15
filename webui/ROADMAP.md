@@ -263,7 +263,7 @@ Bambu LAN monitoring is read-only. Sending an archive to storage does not start 
 | WP | Status | Task |
 |---|---|---|
 | **M4-1** | ✅ Done | Production `libvgcode.wasm` package + React `<ToolpathCanvas>`, sharing the camera with the prepare scene so switching tabs keeps the view. |
-| **M4-2** | ✅ Done | Streaming: chunked toolpath download, progressive display while loading, memory caps for huge files. |
+| **M4-2** | ✅ Done. Canceled mounts skip the initial transfer and buffer allocation. | Streaming: chunked toolpath download, progressive display while loading, memory caps for huge files. |
 | **M4-3** | ✅ Done | Legend (feature types, colours, visibility toggles, per-feature time/filament), view-type switch (line type, height, width, speed, fan, temp, volumetric rate, filament, layer time, …). |
 | **M4-4** | ✅ Done | Vertical layer slider (with custom G-code markers: colour change, pause, custom) and horizontal move slider; adding a colour change re-slices as desktop does. |
 | **M4-5** | ✅ Done. Print actions use the configured queue. See M5 for Bambu. | Slice info panel: print time per mode, filament/cost, warnings; "export G-code / print plate / print all" actions. |
@@ -338,15 +338,15 @@ Device monitoring follows that workflow and depends on M6.
 
 Compare [three interactive concepts](client/public/phone.html) at `/phone.html` in the web UI.
 All three use sample data. The live Canvas layout opens on `/prepare` and `/preview` up to
-760 CSS pixels wide. It uses the project, slicing and print-review APIs with explicit confirmation.
+760 CSS pixels wide, or 1180 with a coarse pointer. It uses the project, slicing and print-review APIs with explicit confirmation.
 
 | WP | Status | Task |
 |---|---|---|
-| **M10-4** | 🟡 Partial. Prepare and Preview now use real imports, plate selection, settings, slice jobs, toolpaths, export and print review on phones. Verified matching G-code export and isolated local queue output. Verify physical devices and printer destinations. | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
-| **M10-1** | ⬜ Open | Phone layout of the Device tab after the slice and print workflow. Show status, camera, pause/stop, AMS and notifications. |
-| **M10-2** | 🟡 Partial. Production phone layout has a settings sheet, orbit, two-finger pan and zoom, one-handed pan and reset. Wider tablet layout and hardware checks remain. | Tablet layout of Prepare/Preview: collapsible sidebar as a bottom sheet, larger touch targets, touch camera gestures (one-finger orbit, two-finger pan/pinch zoom, double-tap to fit). |
-| **M10-3** | 🟡 Partial. Production meshes use touch handles, selectable rotation increments, numeric controls and project undo. Lay on Face and Cut use the existing server tools. Verify precision and editing gestures on physical phones. | Touch gizmos: bigger handles, explicit mode switch instead of keyboard modifiers, numeric entry sheet. |
-| **M10-5** | 🟡 Partial. The live sheet supports process search, categories, all modes and exact values. Common fields add sliders bounded by the schema. More device-specific ranges and hardware verification remain. | Settings on phones: one page at a time, search-first. |
+| **M10-4** | 🟡 Partial. Real imports, plate selection, slicing, toolpaths, export and print review work on phones and tablets. Preview has a dedicated summary. Verified matching export and isolated local queue output. Verify physical devices and printer destinations. | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
+| **M10-1** | 🟡 Partial. Touch layout includes printer selection, status, alerts, temperatures, AMS and supported browser notifications. LAN remains read-only. Live controls and camera depend on M6. | Phone layout of the Device tab after the slice and print workflow. Show status, camera, pause/stop, AMS and notifications. |
+| **M10-2** | 🟡 Partial. Phone and tablet settings sheets, landscape tool rail, orbit, two-finger pan and zoom, one-handed pan and reset work in Chromium touch emulation. Physical tablet checks remain. | Tablet layout of Prepare/Preview: collapsible sidebar as a bottom sheet, larger touch targets, touch camera gestures (one-finger orbit, two-finger pan/pinch zoom, double-tap to fit). |
+| **M10-3** | 🟡 Partial. Production meshes use touch handles, selectable rotation increments, numeric controls and undo. Compact landscape places controls beside the model. Check precision, Lay on Face and Cut on physical devices. | Touch gizmos: bigger handles, explicit mode switch instead of keyboard modifiers, numeric entry sheet. |
+| **M10-5** | 🟡 Partial. Process, Filament and Printer pages retain searches across switches. Live height sliders use printer limits. Exact values and server validation remain available. Verify the on-screen keyboard and slider precision on physical devices. | Settings on phones: one page at a time, search-first. |
 
 ### Dependency overview
 

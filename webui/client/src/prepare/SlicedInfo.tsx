@@ -23,7 +23,7 @@ function filamentUse(result: SliceResult): { filament: number; m: number; g: num
  * filament when there are several, the cost, the time of each mode the printer has, the layers, and what
  * slicing and the G-code processor warn of.
  */
-export function SlicedInfo() {
+export function SlicedInfo({ showEmpty = false }: { showEmpty?: boolean }) {
   const { t } = useT();
   const id = useCurrentProject((s) => s.id);
   const plate = useCurrentProject((s) => s.plate);
@@ -33,11 +33,18 @@ export function SlicedInfo() {
   const done = result?.state === 'done' && !result.stale && id !== undefined;
   const processed = done ? (result.gcode_warnings ?? []).map((w) => gcodeWarning(t, w)) : [];
 
-  if (!done && job?.state !== 'failed' && warnings.length === 0) return null;
+  if (!done && job?.state !== 'failed' && warnings.length === 0)
+    return showEmpty ? (
+      <p className="settings-note">
+        {job?.state === 'running'
+          ? t('Slicing') + ' ' + job.percent + '%'
+          : t('No current slice for this plate.')}
+      </p>
+    ) : null;
   const times = (result?.time_modes ?? []).map((m) => m.time);
   const perFilament = done ? filamentUse(result) : [];
   return (
-    <section className="sidebar-section" aria-label={t('Sliced Info')}>
+    <section className="sidebar-section summary-section" aria-label={t('Sliced Info')}>
       <header className="sidebar-title">
         <span>{t('Sliced Info')}</span>
       </header>

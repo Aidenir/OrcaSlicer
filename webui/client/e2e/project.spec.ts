@@ -1828,4 +1828,104 @@ test.describe('Phone workspace', () => {
     expect(matrix[0]).toBeCloseTo(0);
     expect(Math.abs(matrix[1]!)).toBeCloseTo(1);
   });
+  test('keeps touch editing across rotation and uses the active printer limits', async ({ page }) => {
+    const server = await fakeServer(page);
+    server.project.objects.push(object('cube.stl', 125, 125, 0));
+    const configs = fakeConfigs();
+    Object.assign(configs.printer.values, { min_layer_height: '0.08', max_layer_height: '0.28' });
+    await fakeSettings(page, configs);
+    await page.goto('/prepare');
+    const plate = page.locator('.plate-view');
+    await expect(plate).toHaveAttribute('data-objects', '1');
+    await expect
+      .poll(async () => {
+        if (!(await plate.getAttribute('data-selected'))) await plate.tap();
+        return plate.getAttribute('data-selected');
+      })
+      .toBe('0');
+    await page.getByRole('button', { name: /^Rotate \[/ }).tap();
+    const snap = page.getByRole('button', { name: '30°', exact: true });
+    await snap.tap();
+    for (const [width, height] of [
+      [568, 320],
+      [844, 390],
+      [1024, 768],
+      [768, 1024],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(snap).toHaveAttribute('aria-pressed', 'true');
+      await expect(snap).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('button', { name: 'Reset view' })).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      if (width > height) {
+        const panel = (await page.locator('.manipulation-panel').boundingBox())!;
+        const box = (await plate.boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(panel.x + 1);
+        // The camera buttons and the numeric sheet must leave every grabber reachable.
+        await expect
+          .poll(() =>
+            plate.evaluate((el) => {
+              const { x, y } = el.getBoundingClientRect();
+              const scene = el as HTMLElement & { rotateGrabber(axis: number): number[] };
+              return [0, 1, 2].every((axis) => {
+                const [dx, dy] = scene.rotateGrabber(axis);
+                return document.elementFromPoint(x + dx!, y + dy!)?.matches('canvas');
+              });
+            }),
+          )
+          .toBe(true);
+      }
+    }
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    const nav = page.locator('.sheet-pages');
+    const slider = page.getByRole('slider', { name: 'Layer height slider', exact: true });
+    await expect(slider).toHaveAttribute('min', '0.08');
+    await expect(slider).toHaveAttribute('max', '0.28');
+    await page.getByRole('searchbox').fill('Layer height');
+    for (const name of ['Printer', 'Filament', 'Process']) await nav.getByRole('button', { name }).tap();
+    await expect(page.getByRole('searchbox')).toHaveValue('Layer height');
+    await slider.press('End');
+    await expect.poll(() => configs.print.values.layer_height).toBe('0.28');
+    await page.getByRole('button', { name: 'Slice plate', exact: true }).tap();
+    await expect(page.locator('.sidebar')).toBeHidden();
+    await expect.poll(() => server.sliceRequests()).toBe(1);
+    server.finishSlice();
+    await server.emit({ seq: 1, type: 'job.finished', data: job('done', 100, '', { result: RESULT }) });
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await expect(nav.getByRole('button', { name: 'Summary' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('region', { name: 'Sliced Info' })).toContainText('Estimated time');
+  });
+
+  test('keeps phone LAN monitoring read-only and shows reported AMS slots', async ({ page }) => {
+    await fakeServer(page);
+    const device = {
+      id: 'lan',
+      model_id: 'N7',
+      name: 'Studio P2S',
+      revision: 1,
+      simulated: false,
+      state: {
+        connection: 'online',
+        gcode_state: 'RUNNING',
+        percent: 42,
+        nozzle_temper: 206,
+        slots: [{ slot: 0, type: 'PLA', remaining: 61, color: '#dd5511' }],
+      },
+    };
+    for (const [path, json] of Object.entries({ devices: [device], plugin: [], storage: {} })) {
+      await page.route('**/api/v1/bambu/' + path, (route) => route.fulfill({ json }));
+    }
+    await page.route('**/api/v1/bambu/models/N7/image', (route) => route.fulfill({ status: 404 }));
+    await page.goto('/device');
+    await expect(page.getByText('LAN · Read only')).toBeVisible();
+    await expect(page.getByText('42%')).toBeInViewport();
+    await expect(page.getByText('61%')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Pause|Stop|Restart simulation)$/ })).toHaveCount(0);
+    for (const width of [320, 390, 844]) {
+      await page.setViewportSize({ width, height: 700 });
+      expect(await page.locator('.device-page').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+  });
 });

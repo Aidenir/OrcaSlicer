@@ -15,6 +15,7 @@ export type Direction = keyof typeof directions;
 const fov = 35;
 const span = 2 * Math.tan(THREE.MathUtils.degToRad(fov / 2));
 interface SharedView {
+  aspect: number;
   ortho: boolean;
   position: THREE.Vector3;
   target: THREE.Vector3;
@@ -71,6 +72,7 @@ export class CameraRig {
     };
     this.controls.screenSpacePanning = true;
     if (shared) {
+      this.aspect = shared.aspect;
       this.camera.position.copy(shared.position);
       this.camera.near = shared.near;
       this.camera.far = shared.far;
@@ -91,7 +93,16 @@ export class CameraRig {
   }
 
   setAspect(aspect: number): void {
+    // Retain the zoom relative to the shorter edge on rotation, without
+    // changing the user's pan target, orbit angle or selected plate.
+    const ratio = Math.min(1, this.aspect) / Math.min(1, aspect);
     this.aspect = aspect;
+    if (this.framed && ratio !== 1) {
+      if (this.orthographic) this.camera.zoom /= ratio;
+      else this.camera.position.sub(this.controls.target).multiplyScalar(ratio).add(this.controls.target);
+      this.controls.update();
+      this.save();
+    }
     if (this.camera instanceof THREE.PerspectiveCamera) this.camera.aspect = aspect;
     else {
       this.camera.left = -aspect;
@@ -165,6 +176,7 @@ export class CameraRig {
 
   private save() {
     shared = {
+      aspect: this.aspect,
       ortho: this.orthographic,
       position:
         this.camera instanceof THREE.OrthographicCamera

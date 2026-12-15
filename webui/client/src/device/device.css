@@ -208,3 +208,119 @@
   border-top: 1px solid var(--orca-separator);
   overflow-wrap: anywhere;
 }
+
+@media (max-width: 760px), (max-width: 1180px) and (any-pointer: coarse) {
+  .device-page {
+    padding: 10px;
+    overflow-wrap: anywhere;
+  }
+  .device-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .device-page aside {
+    display: contents;
+  }
+  .device-page aside h2 {
+    display: none;
+  }
+  .device-page aside details {
+    order: 2;
+    margin: 0;
+  }
+  .device-picker {
+    display: flex;
+    gap: 6px;
+    overflow: auto;
+  }
+  .device-picker:not(:has(button:nth-child(2))) {
+    display: none;
+  }
+  .device-page aside button {
+    margin: 0;
+    flex: 0 0 auto;
+    width: auto;
+    max-width: 85vw;
+  }
+  .device-body {
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .device-body section {
+    padding: 12px;
+  }
+  .device-body h1 {
+    font-size: 18px;
+  }
+  .device-heading {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .device-overview > div {
+    min-width: 0;
+  }
+  .device-page .device-actions button {
+    min-height: 44px;
+    flex: 1;
+  }
+  .device-page .device-actions {
+    margin-top: 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .device-page summary,
+  .device-page .device-body > label {
+    line-height: 44px;
+  }
+  .device-page input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+    vertical-align: middle;
+  }
+  .device-page .device-sensors {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 12px;
+  }
+  .device-sensors > div {
+    flex-direction: column;
+    text-align: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .device-sensors strong {
+    font-size: 14px;
+  }
+  .device-page .device-trays {
+    grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+    gap: 6px;
+  }
+  .device-trays > div {
+    padding: 8px;
+    gap: 5px;
+  }
+  .device-spool {
+    flex: none;
+    width: 16px;
+  }
+  .device-trays strong {
+    font-size: 14px;
+  }
+  .device-storage input {
+    min-height: 40px;
+    font-size: 16px;
+  }
+  @media (min-width: 700px) {
+    .device-body {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+    .device-body > * {
+      grid-column: 1/-1;
+    }
+    .device-body > section:has(.device-sensors),
+    .device-body > section:has(.device-trays) {
+      grid-column: auto;
+    }
+  }
+}

@@ -85,6 +85,11 @@ export async function downloadToolpaths(
     })
   )
     throw new Error('Invalid or oversized preview chunk list.');
+  // Preview may already have the slice metadata on mount. Let a same-turn
+  // effect cleanup (including StrictMode remounts) cancel before allocating
+  // the preview buffer or sending the first request.
+  await Promise.resolve();
+  signal.throwIfAborted();
   const buffer = new Uint8Array(Math.min(total, limit));
   let offset = 0,
     threshold = 0;

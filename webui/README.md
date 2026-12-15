@@ -238,9 +238,14 @@ coordinate bed clearing between plates, track completion and archive processed b
 interface accepts printers served by a G-code queue. Native Bambu delivery with sliced 3MF is part
 of M5.
 
-## Prepare and Preview on phones
+## Prepare and Preview on phones and tablets
 
-At viewport widths up to 760 CSS pixels, open `/prepare` to work on the server project.
+Open `/prepare` to work on the server project. The touch layout activates up to
+760 CSS pixels wide on any screen and up to 1180 pixels when a coarse pointer
+such as a touchscreen is available. In landscape on a phone, swipe vertically
+through the toolbar at the left. The active tool's numeric panel sits to the right.
+In portrait, the numeric controls sit below the model.
+
 Use **Open** for a 3MF project or **Add** for a model. Select the plate from the
 thumbnails. Tap a model to bring Move, Rotate, Scale, Lay flat and Cut to the front
 of the scrolling toolbar. Drag the colored handles or use the numeric panel. Rotation
@@ -250,8 +255,12 @@ snaps the turn from the start of each drag to 15° by default. Choose Free, 5°,
 Drag empty space to orbit. Pan and zoom with two fingers or use the four-arrow button
 to pan one-handed. Reset view fits the plates. Prepare and Preview share the camera.
 
-**Settings** opens the preset and process controls. The sliders cover common values
-within the configuration schema. Infill runs from 0 to 40% with one extra stop for
+**Settings** opens on Process in Prepare. Switch to Filament or Printer and back
+without losing your process search. In Preview, Settings opens on Summary with
+slice warnings, estimates and material use. The layer height and first layer
+sliders use the active printer profile's lowest minimum and highest maximum
+across extruders, with 0.04 and 0.4 mm as fallbacks. Exact inputs and server
+validation remain available. Infill runs from 0 to 40% with one extra stop for
 100%. Use the text box for intermediate or more precise values. Preset validation and
 the Simple, Advanced and Expert modes work as on desktop.
 
@@ -261,6 +270,13 @@ export and print actions. Select **Print plate** and tap the main button to revi
 the destination and warnings. Submission requires a separate confirmation and a
 configured destination. A queued file or storage upload does not confirm a printer
 started.
+
+### Device on touchscreens
+
+Open `/device` for progress, temperatures, printer alerts and reported AMS slots.
+When multiple printers are available, swipe the printer list to switch between
+them. The LAN monitor is read-only. Pause, resume and stop operate on simulation
+data only. Browser notifications require a supported secure context and consent.
 
 ## Phone prototypes
 

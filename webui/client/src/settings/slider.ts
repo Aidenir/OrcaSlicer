@@ -51,14 +51,31 @@ function stops(name: string, unit: string): Stops | undefined {
   }
 }
 
-export function sliderFor(name: string, option: Limits, value: string) {
+// Match ConfigManipulation's envelope for a multi-extruder preset.
+// Zero means no profile limit. A missing limit retains the usual slider window.
+function heightWindow(printer: Record<string, string>, fallback: Stops): Stops {
+  const values = (key: string) =>
+    (printer[key] ?? '')
+      .split(',')
+      .map(Number)
+      .filter((n) => Number.isFinite(n) && n >= 0);
+  const mins = values('min_layer_height'),
+    maxs = values('max_layer_height');
+  const low = mins.length ? Math.min(...mins) : 0;
+  const high = maxs.length ? Math.max(...maxs) : 0;
+  return [low || fallback[0], high || fallback[1], fallback[2]];
+}
+export function sliderFor(name: string, option: Limits, value: string, printer?: Record<string, string>) {
   if (!['int', 'float', 'percent', 'float_or_percent'].includes(option.type) || !value.trim()) return;
   const percent = value.endsWith('%') || option.type === 'percent';
   const number = Number(value.replace(/%$/, ''));
   if (!Number.isFinite(number)) return;
   const limits = stops(name, percent ? '%' : option.sidetext.split(' ')[0]!);
   if (!limits) return;
-  const [low, high, step] = limits;
+  const [low, high, step] =
+    printer && (name === 'layer_height' || name === 'initial_layer_print_height')
+      ? heightWindow(printer, limits)
+      : limits;
   const min = Number(
     (low + Math.max(0, Math.ceil(((option.min ?? low) - low) / step - 1e-8)) * step).toFixed(6),
   );

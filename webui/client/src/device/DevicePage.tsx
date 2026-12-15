@@ -250,22 +250,24 @@ export function DevicePage() {
       <div className="device-layout">
         <aside>
           <h2>{t('Printers')}</h2>
-          {devices.data?.map((row) => (
-            <button
-              type="button"
-              key={row.id}
-              aria-pressed={device?.id === row.id}
-              onClick={() => setSelected(row.id)}
-            >
-              <Icon name="monitor_printer" size={26} />
-              <span>
-                {row.name ?? row.model_id}
-                <small>
-                  {row.simulated ? t('Simulation') : t('LAN')} · {row.model_id}
-                </small>
-              </span>
-            </button>
-          ))}
+          <div className="device-picker">
+            {devices.data?.map((row) => (
+              <button
+                type="button"
+                key={row.id}
+                aria-pressed={device?.id === row.id}
+                onClick={() => setSelected(row.id)}
+              >
+                <Icon name="monitor_printer" size={26} />
+                <span>
+                  {row.name ?? row.model_id}
+                  <small>
+                    {row.simulated ? t('Simulation') : t('LAN')} · {row.model_id}
+                  </small>
+                </span>
+              </button>
+            ))}
+          </div>
           <details>
             <summary>{t('Network plugin')}</summary>
             {plugins.error && <p>{plugins.error.message}</p>}

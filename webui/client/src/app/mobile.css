@@ -6,7 +6,7 @@
 }
 
 /* The production controls stay mounted across resizes. See compactQuery. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-width: 1180px) and (any-pointer: coarse) {
   .shell {
     height: 100dvh;
     --dock: calc(58px + env(safe-area-inset-bottom));
@@ -216,6 +216,7 @@
     gap: 6px;
   }
   .mobile-camera button {
+    pointer-events: auto;
     width: 44px;
     height: 44px;
     display: grid;
@@ -353,6 +354,325 @@
   .prepare .gizmo-tooltip {
     font-size: 16px;
     transform: translate(-50%, -74px);
+  }
+
+  .sheet-pages {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 6px;
+    gap: 4px;
+    overflow: auto;
+    background: var(--orca-window-bg);
+    border-bottom: 1px solid var(--orca-separator);
+  }
+  .sheet-pages button {
+    flex: 1;
+    color: inherit;
+    font: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    min-height: 40px;
+  }
+  .sheet-pages [aria-pressed='true'] {
+    color: white;
+    background: var(--orca-accent);
+  }
+  .sidebar[data-section]:not([data-section='Process']) .process-panel,
+  .sidebar[data-section]:not([data-section='Printer']) .printer-section,
+  .sidebar[data-section]:not([data-section='Filament']) .filament-section,
+  .sidebar[data-section]:not([data-section='Summary']) .summary-section {
+    display: none;
+  }
+  .settings-dialog[open] {
+    height: 94dvh;
+    max-height: 94dvh;
+  }
+  .settings-dialog .dialog-header {
+    padding: 5px 8px;
+    gap: 6px;
+  }
+  .settings-dialog .dialog-close {
+    min-height: 40px;
+    padding-inline: 8px;
+  }
+  .settings-dialog .settings-dialog-body {
+    padding-inline: 8px;
+    overscroll-behavior: contain;
+  }
+  .settings-dialog .setting-input {
+    width: 116px;
+    min-height: 36px;
+  }
+  .settings-dialog .setting-label {
+    white-space: normal;
+  }
+  .settings-dialog .setting-select {
+    max-width: 40vw;
+    min-height: 36px;
+  }
+  .settings-dialog .settings-line {
+    padding-left: 0;
+  }
+  .settings-dialog .settings-search {
+    min-height: 40px;
+    font-size: 16px;
+  }
+  :is(.settings-dialog, .sidebar) .settings-pages {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  :is(.settings-dialog, .sidebar) .settings-page-tab {
+    flex: none;
+    min-height: 40px;
+  }
+  .sidebar .sidebar-title-button,
+  .sidebar .preset-action {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .sidebar .settings-note {
+    padding: 10px;
+  }
+  .prepare .sidebar {
+    height: 84%;
+    scroll-padding-top: 54px;
+  }
+  .printer-dialog .dialog-header,
+  .printer-dialog .preset-dialog-buttons {
+    flex-wrap: wrap;
+    flex-shrink: 0;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  .printer-dialog .printer-dialog-body {
+    min-height: 0;
+    padding: 8px 12px;
+    overscroll-behavior: contain;
+  }
+  .printer-dialog :is(.preset-dialog-button, .dialog-close, select, .dialog-search) {
+    min-height: 40px;
+    max-width: 100%;
+  }
+  .print-review .print-review-plate {
+    min-width: 0;
+  }
+  .shell .plate-actions {
+    padding-right: max(6px, env(safe-area-inset-right));
+  }
+  .shell .topbar {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  .shell .split-button-arrow {
+    width: 40px;
+  }
+  .shell .split-button-menu {
+    max-width: calc(100vw - 90px);
+  }
+  .shell .split-button-item {
+    white-space: normal;
+  }
+  .prepare .canvas-toolbar:not([data-selection]) .canvas-tool[aria-pressed] {
+    order: 0;
+  }
+  .shell:has(.device-page) {
+    --dock: env(safe-area-inset-bottom);
+  }
+  .shell:has(.device-page) .plate-actions {
+    display: none;
+  }
+  .print-review .ams-row {
+    flex-wrap: wrap;
+  }
+  .print-review .ams-row select {
+    min-width: 0;
+  }
+  .print-review .bambu-options label {
+    min-height: 38px;
+    display: flex;
+    align-items: center;
+  }
+  .print-review .preset-dialog-buttons button {
+    flex: 1;
+  }
+  .plate-settings-body :is(input[type='text'], select) {
+    max-width: 52vw;
+  }
+  @media (max-width: 599px) and (orientation: landscape) {
+    .prepare .plate-area:not(.preview-area):has(.manipulation-panel, .edit-panel) .plate-view {
+      right: 50%;
+    }
+    .prepare .plate-area:has(.manipulation-panel, .edit-panel) .mobile-camera {
+      right: 51%;
+    }
+    .prepare :is(.manipulation-panel, .edit-panel) {
+      inset: 0 0 0 auto;
+      max-height: none;
+      width: 50%;
+    }
+    .prepare .manipulation-field {
+      padding: 1px;
+      font-size: 13px;
+    }
+    .prepare .manipulation-row,
+    .prepare .manipulation-axes {
+      grid-template-columns: 4em repeat(3, minmax(0, 1fr)) 1.6em 1.6em;
+    }
+  }
+  .prepare .canvas-tool:disabled .mobile-caption {
+    opacity: 0.55;
+  }
+  @media (min-width: 600px) {
+    .shell .topbar-tab {
+      font-size: 13px;
+      flex: 1;
+      gap: 5px;
+    }
+    .shell .topbar-tab:is([data-tab='prepare'], [data-tab='preview']) {
+      flex: 1;
+    }
+    .shell .topbar-tab:is([data-tab='prepare'], [data-tab='preview']) img {
+      display: block;
+    }
+    .shell .topbar-logo,
+    .shell .topbar-icon-button {
+      width: 44px;
+    }
+    .shell:has(.prepare) .plate-actions {
+      padding-left: calc(128px + env(safe-area-inset-left));
+    }
+    .mobile-settings {
+      left: calc(6px + env(safe-area-inset-left));
+      width: 116px;
+    }
+    .prepare .sidebar {
+      right: auto;
+      width: min(440px, 80vw);
+      height: 100%;
+      max-height: 100%;
+      border-radius: 0 12px 12px 0;
+    }
+    .prepare :is(.manipulation-panel, .edit-panel) {
+      inset: 60px 0 0 auto;
+      width: var(--editor);
+      max-height: none;
+      border-radius: 0;
+    }
+    .prepare .plate-area {
+      --editor: clamp(298px, 40vw, 360px);
+      --side: 0px;
+    }
+    .prepare .plate-area:has(.manipulation-panel, .edit-panel) {
+      --side: var(--editor);
+    }
+    .prepare .plate-area:not(.preview-area) .plate-view {
+      right: var(--side);
+    }
+    .plate-area:not(.preview-area) .mobile-camera {
+      right: calc(var(--side) + 6px);
+    }
+    .prepare .manipulation-buttons {
+      flex-wrap: wrap;
+    }
+    .prepare .canvas-toolbar {
+      padding-inline: 6px;
+    }
+    .prepare .manipulation-row,
+    .prepare .manipulation-axes {
+      grid-template-columns: 4.3em repeat(3, minmax(0, 1fr)) 1.8em 1.5em;
+    }
+    .prepare .manipulation-field {
+      font-size: 14px;
+      padding-inline: 1px;
+    }
+    .prepare .manipulation-panel {
+      gap: 7px;
+    }
+    .prepare .canvas-left {
+      max-height: calc(100% - 84px);
+    }
+    .prepare .preview-area .canvas-left {
+      max-height: calc(100% - 174px);
+    }
+  }
+  @media (min-width: 600px) and (orientation: portrait) {
+    .prepare .plate-area:has(.manipulation-panel, .edit-panel) {
+      --side: 0px;
+    }
+    .prepare :is(.manipulation-panel, .edit-panel) {
+      inset: auto 0 0;
+      width: min(100%, 520px);
+      margin-inline: auto;
+      max-height: 40%;
+      border-radius: 12px 12px 0 0;
+    }
+  }
+  @media (max-height: 540px) and (orientation: landscape) {
+    .prepare .canvas-toolbar {
+      inset: 0 auto 0 0;
+      flex-direction: column;
+      width: 72px;
+      padding: 3px;
+      overflow: auto;
+      border-width: 0 1px 0 0;
+    }
+    .prepare .canvas-tool:has(.mobile-caption) {
+      min-width: 0;
+    }
+    .prepare .canvas-tool {
+      flex: none;
+      min-height: 44px;
+    }
+    .prepare .canvas-tool-separator {
+      display: none;
+    }
+    .prepare .plate-area:not(.preview-area) .plate-view {
+      left: 72px;
+    }
+    .prepare .plate-area:not(.preview-area) .canvas-left {
+      left: 76px;
+      top: 6px;
+      max-height: calc(100% - 12px);
+    }
+    .plate-area:not(.preview-area) .mobile-camera {
+      bottom: 6px;
+      align-content: space-between;
+      pointer-events: none;
+      top: 6px;
+    }
+    .prepare .preview-area .mobile-camera {
+      bottom: 4px;
+      gap: 2px;
+    }
+    .prepare .preview-area .canvas-left {
+      max-height: calc(100% - 110px);
+    }
+    .preview-area .preview-right {
+      right: 98px;
+      bottom: 40px;
+    }
+    .preview-area .layer-slider {
+      top: 38px;
+      bottom: 52px;
+    }
+    .preview-area .preview-legend {
+      max-height: 100%;
+    }
+    .prepare .sidebar {
+      max-height: 100%;
+      height: 100%;
+    }
+    .printer-dialog[open] {
+      max-height: 96dvh;
+    }
+    @media (min-width: 600px) {
+      .prepare :is(.manipulation-panel, .edit-panel) {
+        top: 0;
+      }
+    }
   }
 }
 @media (max-width: 365px) {

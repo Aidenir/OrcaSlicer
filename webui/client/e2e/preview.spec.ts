@@ -581,3 +581,23 @@ test('changing filament stores its colour and re-slices the selected layer', asy
   await server.finish();
   await expect(slider.locator('.layer-tick[data-tick="94"]')).toHaveAttribute('data-type', 'ToolChange');
 });
+
+test.describe('Tablet preview', () => {
+  test.use({ viewport: { width: 1024, height: 768 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  test('downloads a cached slice once and keeps it through rotation and summary review', async ({ page }) => {
+    const server = await fakePreviewServer(page);
+    await page.goto('/prepare');
+    // Wait for the slice metadata before mounting Preview, as after a finished job.
+    await expect(page.getByRole('button', { name: 'Export G-code file' })).toBeEnabled();
+    await page.getByRole('link', { name: 'Preview' }).tap();
+    const canvas = await toolpathCanvas(page);
+    await expect(canvas).toHaveAttribute('data-vertices', '31367');
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await expect(page.getByRole('region', { name: 'Sliced Info' })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('.mobile-settings').tap();
+    await expect(canvas).toHaveAttribute('data-vertices', '31367');
+    expect(server.state.toolpathRequests).toBe(1);
+    expect(server.state.sliceRequests).toBe(0);
+  });
+});

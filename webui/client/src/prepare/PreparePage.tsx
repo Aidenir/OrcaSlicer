@@ -33,6 +33,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const [printerSettings, setPrinterSettings] = useState(false);
   const compact = useCompact();
   const [desktopSidebar, setDesktopSidebar] = useState(true);
+  const [section, setSection] = useState(preview ? 'Summary' : 'Process');
   const [sheet, setSheet] = useState(false);
   const sidebar = compact ? sheet : desktopSidebar;
   const setSidebar = compact ? setSheet : setDesktopSidebar;
@@ -40,6 +41,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const [wasPreview, setWasPreview] = useState(preview);
   if (wasPreview !== preview) {
     setWasPreview(preview);
+    setSection(preview ? 'Summary' : 'Process');
     setSheet(false);
   }
   const state = presets.data;
@@ -89,8 +91,30 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
           )}
         </>
       )}
-      <aside className="sidebar" aria-label={t('Printer')} hidden={!sidebar}>
-        <section className="sidebar-section">
+      <aside
+        className="sidebar"
+        aria-label={compact ? t('Settings') : t('Printer')}
+        hidden={!sidebar}
+        data-section={compact ? section : undefined}
+      >
+        {compact && (
+          <nav className="sheet-pages" aria-label={t('Settings')}>
+            {[...(preview ? ['Summary'] : []), 'Process', 'Filament', 'Printer'].map((name) => (
+              <button
+                type="button"
+                key={name}
+                aria-pressed={section === name}
+                onClick={(e) => {
+                  setSection(name);
+                  e.currentTarget.closest('aside')?.scrollTo(0, 0);
+                }}
+              >
+                {t(name)}
+              </button>
+            ))}
+          </nav>
+        )}
+        <section className="sidebar-section printer-section">
           <header className="sidebar-title">
             <Icon name="printer" size={18} />
             <span>{t('Printer')}</span>
@@ -111,7 +135,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
           )}
         </section>
 
-        <section className="sidebar-section">
+        <section className="sidebar-section filament-section">
           <header className="sidebar-title">
             <Icon name="filament" size={18} />
             <span>{t('Filament')}</span>
@@ -202,7 +226,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
         />
         {select.error && <p className="sidebar-error">{select.error.message}</p>}
 
-        <SlicedInfo />
+        <SlicedInfo showEmpty={compact && section === 'Summary'} />
       </aside>
 
       {state && preview ? (

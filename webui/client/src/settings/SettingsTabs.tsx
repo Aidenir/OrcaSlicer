@@ -34,6 +34,7 @@ export function SettingsTabs({ type, mode, label }: Props) {
   const { t } = useT();
   const schema = useConfigSchema();
   const config = useEditedConfig(type);
+  const printer = useEditedConfig('printer', compact && type === 'print');
   const edit = useEditConfig(type);
   const [selected, setSelected] = useState('');
   const [search, setSearch] = useState('');
@@ -207,6 +208,7 @@ export function SettingsTabs({ type, mode, label }: Props) {
                         return (
                           <SettingField
                             showSlider={compact && type === 'print'}
+                            printerValues={printer.data?.values}
                             key={`${o.key}:${index ?? ''}`}
                             name={o.key}
                             {...(option.is_code || (option.multiline && o.key.endsWith('_gcode'))
