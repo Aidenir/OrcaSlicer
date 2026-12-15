@@ -1527,3 +1527,20 @@ button.object-list-filament {
   border-radius: 6px;
   background: var(--orca-panel-bg);
 }
+
+/* PlateSettingsDialog: 240 px fields beside their labels. */
+.plate-settings-body input[type='text'],
+.plate-settings-body select {
+  width: 240px;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.plate-settings-order {
+  grid-column: 1 / -1;
+}

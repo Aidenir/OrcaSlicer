@@ -186,7 +186,10 @@ TEST_CASE("Local process overrides inherit, reset and follow project undo", "[Pr
     edit["key"] = "printer_settings_id";
     edit["value"] = "other";
     CHECK_THROWS(settings(edit));
+    CHECK(server.projects.scene(id)->at("plates")[0]["customized"] == false);
     CHECK(settings({{"plate", 0}, {"key", "skirt_start_angle"}, {"value", "45"}})["values"]["skirt_start_angle"] == "45");
+    // The plate's settings icon shows it has its own.
+    CHECK(server.projects.scene(id)->at("plates")[0]["customized"] == true);
     Model model;
     DynamicPrintConfig overrides;
     uint64_t rev = 0;

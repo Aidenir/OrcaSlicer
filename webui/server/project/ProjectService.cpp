@@ -658,9 +658,12 @@ std::optional<json> ProjectService::scene(const std::string& id) const
         const Vec2d offset = layout.offset(i);
         const auto codes = project->model.plates_custom_gcodes.find(i);
         const auto named = project->plate_names.find(i);
+        const auto settings = project->plate_settings.find(i);
         plates.push_back({{"index", i},
                           {"name", named == project->plate_names.end() ? std::string() : named->second},
                           {"locked", project->locked_plates.count(i) > 0},
+                          // PartPlate::render_icons(): the settings icon shows the plate has its own.
+                          {"customized", settings != project->plate_settings.end() && !settings->second.get().empty()},
                           {"offset", {offset.x(), offset.y()}},
                           {"custom_gcodes", custom_gcodes_json(codes == project->model.plates_custom_gcodes.end() ? CustomGCode::Info() : codes->second)}});
     }

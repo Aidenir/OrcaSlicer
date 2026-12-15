@@ -342,6 +342,19 @@ json PresetService::state_locked() const
     const DynamicPrintConfig& printer = b.printers.get_edited_preset().config;
     const auto*               height  = printer.option<ConfigOptionFloat>("printable_height");
 
+    // PlateSettingsDialog's Bed type: the types of the printer model, offered when the printer takes several.
+    json                               bed_types = json::array();
+    const VendorProfile::PrinterModel* model     = PresetUtils::system_printer_model(b.printers.get_selected_preset());
+    if (model == nullptr && b.printers.get_selected_preset_parent() != nullptr)
+        model = PresetUtils::system_printer_model(*b.printers.get_selected_preset_parent());
+    const ConfigOptionDef* bed_type_def = print_config_def.get("curr_bed_type");
+    for (size_t i = 0; i < bed_type_def->enum_labels.size() && i < bed_type_def->enum_values.size(); ++i) {
+        const auto& unsupported = model != nullptr ? model->not_support_bed_types : std::vector<std::string>();
+        if (std::find(unsupported.begin(), unsupported.end(), bed_type_def->enum_labels[i]) == unsupported.end())
+            bed_types.push_back(bed_type_def->enum_values[i]);
+    }
+    const bool bed_types_selectable = m_bundle->is_bbl_vendor() || (printer.has("support_multi_bed_types") && printer.opt_bool("support_multi_bed_types"));
+
     json printer_state = printer_card();
     printer_state["selected"] = b.printers.get_selected_preset_name();
     printer_state["dirty"]    = b.printers.current_is_dirty();
@@ -359,7 +372,9 @@ json PresetService::state_locked() const
             {"bed",
              {{"area", points(printer.option<ConfigOptionPoints>("printable_area"))},
               {"exclude", points(printer.option<ConfigOptionPoints>("bed_exclude_area"))},
-              {"height", height != nullptr ? height->value : 0.}}}};
+              {"height", height != nullptr ? height->value : 0.},
+              {"types", std::move(bed_types)},
+              {"types_selectable", bed_types_selectable}}}};
 }
 
 // What the desktop sidebar's printer card and variant box show (Sidebar::update_printer_thumbnail and

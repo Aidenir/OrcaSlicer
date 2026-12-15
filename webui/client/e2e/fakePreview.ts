@@ -34,6 +34,8 @@ const PRESETS = {
       [0, 200],
     ],
     exclude: [],
+    types: ['Cool Plate', 'Textured PEI Plate'],
+    types_selectable: true,
     height: 250,
   },
 };

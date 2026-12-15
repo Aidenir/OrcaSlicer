@@ -1591,7 +1591,7 @@ components:
           type: array
           items:
             type: object
-            required: [index, offset, name, locked]
+            required: [index, offset, name, locked, customized]
             properties:
               index:
                 description: From 0.
@@ -1601,6 +1601,11 @@ components:
                 type: string
               locked:
                 description: Whether the plate is locked; Arrange and Orient leave its objects where they are.
+                type: boolean
+              customized:
+                description: >
+                  Whether the plate has settings of its own (bed type, print sequence, spiral vase, filament
+                  sequences; POST /projects/{id}/settings with `plate`).
                 type: boolean
               offset:
                 description: Where this plate lies from the first, in millimetres.
@@ -2102,7 +2107,7 @@ components:
                 $ref: "#/components/schemas/PresetSummary"
         bed:
           type: object
-          required: [area, exclude, height]
+          required: [area, exclude, height, types, types_selectable]
           properties:
             area:
               description: The printable area's outline, in millimetres.
@@ -2117,6 +2122,13 @@ components:
             height:
               description: The printable height, in millimetres.
               type: number
+            types:
+              description: The bed types (curr_bed_type values) the printer model supports.
+              type: array
+              items: { type: string }
+            types_selectable:
+              description: Whether a plate can choose its bed type (a Bambu printer, or support_multi_bed_types).
+              type: boolean
     PrinterModelRef:
       type: object
       required: [vendor, id, name, cover]

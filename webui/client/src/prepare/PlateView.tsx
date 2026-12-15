@@ -47,6 +47,7 @@ const PLATE_TIPS: Record<PlateAction, string> = {
   arrange: 'Arrange objects on current plate',
   rename: 'Edit current plate name',
   lock: 'Lock current plate',
+  settings: 'Customize current plate',
   move_to_front: 'Move plate to the front',
 };
 

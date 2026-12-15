@@ -57,6 +57,8 @@ async function fakeServer(page: Page) {
         [0, 250],
       ],
       exclude: [],
+      types: ['Cool Plate', 'Textured PEI Plate'],
+      types_selectable: true,
       height: 250,
     },
   };
@@ -209,6 +211,8 @@ async function fakeServer(page: Page) {
           [0, 220],
         ],
         exclude: [],
+        types: ['Cool Plate', 'Textured PEI Plate'],
+        types_selectable: true,
         height: 250,
       };
     }

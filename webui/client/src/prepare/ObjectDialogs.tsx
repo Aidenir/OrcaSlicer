@@ -11,7 +11,7 @@ const ILLEGAL = /[<>:/\\|?*"]/;
  * A modal dialog with the desktop's header and OK / Cancel buttons, open while it is mounted: its
  * fields start from the values it is mounted with.
  */
-function Dialog({
+export function Dialog({
   title,
   valid = true,
   ok,

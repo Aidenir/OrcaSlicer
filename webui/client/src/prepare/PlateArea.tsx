@@ -32,6 +32,7 @@ import {
 import { alignMenu } from './alignMenu';
 import { changeFilament } from './filamentMenu';
 import { PlateList } from './PlateList';
+import { PlateSettingsDialog } from './PlateSettingsDialog';
 import { PlateView } from './PlateView';
 import { usePrepareSelection } from './selection';
 import type { Bed, Gizmo, InstanceMatrix, Pick, PlateAction } from './sceneView';
@@ -136,6 +137,8 @@ export function PlateArea({
   const [instancesOf, setInstancesOf] = useState<number>();
   const [renaming, setRenaming] = useState<number>();
   const [renamingPlate, setRenamingPlate] = useState<number>();
+  const [plateSettingsOf, setPlateSettingsOf] = useState<number>();
+  const [settingsError, setSettingsError] = useState<Error>();
   const [splitting, setSplitting] = useState<number>();
   // The shape whose size the dialog asks for before it is added.
   const [sizing, setSizing] = useState<{
@@ -161,7 +164,7 @@ export function PlateArea({
 
   const objects = useMemo(() => project.data?.objects ?? [], [project.data]);
   const plates = useMemo(
-    () => project.data?.plates ?? [{ index: 0, name: '', locked: false, offset: [0, 0] }],
+    () => project.data?.plates ?? [{ index: 0, name: '', locked: false, customized: false, offset: [0, 0] }],
     [project.data],
   );
   const busy = importFiles.isPending || loadVolumes.isPending || projectOp.isPending;
@@ -267,7 +270,10 @@ export function PlateArea({
         if (plates.length > 1)
           run({ op: 'plate.delete', plate: index }, () => setPlate(Math.max(0, index - 1)));
       } else if (action === 'rename') setRenamingPlate(index);
-      else if (action === 'orient') run({ op: 'plate.orient', plate: index });
+      else if (action === 'settings') {
+        setSettingsError(undefined);
+        setPlateSettingsOf(index);
+      } else if (action === 'orient') run({ op: 'plate.orient', plate: index });
       else if (action === 'lock') run({ op: 'plate.lock', plate: index, locked: !plates[index]?.locked });
       // Plater: the moved plate becomes the current one, now the first.
       else if (action === 'move_to_front')
@@ -318,7 +324,7 @@ export function PlateArea({
     setDragging(false);
     load(e.dataTransfer.files);
   };
-  const error = importFiles.error ?? loadVolumes.error ?? projectOp.error;
+  const error = importFiles.error ?? loadVolumes.error ?? projectOp.error ?? settingsError;
 
   const objectMenu = (targets: number[]): MenuEntry[] => {
     const single = targets.length === 1;
@@ -713,6 +719,15 @@ export function PlateArea({
           name={plates[renamingPlate].name ?? ''}
           onRename={(name) => run({ op: 'plate.rename', plate: renamingPlate, name })}
           onClose={() => setRenamingPlate(undefined)}
+        />
+      )}
+      {plateSettingsOf !== undefined && project.data && plates[plateSettingsOf] && (
+        <PlateSettingsDialog
+          project={project.data}
+          plate={plateSettingsOf}
+          onRename={(name) => run({ op: 'plate.rename', plate: plateSettingsOf, name })}
+          onError={(message) => setSettingsError(new Error(message))}
+          onClose={() => setPlateSettingsOf(undefined)}
         />
       )}
       {renaming !== undefined && objects[renaming] && (

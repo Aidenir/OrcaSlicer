@@ -36,6 +36,8 @@ const PRESETS = {
       [0, 250],
     ],
     exclude: [],
+    types: ['Cool Plate', 'Textured PEI Plate'],
+    types_selectable: true,
     height: 250,
   },
 };
@@ -113,7 +115,7 @@ async function fakeServer(page: Page, presets: object = PRESETS) {
     id: '1',
     name: 'Untitled',
     revision: 1,
-    plates: [{ index: 0, name: '', locked: false, offset: [0, 0] }],
+    plates: [{ index: 0, name: '', locked: false, customized: false, offset: [0, 0] }],
     objects: [] as ReturnType<typeof object>[],
     undo: null as string | null,
     redo: null as string | null,
@@ -623,6 +625,76 @@ test("the canvas toolbar's tools act on the selection or the plates", async ({ p
   await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.orient', objects: [0] });
   // The cube is one shell: Split to parts is off, until its part has several.
   await expect(page.getByRole('button', { name: 'Split to parts' })).toBeDisabled();
+});
+
+test("the plate's settings icon opens Plate Settings, which sets the plate's own settings", async ({
+  page,
+}) => {
+  const server = await fakeServer(page);
+  const writes: object[] = [];
+  let revision = server.project.revision;
+  await page.route('**/api/v1/schema/config', (route) =>
+    route.fulfill({
+      json: {
+        format: 1,
+        version: '1',
+        options: {
+          curr_bed_type: {
+            type: 'enum',
+            label: 'Bed type',
+            enum_values: ['Cool Plate', 'Engineering Plate', 'Textured PEI Plate'],
+            enum_labels: ['Smooth Cool Plate', 'Engineering Plate', 'Textured PEI Plate'],
+          },
+        },
+      },
+    }),
+  );
+  await page.route('**/api/v1/projects/1/settings', (route) => {
+    const body = route.request().postDataJSON() as { key?: string };
+    if (body.key) writes.push(body);
+    if (body.key) revision += 1;
+    return route.fulfill({
+      json: {
+        revision,
+        values: { curr_bed_type: 'Cool Plate', print_sequence: 'by layer', spiral_mode: '0' },
+        modified: ['spiral_mode'],
+        sequences: { first: [], other: [] },
+      },
+    });
+  });
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toBeVisible();
+  const box = (await plate.boundingBox())!;
+  type El = HTMLElement & { plateButtonAt?: (plate: number, action: string) => number[] | undefined };
+  const p = (await plate.evaluate((el) => (el as El).plateButtonAt?.(0, 'settings')))!;
+  await page.mouse.move(box.x + p[0]!, box.y + p[1]!);
+  await expect(plate).toHaveAttribute('title', 'Customize current plate');
+  await page.mouse.click(box.x + p[0]!, box.y + p[1]!);
+
+  const dialog = page.getByRole('dialog', { name: 'Plate Settings' });
+  // The printer's bed types; the plate's own spiral vase setting, the global others.
+  const bed = dialog.getByLabel('Bed type');
+  await expect(bed.getByRole('option')).toHaveText([
+    'Same as Global Plate Type',
+    'Smooth Cool Plate',
+    'Textured PEI Plate',
+  ]);
+  await expect(bed).toHaveValue('');
+  await expect(dialog.getByLabel('Spiral vase')).toHaveValue('0');
+  await bed.selectOption('Textured PEI Plate');
+  await dialog.getByLabel('Print sequence').selectOption('by object');
+  await dialog.getByLabel('Spiral vase').selectOption('');
+  await dialog.getByLabel('Plate name').fill('Left');
+  const start = server.project.revision;
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'plate.rename', plate: 0, name: 'Left' });
+  expect(writes).toEqual([
+    { revision: start, plate: 0, key: 'curr_bed_type', value: 'Textured PEI Plate' },
+    { revision: start + 1, plate: 0, key: 'print_sequence', value: 'by object' },
+    { revision: start + 2, plate: 0, key: 'spiral_mode' },
+  ]);
 });
 
 test('Align/Distribute, from the object menu and the Move window', async ({ page }) => {

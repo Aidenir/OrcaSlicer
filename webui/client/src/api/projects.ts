@@ -333,6 +333,29 @@ export function useGcodeLines(
 }
 
 type LocalRequest = components['schemas']['LocalSettingsRequest'];
+
+/**
+ * Sets or, with no value, clears settings of plate `plate` (from 0), one request each, as PlateSettingsDialog's OK
+ * applies them together; each answer gives the revision the next is made against.
+ */
+export async function savePlateSettings(
+  id: string,
+  revision: number,
+  plate: number,
+  changes: readonly { key: string; value?: string }[],
+) {
+  try {
+    for (const change of changes)
+      ({ revision } = await unwrap(
+        api.POST('/api/v1/projects/{id}/settings', {
+          params: { path: { id } },
+          body: { revision, plate, ...change },
+        }),
+      ));
+  } finally {
+    await queryClient.invalidateQueries({ queryKey: projectKey(id) });
+  }
+}
 export type PlateSequences = components['schemas']['PlateSequences'];
 export type SettingsTarget = Omit<LocalRequest, 'revision' | 'key' | 'value' | 'sequences'>;
 

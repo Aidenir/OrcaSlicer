@@ -83,6 +83,9 @@ TEST_CASE("A new data directory offers the generic printers, with a process and 
     CHECK(state["filament"]["colors"].size() == 1);
     CHECK(state["bed"]["area"].size() >= 3);
     CHECK(state["bed"]["height"].get<double>() > 0);
+    // The bed types a plate may choose (PlateSettingsDialog): MyKlipper takes them all, but only the one.
+    CHECK(state["bed"]["types"].size() == print_config_def.get("curr_bed_type")->enum_values.size());
+    CHECK(state["bed"]["types_selectable"] == false);
 }
 
 TEST_CASE("A selected printer is still selected after a restart", "[PresetService]")
