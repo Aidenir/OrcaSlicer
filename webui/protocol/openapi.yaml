@@ -665,6 +665,21 @@ paths:
         description: The file's name; its extension tells its format (stl, obj, 3mf, step, …).
         schema:
           type: string
+      - name: object
+        in: query
+        required: false
+        description: >
+          With `type`: Add Part / Add Modifier / … > Load..., the file becomes one new volume of this object, placed
+          where the file puts it relative to the object's first part.
+        schema:
+          type: integer
+          minimum: 0
+      - name: type
+        in: query
+        required: false
+        description: With `object`, the new volume's type.
+        schema:
+          $ref: "#/components/schemas/VolumeType"
     post:
       operationId: importFile
       summary: >
@@ -1643,6 +1658,7 @@ components:
         - $ref: "#/components/schemas/SetVolumeFilamentOp"
         - $ref: "#/components/schemas/RenameVolumeOp"
         - $ref: "#/components/schemas/DeleteVolumeOp"
+        - $ref: "#/components/schemas/AddPrimitiveOp"
       discriminator:
         propertyName: op
         mapping:
@@ -1668,6 +1684,7 @@ components:
           volume.set_filament: "#/components/schemas/SetVolumeFilamentOp"
           volume.rename: "#/components/schemas/RenameVolumeOp"
           volume.delete: "#/components/schemas/DeleteVolumeOp"
+          volume.add_primitive: "#/components/schemas/AddPrimitiveOp"
     DeleteObjectsOp:
       description: Delete.
       type: object
@@ -2011,6 +2028,43 @@ components:
         volume:
           type: integer
           minimum: 0
+    VolumeType:
+      type: string
+      enum: [part, negative_volume, modifier, support_blocker, support_enforcer]
+    AddPrimitiveOp:
+      description: >
+        Add Part / Add Negative Part / Add Modifier / Add Support Blocker / Add Support Enforcer > Cube, Cylinder, …:
+        a new volume of the shape, aligned with the bed, at the front left corner of the instance. The instance's
+        rotation and scale move onto the object's volumes, as the desktop does. A part takes the object's filament.
+      type: object
+      required: [op, object, type, shape, name]
+      properties:
+        op:
+          type: string
+          enum: [volume.add_primitive]
+        object:
+          type: integer
+          minimum: 0
+        instance:
+          type: integer
+          minimum: 0
+          default: 0
+        type:
+          $ref: "#/components/schemas/VolumeType"
+        shape:
+          type: string
+          enum: [cube, cylinder, sphere, cone, disc, torus]
+        size:
+          description: >
+            The shape's dimensions in mm: cube X, Y, Z; cylinder, cone and disc diameter, height; sphere diameter;
+            torus inner diameter, tube diameter. Without it, the desktop's default for the bed.
+          type: array
+          items:
+            type: number
+            exclusiveMinimum: 0
+        name:
+          description: The volume's name; the desktop's is "Generic-" and the translated shape.
+          type: string
     PrinterCatalog:
       type: object
       required: [vendors]

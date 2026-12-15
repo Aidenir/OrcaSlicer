@@ -61,29 +61,53 @@ function setProject(project: Project) {
 }
 
 /** Uploads model files into the current project, one after the other. */
+/** Posts one model file to the project's import route, with `query` added to its name. */
+async function importFile(id: string, file: File, query = ''): Promise<Project> {
+  const response = await fetch(
+    `${import.meta.env.BASE_URL}api/v1/projects/${encodeURIComponent(id)}/import?filename=${encodeURIComponent(file.name)}${query}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+  );
+  const body = (await response.json().catch(() => ({}))) as Project & {
+    error?: string;
+    message?: string;
+  };
+  if (!response.ok)
+    throw new ApiError(
+      response.status,
+      body.error,
+      `${file.name}: ${body.message ?? `HTTP ${response.status}`}`,
+    );
+  setProject(body);
+  return body;
+}
+
 export function useImportFiles() {
   return useMutation({
     mutationFn: async (files: readonly File[]) => {
       const id = useCurrentProject.getState().id ?? (await openProject());
       let project: Project | undefined;
-      for (const file of files) {
-        const response = await fetch(
-          `${import.meta.env.BASE_URL}api/v1/projects/${encodeURIComponent(id)}/import?filename=${encodeURIComponent(file.name)}`,
-          { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
-        );
-        const body = (await response.json().catch(() => ({}))) as Project & {
-          error?: string;
-          message?: string;
-        };
-        if (!response.ok)
-          throw new ApiError(
-            response.status,
-            body.error,
-            `${file.name}: ${body.message ?? `HTTP ${response.status}`}`,
-          );
-        project = body;
-        setProject(project);
-      }
+      for (const file of files) project = await importFile(id, file);
+      return project;
+    },
+  });
+}
+
+/** Add Part / Add Modifier / … > Load...: each file becomes a new volume of the object. */
+export function useLoadVolumes() {
+  return useMutation({
+    mutationFn: async ({
+      id,
+      object,
+      type,
+      files,
+    }: {
+      id: string;
+      object: number;
+      type: components['schemas']['VolumeType'];
+      files: readonly File[];
+    }) => {
+      let project: Project | undefined;
+      for (const file of files) project = await importFile(id, file, `&object=${object}&type=${type}`);
       return project;
     },
   });

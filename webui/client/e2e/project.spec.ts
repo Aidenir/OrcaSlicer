@@ -341,6 +341,11 @@ test("right-clicking an object opens the desktop's object menu", async ({ page }
     'Rename',
     'Plate',
     /^Delete/,
+    'Add Part',
+    'Add Negative Part',
+    'Add Modifier',
+    'Add Support Blocker',
+    'Add Support Enforcer',
   ]);
   await expect(menu.getByRole('menuitemcheckbox')).toHaveText([/^Printable/, 'Auto Drop']);
   await expect(menu.getByRole('menuitemcheckbox', { name: /^Printable/ })).toHaveAttribute(
@@ -474,6 +479,59 @@ test("the object menu's instances, split, rename and printable send their ops", 
   await expect
     .poll(() => server.ops.at(-1))
     .toEqual({ op: 'object.printable', objects: [0], printable: false });
+});
+
+test("the object menu's Add Part and Add Modifier add a shape or load a file into the object", async ({
+  page,
+}) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await openMenuOnCube(page);
+  for (const label of [
+    'Add Part',
+    'Add Negative Part',
+    'Add Modifier',
+    'Add Support Blocker',
+    'Add Support Enforcer',
+  ])
+    await expect(page.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Add Modifier', exact: true }).click();
+  const shapes = page.getByRole('menu', { name: 'Add Modifier' });
+  await expect(shapes.getByRole('menuitem')).toHaveText([
+    'Load...',
+    'Cube',
+    'Cylinder',
+    'Sphere',
+    'Cone',
+    'Disc',
+    'Torus',
+  ]);
+  await shapes.getByRole('menuitem', { name: 'Cylinder' }).click();
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({
+      op: 'volume.add_primitive',
+      object: 0,
+      instance: 0,
+      type: 'modifier',
+      shape: 'cylinder',
+      name: 'Generic-Cylinder',
+    });
+
+  // Load... chooses files, each posted to the import route for the object.
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: 'Add Part', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  const request = page.waitForRequest('**/api/v1/projects/1/import?*');
+  await page.getByRole('menu', { name: 'Add Part' }).getByRole('menuitem', { name: 'Load...' }).click();
+  await (await chooser).setFiles({ name: 'lid.stl', mimeType: 'model/stl', buffer: Buffer.from('solid') });
+  const params = new URL((await request).url()).searchParams;
+  expect([params.get('filename'), params.get('object'), params.get('type')]).toEqual([
+    'lid.stl',
+    '0',
+    'part',
+  ]);
 });
 
 test("the canvas toolbar's tools act on the selection or the plates", async ({ page }) => {

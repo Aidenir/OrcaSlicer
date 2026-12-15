@@ -1,6 +1,14 @@
 {
   "format": 1,
   "ports": {
+    "server/ported/ConfigManipulation.cpp": {
+      "sources": {
+        "src/slic3r/GUI/ConfigManipulation.cpp": {
+          "sha256": "a4e499a91a439c14cff41e42a8502bb3ea508e469c4646da7fd496acdc446807",
+          "commit": "71212cc4212f1dd49167c2f5a6bb8d111db4ad4e"
+        }
+      }
+    },
     "server/ported/ObjectOps.cpp": {
       "sources": {
         "src/slic3r/GUI/GLCanvas3D.cpp": {
@@ -27,10 +35,10 @@
               "to": "}"
             }
           ],
-          "commit": "c1cdf630d2cc4261d7b8d5b95e4bc0631935227d"
+          "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
         },
         "src/slic3r/GUI/GUI_ObjectList.cpp": {
-          "sha256": "c5429a57cfd87fe562c1be7d2838c2555fb7c4539642ff54e3789c50e209aacc",
+          "sha256": "c20739c07c39f1941e60ccc314ddfc95bc95543eacaa3df04f8f5cc603aea9a2",
           "regions": [
             {
               "from": "void ObjectList::set_extruder_for_items(const wxDataViewItemArray& items, const int extruder)",
@@ -39,9 +47,41 @@
             {
               "from": "bool ObjectList::del_subobject_from_object(const int obj_idx, const int idx, const int type)",
               "to": "}"
+            },
+            {
+              "from": "void ObjectList::load_modifier(const wxArrayString& input_files, ModelObject& model_object, std::vector<ModelVolume*>& added_volumes, ModelVolumeType type, bool from_galery, std::string* error)",
+              "to": "}"
+            },
+            {
+              "from": "std::vector<const char*> primitive_size_names(const std::string& type_name)",
+              "to": "}"
+            },
+            {
+              "from": "bool is_primitive_size(const std::string& type_name, const std::vector<double>& size)",
+              "to": "}"
+            },
+            {
+              "from": "static std::vector<PrimitiveSizeDialog::Field> primitive_size_fields(const std::string& type_name)",
+              "to": "}"
+            },
+            {
+              "from": "static double primitive_angle_step(double radius)",
+              "to": "}"
+            },
+            {
+              "from": "static TriangleMesh create_mesh(const std::string& type_name, const std::vector<double>& size, const BoundingBoxf3& bb)",
+              "to": "}"
+            },
+            {
+              "from": "void ObjectList::load_generic_subobject(const std::string& type_name, const ModelVolumeType type, Ops::Prompts prompts,",
+              "to": "}"
+            },
+            {
+              "from": "void ObjectList::apply_object_instance_transfrom_to_all_volumes(ModelObject *model_object, bool need_update_assemble_matrix)",
+              "to": "}"
             }
           ],
-          "commit": "c1cdf630d2cc4261d7b8d5b95e4bc0631935227d"
+          "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
         },
         "src/slic3r/GUI/Jobs/OrientJob.cpp": {
           "sha256": "321a36a6ce4b345aa51b9d98f8b479b02a52d279da0f1373bc6fe9427a7cfe5f",
@@ -59,7 +99,7 @@
               "to": "}"
             }
           ],
-          "commit": "c1cdf630d2cc4261d7b8d5b95e4bc0631935227d"
+          "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
         },
         "src/slic3r/GUI/Operations/ObjectOps.cpp": {
           "sha256": "f7d4eea84f6ec4bcb782fefec068f80199c146435b2a036e17cb346ddb7a4281",
@@ -81,7 +121,7 @@
               "to": "}"
             }
           ],
-          "commit": "c1cdf630d2cc4261d7b8d5b95e4bc0631935227d"
+          "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
         },
         "src/slic3r/GUI/PartPlate.cpp": {
           "sha256": "7dcc1cc8e151bebbdea4933ac0d4f3b893014cc71f1948f8a6a02863721dc276",
@@ -91,7 +131,7 @@
               "to": "}"
             }
           ],
-          "commit": "c1cdf630d2cc4261d7b8d5b95e4bc0631935227d"
+          "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
         },
         "src/slic3r/GUI/Plater.cpp": {
           "sha256": "487627e4cf1425dcdc5427cee40d255c6538609faed3e262dc52823f78bea190",
@@ -109,7 +149,7 @@
               "to": "}"
             }
           ],
-          "commit": "c1cdf630d2cc4261d7b8d5b95e4bc0631935227d"
+          "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
         },
         "src/slic3r/GUI/Selection.cpp": {
           "sha256": "1d356ab984fdad139962eecbe71cc9aa20e24a80cfa0595f1beba5d793024cc2",
@@ -147,7 +187,7 @@
               "to": "}"
             }
           ],
-          "commit": "c1cdf630d2cc4261d7b8d5b95e4bc0631935227d"
+          "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
         }
       }
     },
@@ -230,14 +270,6 @@
             }
           ],
           "commit": "dd3fe34e00998851f92fe509aa32cbe6f9d5b3f9"
-        }
-      }
-    },
-    "server/ported/ConfigManipulation.cpp": {
-      "sources": {
-        "src/slic3r/GUI/ConfigManipulation.cpp": {
-          "sha256": "a4e499a91a439c14cff41e42a8502bb3ea508e469c4646da7fd496acdc446807",
-          "commit": "71212cc4212f1dd49167c2f5a6bb8d111db4ad4e"
         }
       }
     }

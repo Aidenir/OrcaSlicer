@@ -4,6 +4,7 @@ import { ApiError } from '../api/client';
 import {
   useCurrentProject,
   useImportFiles,
+  useLoadVolumes,
   useProject,
   useProjectOp,
   type ModelObject,
@@ -17,6 +18,7 @@ import { Icon } from '../ui/Icon';
 import type { IconName } from '../ui/icons.gen';
 import { CloneDialog } from './CloneDialog';
 import { InstancesDialog, KeepZDialog, RenameDialog } from './ObjectDialogs';
+import { addVolumeMenu, type VolumeType } from './addVolumeMenu';
 import { changeFilament } from './filamentMenu';
 import { PlateList } from './PlateList';
 import { PlateView } from './PlateView';
@@ -101,6 +103,7 @@ export function PlateArea({
   const setPlate = useCurrentProject((s) => s.setPlate);
   const project = useProject();
   const importFiles = useImportFiles();
+  const loadVolumes = useLoadVolumes();
   const projectOp = useProjectOp();
   const selection = usePrepareSelection((s) => s.objects);
   const setSelection = usePrepareSelection((s) => s.select);
@@ -117,12 +120,19 @@ export function PlateArea({
   // The gizmo the user turned on; it shows while something is selected.
   const [gizmo, setGizmo] = useState<Gizmo>();
   const input = useRef<HTMLInputElement>(null);
+  // Add Part / Add Modifier / … > Load...: its file chooser, and the object and type it loads for.
+  const volumeInput = useRef<HTMLInputElement>(null);
+  const [loadInto, setLoadInto] = useState<{ object: number; type: VolumeType }>();
+  // A new choice opens the file chooser, still within the click's user activation.
+  useEffect(() => {
+    if (loadInto) volumeInput.current?.click();
+  }, [loadInto]);
   // The desktop's canvas toolbar has its own icons for the dark theme (GLCanvas3D::_init_main_toolbar).
   const dark = useDarkMode();
 
   const objects = useMemo(() => project.data?.objects ?? [], [project.data]);
   const plates = project.data?.plates ?? [{ index: 0, offset: [0, 0] }];
-  const busy = importFiles.isPending || projectOp.isPending;
+  const busy = importFiles.isPending || loadVolumes.isPending || projectOp.isPending;
   // Objects the server no longer has drop out of the selection.
   const selected = [...selection].filter((o) => o < objects.length).sort((a, b) => a - b);
   const selectedSet = new Set(selected);
@@ -268,7 +278,7 @@ export function PlateArea({
     setDragging(false);
     load(e.dataTransfer.files);
   };
-  const error = importFiles.error ?? projectOp.error;
+  const error = importFiles.error ?? loadVolumes.error ?? projectOp.error;
 
   const objectMenu = (targets: number[]): MenuEntry[] => {
     const single = targets.length === 1;
@@ -378,6 +388,18 @@ export function PlateArea({
         onSelect: () => remove(targets),
       },
       'separator',
+      // MenuFactory::append_menu_items_add_volume(), in the menu of one object
+      ...(single
+        ? [
+            ...addVolumeMenu(
+              t,
+              (type) => setLoadInto({ object: targets[0]!, type }),
+              (type, shape, name) =>
+                run({ op: 'volume.add_primitive', object: targets[0]!, instance: 0, type, shape, name }),
+            ),
+            'separator' as const,
+          ]
+        : []),
       ...changeFilament(t, { names: filaments, colors }, targets.length, false, (filament) =>
         run({ op: 'object.set_filament', objects: targets, filament }),
       ),
@@ -564,6 +586,19 @@ export function PlateArea({
           e.target.value = '';
         }}
       />
+      <input
+        ref={volumeInput}
+        type="file"
+        accept={MODEL_FILES}
+        multiple
+        hidden
+        data-testid="volume-file-input"
+        onChange={(e) => {
+          if (id !== undefined && loadInto && e.target.files && e.target.files.length > 0)
+            loadVolumes.mutate({ id, ...loadInto, files: Array.from(e.target.files) });
+          e.target.value = '';
+        }}
+      />
       {menu && (
         <ContextMenu
           x={menu.x}
@@ -597,7 +632,7 @@ export function PlateArea({
         }
         onClose={() => setCloning(undefined)}
       />
-      {importFiles.isPending && (
+      {(importFiles.isPending || loadVolumes.isPending) && (
         <div className="canvas-notice" role="status">
           {t('Loading...')}
         </div>

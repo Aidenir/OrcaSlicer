@@ -473,6 +473,37 @@ OpResult delete_part(const DeleteVolume& op, Model& model, std::string& error)
     return OpResult::Changed;
 }
 
+// The volume types of the protocol, as Add Part and its siblings name them.
+const std::map<std::string, ModelVolumeType> VOLUME_TYPES = {{"part", ModelVolumeType::MODEL_PART},
+                                                             {"negative_volume", ModelVolumeType::NEGATIVE_VOLUME},
+                                                             {"modifier", ModelVolumeType::PARAMETER_MODIFIER},
+                                                             {"support_blocker", ModelVolumeType::SUPPORT_BLOCKER},
+                                                             {"support_enforcer", ModelVolumeType::SUPPORT_ENFORCER}};
+const std::map<std::string, std::string> SHAPES = {{"cube", "Cube"}, {"cylinder", "Cylinder"}, {"sphere", "Sphere"},
+                                                   {"cone", "Cone"}, {"disc", "Disc"},         {"torus", "Torus"}};
+
+OpResult add_primitive_volume(const AddPrimitive& op, Model& model, const DynamicPrintConfig& config, std::string& error)
+{
+    if (!check_objects(model, {op.object}, error) || !valid_name(op.name, error))
+        return OpResult::Refused;
+    ModelObject& object = *model.objects[op.object];
+    if (op.instance >= object.instances.size()) {
+        error = "The object has no instance " + std::to_string(op.instance) + ".";
+        return OpResult::Refused;
+    }
+    std::vector<double> size = op.size;
+    if (size.empty()) {
+        // GLCanvas3D::get_size_proportional_to_max_bed_size(0.1)
+        const PlateLayout layout = plate_layout(config, 1);
+        size = default_primitive_size(op.shape, std::max(layout.width(), layout.depth()));
+    } else if (!is_primitive_size(op.shape, size)) {
+        error = "\"size\" does not fit a " + op.shape + ": give each of its dimensions, in mm, above 0.";
+        return OpResult::Refused;
+    }
+    add_primitive(object, op.instance, ModelVolumeType(op.type), op.shape, size, op.name);
+    return OpResult::Changed;
+}
+
 OpResult set_auto_drop(const SetAutoDrop& op, Model& model, std::string& error)
 {
     if (!check_objects(model, op.objects, error))
@@ -823,6 +854,33 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
             else
                 return RenameVolume{size_t(object), size_t(volume), body["name"].get<std::string>()};
         }
+    } else if (name == "volume.add_primitive") {
+        AddPrimitive op;
+        int          object = -1, instance = 0;
+        const auto   type = body.find("type"), shape = body.find("shape"), size = body.find("size"), vname = body.find("name");
+        if (read_int(body, "object", object, true, error) && read_int(body, "instance", instance, false, error)) {
+            if (object < 0 || instance < 0)
+                error = "Objects and instances are numbered from 0.";
+            else if (type == body.end() || !type->is_string() || VOLUME_TYPES.count(type->get<std::string>()) == 0)
+                error = "\"type\" is \"part\", \"negative_volume\", \"modifier\", \"support_blocker\" or \"support_enforcer\".";
+            else if (shape == body.end() || !shape->is_string() || SHAPES.count(shape->get<std::string>()) == 0)
+                error = "\"shape\" is \"cube\", \"cylinder\", \"sphere\", \"cone\", \"disc\" or \"torus\".";
+            else if (size != body.end() && (!size->is_array() || !std::all_of(size->begin(), size->end(), [](const json& v) { return v.is_number(); })))
+                error = "\"size\" is a list of the shape's dimensions in mm.";
+            else if (vname == body.end() || !vname->is_string())
+                error = "\"name\" is the new volume's name.";
+            else {
+                op.object   = size_t(object);
+                op.instance = size_t(instance);
+                op.type     = int(VOLUME_TYPES.at(type->get<std::string>()));
+                op.shape    = SHAPES.at(shape->get<std::string>());
+                if (size != body.end())
+                    for (const json& v : *size)
+                        op.size.push_back(v.get<double>());
+                op.name = vname->get<std::string>();
+                return op;
+            }
+        }
     } else if (name == "plate.add") {
         return AddPlate{};
     } else if (name == "plate.delete") {
@@ -865,6 +923,7 @@ OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicP
         OpResult operator()(const SetVolumeFilament& op) { return change_volume_filament(op, model, config, error); }
         OpResult operator()(const RenameVolume& op) { return rename_volume(op, model, error); }
         OpResult operator()(const DeleteVolume& op) { return delete_part(op, model, error); }
+        OpResult operator()(const AddPrimitive& op) { return add_primitive_volume(op, model, config, error); }
     };
     return std::visit(Visitor{model, plates, config, error}, op);
 }
@@ -906,6 +965,7 @@ std::string op_name(const ProjectOp& op)
         std::string operator()(const SetVolumeFilament&) const { return "Change Filaments"; }
         std::string operator()(const RenameVolume&) const { return "Rename Part"; }
         std::string operator()(const DeleteVolume&) const { return "Delete part"; }
+        std::string operator()(const AddPrimitive&) const { return "Add primitive"; }
     };
     return std::visit(Visitor{}, op);
 }

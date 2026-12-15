@@ -13,6 +13,9 @@
 #include "libslic3r/Orient.hpp"
 #include "libslic3r/Polygon.hpp"
 #include "libslic3r/PrintConfig.hpp"
+#include "libslic3r/TriangleMesh.hpp"
+
+#include <boost/filesystem/path.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -370,6 +373,181 @@ bool delete_volume(ModelObject& object, size_t idx, std::string& error)
         }
     }
     return true;
+}
+
+// ObjectList: primitive_size_names(), as the number of dimensions of each shape.
+static size_t primitive_dimensions(const std::string& type_name)
+{
+    if (type_name == "Cube")
+        return 3;
+    if (type_name == "Cylinder" || type_name == "Cone" || type_name == "Disc" || type_name == "Torus")
+        return 2;
+    if (type_name == "Sphere")
+        return 1;
+    return 0;
+}
+
+// A dimension a primitive can have.
+static bool is_primitive_dimension(double value) { return std::isfinite(value) && value > 0.; }
+
+bool is_primitive_size(const std::string& type_name, const std::vector<double>& size)
+{
+    return primitive_dimensions(type_name) > 0 && size.size() == primitive_dimensions(type_name) &&
+           std::all_of(size.begin(), size.end(), is_primitive_dimension);
+}
+
+// ObjectList: primitive_size_fields(), its values: the size the desktop starts the size dialog with.
+std::vector<double> default_primitive_size(const std::string& type_name, double max_bed_size)
+{
+    // GLCanvas3D::get_size_proportional_to_max_bed_size(0.1)
+    const double side = 0.1 * max_bed_size;
+
+    std::vector<double> fields(primitive_dimensions(type_name), side);
+    if (type_name == "Disc")
+        fields[1] = 0.2;
+    else if (type_name == "Torus") {
+        fields[0] = 0.75 * side;
+        fields[1] = 0.25 * side;
+    }
+    return fields;
+}
+
+// Angle step that keeps the facets of a circle of this radius within 0.002 mm of it, in 16 to 720 segments.
+static double primitive_angle_step(double radius)
+{
+    const double step = 2. * std::acos(1. - std::min(1., 0.002 / radius));
+    return std::clamp(step, 2. * PI / 720., 2. * PI / 16.);
+}
+
+// size holds the values of primitive_size_fields(type_name).
+static TriangleMesh create_mesh(const std::string& type_name, const std::vector<double>& size, const BoundingBoxf3& bb)
+{
+    TriangleMesh mesh;
+    if (type_name == "Cube")
+        // Sitting on the print bed, left front front corner at (0, 0).
+        mesh = TriangleMesh(its_make_cube(size[0], size[1], size[2]));
+    else if (type_name == "Cylinder" || type_name == "Disc")
+        // Centered around 0, sitting on the print bed.
+        mesh = TriangleMesh(its_make_cylinder(0.5 * size[0], size[1], primitive_angle_step(0.5 * size[0])));
+    else if (type_name == "Sphere")
+        // Centered around 0, half the sphere below the print bed, half above.
+        mesh = TriangleMesh(its_make_sphere(0.5 * size[0], primitive_angle_step(0.5 * size[0])));
+    else if (type_name == "Slab")
+        // Sitting on the print bed, left front front corner at (0, 0).
+        mesh = TriangleMesh(its_make_cube(bb.size().x() * 1.5, bb.size().y() * 1.5, bb.size().z() * 0.5));
+    else if (type_name == "Cone")
+        mesh = TriangleMesh(its_make_cone(0.5 * size[0], size[1], primitive_angle_step(0.5 * size[0])));
+    else if (type_name == "Torus") {
+        const double tube_radius = 0.5 * size[1];
+        const double radius      = 0.5 * size[0] + tube_radius;
+        mesh = TriangleMesh(its_make_torus(radius, tube_radius, primitive_angle_step(radius + tube_radius), primitive_angle_step(tube_radius)));
+    }
+    return mesh;
+}
+
+// ObjectList::apply_object_instance_transfrom_to_all_volumes(), without the assembly view's poses.
+static void apply_object_instance_transfrom_to_all_volumes(ModelObject* model_object)
+{
+    // ORCA: Rotation, scale and mirror of the first instance, without its offset.
+    const Transform3d instance_matrix         = model_object->instances[0]->get_transformation().get_matrix_no_offset();
+    const Transform3d instance_inverse_matrix = instance_matrix.inverse();
+
+    // ORCA: Apply this transform to the volumes.
+    for (ModelVolume* volume : model_object->volumes) {
+        const Transform3d new_matrix = instance_matrix * volume->get_matrix();
+        volume->set_transformation(new_matrix);
+    }
+
+    // ORCA: Remove it from every instance, so that none of them moves: the volumes are shared by all instances.
+    for (ModelInstance* instance : model_object->instances) {
+        const Vec3d offset     = instance->get_offset();
+        Transform3d new_matrix = instance->get_transformation().get_matrix_no_offset() * instance_inverse_matrix;
+        // ORCA: Usual case, same rotation and scale as the first instance: exact identity instead of rounding noise.
+        if (new_matrix.isApprox(Transform3d::Identity()))
+            new_matrix.setIdentity();
+        new_matrix.translation() = offset;
+        instance->set_transformation(Geometry::Transformation(new_matrix));
+    }
+
+    // ORCA: The setters above do not invalidate the cached bounding boxes.
+    model_object->invalidate_bounding_box();
+    model_object->ensure_on_bed();
+}
+
+// ObjectList::load_generic_subobject(), for a part or modifier of the object.
+ModelVolume* add_primitive(ModelObject& model_object, size_t instance_idx, ModelVolumeType type, const std::string& type_name,
+                           const std::vector<double>& size, const std::string& name)
+{
+    // Bounding box of the selected instance in world coordinate system including the translation, without modifiers.
+    BoundingBoxf3 instance_bb = model_object.instance_bounding_box(instance_idx);
+
+    TriangleMesh mesh = create_mesh(type_name, size, instance_bb);
+
+    // Mesh will be centered when loading.
+    ModelVolume* new_volume = model_object.add_volume(std::move(mesh), type);
+
+    // First (any) GLVolume of the selected instance. They all share the same instance matrix.
+    const Geometry::Transformation& v = model_object.instances[instance_idx]->get_transformation();
+    // Transform the new modifier to be aligned with the print bed.
+    new_volume->set_transformation(v.get_matrix_no_offset().inverse());
+    const BoundingBoxf3 mesh_bb = new_volume->mesh().bounding_box();
+    // Set the modifier position.
+    auto offset = (type_name == "Slab") ?
+        // Slab: Lift to print bed
+        Vec3d(0., 0., 0.5 * mesh_bb.size().z() + instance_bb.min.z() - v.get_offset().z()) :
+        // Translate the new modifier to be pickable: move to the left front corner of the instance's bounding box, lift to print bed.
+        Vec3d(instance_bb.max.x(), instance_bb.min.y(), instance_bb.min.z()) + 0.5 * mesh_bb.size() - v.get_offset();
+    new_volume->set_offset(v.get_matrix_no_offset().inverse() * offset);
+
+    new_volume->name = name;
+
+    // set a default extruder value, since user can't add it manually
+    // BBS
+    int extruder_id = 0;
+    if (new_volume->type() == ModelVolumeType::MODEL_PART && model_object.config.has("extruder"))
+        extruder_id = model_object.config.opt_int("extruder");
+    new_volume->config.set_key_value("extruder", new ConfigOptionInt(extruder_id));
+    new_volume->source.is_from_builtin_objects = true;
+
+    // apply the instance transform to all volumes and reset instance transform except the offset
+    apply_object_instance_transfrom_to_all_volumes(&model_object);
+    return new_volume;
+}
+
+// ObjectList::load_modifier(), for one file that is not from the gallery.
+ModelVolume* add_volume_from(ModelObject& model_object, Model& model, ModelVolumeType type, const std::string& input_file, size_t obj_idx)
+{
+    for (auto object : model.objects) {
+        if (model_object.origin_translation != Vec3d::Zero()) {
+            object->center_around_origin();
+            const Vec3d delta = model_object.origin_translation - object->origin_translation;
+            for (auto volume : object->volumes) {
+                volume->translate(delta);
+            }
+        }
+    }
+
+    model.add_default_instances();
+    TriangleMesh mesh = model.mesh();
+    // Mesh will be centered when loading.
+    ModelVolume* new_volume = model_object.add_volume(std::move(mesh), type);
+    new_volume->name = boost::filesystem::path(input_file).filename().string();
+
+    // set a default extruder value, since user can't add it manually
+    // BBS
+    int extruder_id = 0;
+    if (new_volume->type() == ModelVolumeType::MODEL_PART && model_object.config.has("extruder"))
+        extruder_id = model_object.config.opt_int("extruder");
+    new_volume->config.set_key_value("extruder", new ConfigOptionInt(extruder_id));
+    // update source data
+    new_volume->source.input_file = input_file;
+    new_volume->source.object_idx = int(obj_idx);
+    new_volume->source.volume_idx = int(model_object.volumes.size()) - 1;
+    if (model.objects.size() == 1 && model.objects.front()->volumes.size() == 1)
+        new_volume->source.mesh_offset = model.objects.front()->volumes.front()->source.mesh_offset;
+
+    new_volume->set_offset(new_volume->source.mesh_offset - model_object.volumes.front()->source.mesh_offset);
+    return new_volume;
 }
 
 }} // namespace Slic3r::Web

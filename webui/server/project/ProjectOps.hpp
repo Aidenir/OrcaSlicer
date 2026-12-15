@@ -172,10 +172,23 @@ struct DeleteVolume
     size_t object = 0;
     size_t volume = 0;
 };
+// "volume.add_primitive": Add Part / Add Negative Part / Add Modifier / Add Support Blocker / Add Support
+// Enforcer > Cube, Cylinder, …, a volume of that shape beside the instance. `type` is the volume's
+// ModelVolumeType, `shape` "Cube", "Cylinder", "Sphere", "Cone", "Disc" or "Torus"; with no size, the
+// desktop's default for the bed.
+struct AddPrimitive
+{
+    size_t              object   = 0;
+    size_t              instance = 0;
+    int                 type     = 0;
+    std::string         shape;
+    std::vector<double> size;
+    std::string         name;
+};
 using ProjectOp = std::variant<DeleteObjects, CloneObjects, CenterObjects, DropObjects, MirrorObjects, TransformInstance,
                                ArrangeObjects, MoveToPlate, OrientObjects, SetInstances, SplitObject, SetPrintable, SetAutoDrop,
                                RenameObject, AddPlate, DeletePlate, TransformInstances, SetObjectFilament, SetVolumeFilament,
-                               RenameVolume, DeleteVolume>;
+                               RenameVolume, DeleteVolume, AddPrimitive>;
 
 // The undo step an op makes, named as the desktop names its snapshot.
 std::string op_name(const ProjectOp& op);

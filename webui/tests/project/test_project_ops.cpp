@@ -586,3 +586,63 @@ TEST_CASE("The scene gives each object's and part's filament for the object list
     CHECK_FALSE(Web::parse_op(json{{"op", "volume.set_filament"}, {"object", 0}, {"filament", 1}}, error));
     CHECK_FALSE(Web::parse_op(json{{"op", "volume.delete"}, {"object", 0}}, error));
 }
+
+TEST_CASE("Add Part puts a primitive at the front left corner of the instance, on the bed", "[ProjectOps]")
+{
+    Model         model     = two_parts();
+    ModelObject&  object    = *model.objects.front();
+    ModelInstance& instance = *object.instances.front();
+    instance.set_offset(Vec3d(100, 80, 10));
+    instance.set_rotation(Vec3d(0, 0, PI / 2));
+    object.config.set("extruder", 2);
+    object.invalidate_bounding_box();
+    const BoundingBoxf3 before = object.instance_bounding_box(0);
+    const BoundingBoxf3 parts  = object.instance_bounding_box(0, true);
+    std::string error;
+
+    CHECK(apply_to(model, {{"op", "volume.add_primitive"}, {"object", 0}, {"type", "modifier"}, {"shape", "cube"}, {"size", {10, 6, 4}}, {"name", "Generic-Cube"}},
+                   error) == Web::OpResult::Changed);
+    REQUIRE(object.volumes.size() == 4);
+    const ModelVolume& cube = *object.volumes.back();
+    CHECK(cube.type() == ModelVolumeType::PARAMETER_MODIFIER);
+    CHECK(cube.name == "Generic-Cube");
+    CHECK(cube.config.extruder() == 0);
+    CHECK(cube.source.is_from_builtin_objects);
+    // The instance's rotation moved onto the volumes: the parts stay where they were.
+    CHECK(instance.get_matrix_no_offset().isApprox(Transform3d::Identity()));
+    const BoundingBoxf3 after = object.instance_bounding_box(0, true);
+    CHECK((after.min - parts.min).norm() == Approx(0).margin(1e-6));
+    CHECK((after.max - parts.max).norm() == Approx(0).margin(1e-6));
+    // Aligned with the bed, beside the instance's right edge, at its front and on its bottom.
+    const BoundingBoxf3 box = cube.mesh().transformed_bounding_box(instance.get_matrix() * cube.get_matrix());
+    CHECK(box.size().x() == Approx(10));
+    CHECK(box.size().y() == Approx(6));
+    CHECK(box.min.x() == Approx(before.max.x()));
+    CHECK(box.min.y() == Approx(before.min.y()));
+    // The object is dropped onto the bed with the new volume.
+    CHECK(box.min.z() == Approx(object.instance_bounding_box(0).min.z()));
+    CHECK(box.min.z() == Approx(0).margin(1e-6));
+
+    // A part takes the object's filament; without a size, the desktop's default for the bed.
+    CHECK(apply_to(model, {{"op", "volume.add_primitive"}, {"object", 0}, {"type", "part"}, {"shape", "torus"}, {"name", "Generic-Torus"}}, error) ==
+          Web::OpResult::Changed);
+    const ModelVolume& torus = *object.volumes.back();
+    CHECK(torus.type() == ModelVolumeType::MODEL_PART);
+    CHECK(torus.config.extruder() == 2);
+    const Web::PlateLayout layout = Web::plate_layout(two_filaments(), 1);
+    const double      side   = 0.1 * std::max(layout.width(), layout.depth());
+    // Torus: inner diameter 0.75 side, tube 0.25 side.
+    CHECK(torus.mesh().bounding_box().size().x() == Approx(1.25 * side).epsilon(0.01));
+    CHECK(torus.mesh().bounding_box().size().z() == Approx(0.25 * side).epsilon(0.01));
+
+    // A size gives each of the shape's dimensions.
+    CHECK(apply_to(model, {{"op", "volume.add_primitive"}, {"object", 0}, {"type", "part"}, {"shape", "sphere"}, {"size", {10, 10}}, {"name", "S"}}, error) ==
+          Web::OpResult::Refused);
+    CHECK(apply_to(model, {{"op", "volume.add_primitive"}, {"object", 0}, {"type", "part"}, {"shape", "cone"}, {"size", {10, 0}}, {"name", "S"}}, error) ==
+          Web::OpResult::Refused);
+    CHECK(apply_to(model, {{"op", "volume.add_primitive"}, {"object", 0}, {"instance", 1}, {"type", "part"}, {"shape", "disc"}, {"name", "S"}}, error) ==
+          Web::OpResult::Refused);
+    CHECK_FALSE(Web::parse_op(json{{"op", "volume.add_primitive"}, {"object", 0}, {"type", "text"}, {"shape", "cube"}, {"name", "S"}}, error));
+    CHECK_FALSE(Web::parse_op(json{{"op", "volume.add_primitive"}, {"object", 0}, {"type", "part"}, {"shape", "slab"}, {"name", "S"}}, error));
+    CHECK(object.volumes.size() == 5);
+}

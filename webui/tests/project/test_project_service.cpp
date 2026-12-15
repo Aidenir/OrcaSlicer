@@ -172,3 +172,22 @@ TEST_CASE("Local process overrides inherit, reset and follow project undo", "[Pr
     REQUIRE(server.projects.plate_model(id, 0, model, rev, error, nullptr, &overrides));
     CHECK(overrides.option("skirt_start_angle")->serialize() == "45");
 }
+
+TEST_CASE("Load... adds a file to an object as one part or modifier, an undo step of its own", "[ProjectService]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    std::string       error;
+    REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error,
+                                        Web::ProjectService::Into{0, int(ModelVolumeType::PARAMETER_MODIFIER)}));
+    json scene = *server.projects.scene(id);
+    REQUIRE(scene["objects"].size() == 1);
+    REQUIRE(scene["objects"][0]["volumes"].size() == 2);
+    CHECK(scene["objects"][0]["volumes"][1]["name"] == "pyramid.obj");
+    CHECK(scene["objects"][0]["volumes"][1]["type"] == "modifier");
+    CHECK(scene["undo"] == "Load Modifier");
+
+    CHECK_FALSE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error, Web::ProjectService::Into{3, 0}));
+    CHECK(server.projects.undo(id, false, error) == Web::ProjectService::OpStatus::Changed);
+    CHECK(server.projects.scene(id)->at("objects")[0]["volumes"].size() == 1);
+}

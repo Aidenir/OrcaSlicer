@@ -25,16 +25,26 @@ export interface MenuItem {
 
 export type MenuEntry = MenuItem | 'separator';
 
-/** A submenu beside its item, on the left when it would leave the window on the right. */
+/**
+ * A submenu beside its item, on the left when it would leave the window on the right, and moved up as
+ * far as it would leave it at the bottom.
+ */
 function SubMenu({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState(false);
+  const [up, setUp] = useState(0);
   useLayoutEffect(() => {
     const box = ref.current?.getBoundingClientRect();
-    if (box && box.right > window.innerWidth) setLeft(true);
+    if (!box) return;
+    if (box.right > window.innerWidth) setLeft(true);
+    if (box.bottom > window.innerHeight) setUp(Math.min(box.bottom - window.innerHeight + 4, box.top));
   }, []);
   return (
-    <div ref={ref} className={`context-menu-sub${left ? ' context-menu-sub-left' : ''}`}>
+    <div
+      ref={ref}
+      className={`context-menu-sub${left ? ' context-menu-sub-left' : ''}`}
+      style={up > 0 ? { top: `calc(-5px - ${up}px)` } : undefined}
+    >
       {children}
     </div>
   );

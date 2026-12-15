@@ -54,7 +54,15 @@ public:
     // Adds the objects of a model file (STL, OBJ, 3MF, STEP, …; `filename` names its format) to the
     // project. Objects without a position are arranged with the rest; a project file's objects keep
     // theirs when the project is empty, plates included.
-    bool import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error);
+    // With `into`, the file is instead one new volume of that object, of ModelVolumeType `type`: Add Part / Add
+    // Modifier / … > Load... (ObjectList::load_subobject()).
+    struct Into
+    {
+        size_t object = 0;
+        int    type   = 0;
+    };
+    bool import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error,
+                     std::optional<Into> into = std::nullopt);
     enum class OpStatus {
         Changed,   // the project has a new revision, and project.changed was published
         Unchanged, // the op had nothing to do

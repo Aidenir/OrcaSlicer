@@ -16,6 +16,8 @@ namespace Slic3r {
 class DynamicPrintConfig;
 class Model;
 class ModelObject;
+class ModelVolume;
+enum class ModelVolumeType : int;
 
 namespace Web {
 
@@ -77,5 +79,19 @@ int object_filament(const ModelObject& object);
 // Delete of a part, modifier or other volume (ObjectList::del_subobject_from_object()). The last solid
 // part cannot go, nor a part of a cut object; then `error` says why and nothing changed.
 bool delete_volume(ModelObject& object, size_t volume, std::string& error);
+
+// Whether `size` gives each dimension of the shape ("Cube": X, Y, Z; "Cylinder", "Cone", "Disc": diameter,
+// height; "Sphere": diameter; "Torus": inner diameter, tube diameter), each above 0.
+bool is_primitive_size(const std::string& type_name, const std::vector<double>& size);
+// The size the desktop offers for a shape on a bed this large (ObjectList's primitive size dialog).
+std::vector<double> default_primitive_size(const std::string& type_name, double max_bed_size);
+// Add Part / Add Modifier / … > Cube, Cylinder, …: a volume of the shape at the front left corner of the
+// instance, on the bed (ObjectList::load_generic_subobject()). `type_name` is "Cube", "Cylinder",
+// "Sphere", "Cone", "Disc" or "Torus".
+ModelVolume* add_primitive(ModelObject& object, size_t instance, ModelVolumeType type, const std::string& type_name,
+                           const std::vector<double>& size, const std::string& name);
+// Add Part / Add Modifier / … > Load...: the model read from `input_file` as one volume of the object, where
+// the file places it relative to the object's first part (ObjectList::load_modifier()).
+ModelVolume* add_volume_from(ModelObject& object, Model& model, ModelVolumeType type, const std::string& input_file, size_t object_index);
 
 }} // namespace Slic3r::Web

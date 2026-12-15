@@ -30,6 +30,8 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -467,7 +469,8 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                 {"objects", objects}};
 }
 
-bool ProjectService::import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error)
+bool ProjectService::import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error,
+                                 std::optional<Into> into)
 {
     const auto project = find(id);
     if (!project) {
@@ -508,8 +511,10 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     try {
         DynamicPrintConfig         file_config;
         ConfigSubstitutionContext  substitutions(ForwardCompatibilitySubstitutionRule::EnableSilent);
+        // ObjectList::load_modifier() reads the model alone, without instances.
         loaded = Model::read_from_file(path.string(), &file_config, &substitutions,
-                                       LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances, &plate_data, &project_presets);
+                                       into ? LoadStrategy::LoadModel : LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances,
+                                       &plate_data, &project_presets);
     } catch (const std::exception& ex) {
         release_PlateData_list(plate_data);
         for (Preset* preset : project_presets)
@@ -528,6 +533,22 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
 
     const DynamicPrintConfig config = m_presets.full_config();
     std::lock_guard          lock(project->mutex);
+    if (into) {
+        if (into->object >= project->model.objects.size()) {
+            error = "There is no object " + std::to_string(into->object) + ".";
+            return false;
+        }
+        const auto type = ModelVolumeType(into->type);
+        project->push_undo(project->snapshot(type == ModelVolumeType::MODEL_PART ? "Load Part" : "Load Modifier"));
+        ModelObject& object = *project->model.objects[into->object];
+        // The upload's own name: its temporary copy is gone once it is read.
+        add_volume_from(object, loaded, type, bfs::path(filename).filename().string(), into->object);
+        // Plater::changed_object(): "recenter and re - align to Z = 0"
+        object.invalidate_bounding_box();
+        object.ensure_on_bed(true);
+        changed(*project);
+        return true;
+    }
     project->push_undo(project->snapshot("Load File"));
     // A project file opened into an empty project keeps its layout, plates and all, as the desktop opens it.
     const bool keep_layout = is_project_file(filename) && project->model.objects.empty();
@@ -680,7 +701,7 @@ void ProjectService::add_routes(HttpServer& server)
 
     // The file is the request's body; ?filename= names it, and its extension its format.
     server.route("POST", "/api/v1/projects/{id}/import", [this, scene_response](const HttpRequest& req) {
-        std::string filename;
+        std::string filename, object_param, type_param;
         for (const std::string& pair : [&] {
                  std::vector<std::string> parts;
                  size_t                   start = 0;
@@ -695,13 +716,33 @@ void ProjectService::add_routes(HttpServer& server)
              }()) {
             if (pair.rfind("filename=", 0) == 0)
                 filename = percent_decode(pair.substr(9)).value_or(std::string());
+            else if (pair.rfind("object=", 0) == 0)
+                object_param = pair.substr(7);
+            else if (pair.rfind("type=", 0) == 0)
+                type_param = pair.substr(5);
         }
         if (filename.empty())
             return HttpResponse::error(400, "bad_request", "Name the file with ?filename=.");
         if (req.body.empty())
             return HttpResponse::error(400, "bad_request", "The request has no file.");
         std::string error;
-        if (!import_file(req.params.at("id"), filename, req.body, error)) {
+        // Add Part / Add Modifier / … > Load...: ?object=N&type=part|negative_volume|modifier|support_blocker|support_enforcer
+        std::optional<Into> into;
+        if (!object_param.empty() || !type_param.empty()) {
+            static const std::map<std::string, ModelVolumeType> types = {{"part", ModelVolumeType::MODEL_PART},
+                                                                         {"negative_volume", ModelVolumeType::NEGATIVE_VOLUME},
+                                                                         {"modifier", ModelVolumeType::PARAMETER_MODIFIER},
+                                                                         {"support_blocker", ModelVolumeType::SUPPORT_BLOCKER},
+                                                                         {"support_enforcer", ModelVolumeType::SUPPORT_ENFORCER}};
+            const auto type = types.find(type_param);
+            if (object_param.empty() || object_param.size() > 9 || object_param.find_first_not_of("0123456789") != std::string::npos ||
+                type == types.end())
+                return HttpResponse::error(400, "bad_request",
+                                           "Load a volume with both ?object= (a number from 0) and ?type= (part, negative_volume, "
+                                           "modifier, support_blocker or support_enforcer).");
+            into = Into{size_t(std::stoul(object_param)), int(type->second)};
+        }
+        if (!import_file(req.params.at("id"), filename, req.body, error, into)) {
             if (!find(req.params.at("id")))
                 return HttpResponse::error(404, "not_found", error);
             return HttpResponse::error(422, "import_failed", error);
