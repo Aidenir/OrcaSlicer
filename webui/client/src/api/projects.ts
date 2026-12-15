@@ -277,7 +277,8 @@ export function useToolpaths(id: string | undefined, plate: number, result: Slic
 }
 
 type LocalRequest = components['schemas']['LocalSettingsRequest'];
-export type SettingsTarget = Omit<LocalRequest, 'revision' | 'key' | 'value'>;
+export type PlateSequences = components['schemas']['PlateSequences'];
+export type SettingsTarget = Omit<LocalRequest, 'revision' | 'key' | 'value' | 'sequences'>;
 
 export function useLocalSettings(project: Project, target: SettingsTarget) {
   const { id, revision } = project;
@@ -290,9 +291,9 @@ export function useLocalSettings(project: Project, target: SettingsTarget) {
     retry: false,
   });
   const write = useMutation({
-    mutationFn: ({ key, value }: { key: string; value?: string }) =>
+    mutationFn: (change: { key: string; value?: string } | { sequences: PlateSequences }) =>
       unwrap(
-        api.POST('/api/v1/projects/{id}/settings', { params, body: { revision, ...target, key, value } }),
+        api.POST('/api/v1/projects/{id}/settings', { params, body: { revision, ...target, ...change } }),
       ),
     onSuccess: async (data) => {
       queryClient.setQueryData(['local-settings', id, data.revision, target], data);

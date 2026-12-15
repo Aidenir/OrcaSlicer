@@ -191,3 +191,43 @@ TEST_CASE("Load... adds a file to an object as one part or modifier, an undo ste
     CHECK(server.projects.undo(id, false, error) == Web::ProjectService::OpStatus::Changed);
     CHECK(server.projects.scene(id)->at("objects")[0]["volumes"].size() == 1);
 }
+
+TEST_CASE("Plate filament orders survive slicing snapshots and adapt to the slot count", "[ProjectService]")
+{
+    Server server;
+    const auto id = server.import("20mm_cube.obj");
+    std::string error;
+    REQUIRE(server.presets.set_filament_count(2, "#ffaa00", error));
+    auto apply = [&](const json& sequences) {
+        return server.projects.settings(id, {{"revision", *server.projects.revision(id)}, {"plate", 0}, {"sequences", sequences}});
+    };
+    const json ranges = json::array({{{"from", 2}, {"to", 4}, {"order", {1, 2}}}, {{"from", 5}, {"order", {2, 1}}}});
+    const json custom = {{"first", {2, 1}}, {"other", ranges}};
+    CHECK(apply(custom)["sequences"] == custom);
+    const auto revision = server.projects.revision(id);
+    auto invalid = custom;
+    invalid["first"] = {2, 2};
+    CHECK_THROWS(apply(invalid));
+    invalid = custom;
+    invalid["other"][1]["from"] = 4;
+    CHECK_THROWS(apply(invalid));
+    CHECK(server.projects.revision(id) == revision);
+    Model model;
+    DynamicPrintConfig overrides;
+    uint64_t rev = 0;
+    REQUIRE(server.projects.plate_model(id, 0, model, rev, error, nullptr, &overrides));
+    CHECK(overrides.opt_int("other_layers_print_sequence_nums") == 2);
+    CHECK(overrides.option<ConfigOptionInts>("first_layer_print_sequence")->values == std::vector<int>{2, 1});
+    REQUIRE(server.presets.set_filament_count(3, "#00ffaa", error));
+    REQUIRE(server.projects.plate_model(id, 0, model, rev, error, nullptr, &overrides));
+    CHECK(overrides.option<ConfigOptionInts>("first_layer_print_sequence")->values == std::vector<int>{2, 1, 3});
+    REQUIRE(server.presets.set_filament_count(1, "", error));
+    REQUIRE(server.projects.plate_model(id, 0, model, rev, error, nullptr, &overrides));
+    CHECK(overrides.option<ConfigOptionInts>("other_layers_print_sequence")->values == std::vector<int>{2, 4, 1, 5, INT_MAX, 1});
+    apply({{"first", json::array()}, {"other", json::array()}});
+    REQUIRE(server.projects.plate_model(id, 0, model, rev, error, nullptr, &overrides));
+    CHECK(overrides.empty());
+    REQUIRE(server.projects.undo(id, false, error) == Web::ProjectService::OpStatus::Changed);
+    REQUIRE(server.projects.plate_model(id, 0, model, rev, error, nullptr, &overrides));
+    CHECK(overrides.opt_int("other_layers_print_sequence_nums") == 2);
+}

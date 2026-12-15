@@ -383,6 +383,7 @@ test('the layer slider adds, shows and deletes layer codes, and a change re-slic
   await page.goto('/preview');
   await toolpathCanvas(page);
   const slider = page.locator('.layer-slider');
+  await expect(slider).toHaveAttribute('data-higher', '99');
   const [, higher] = await slider.getByRole('slider').all();
   // A change of the codes makes the slice stale: Preview slices the plate again, as the desktop does.
   let revision = 1;
@@ -489,4 +490,26 @@ test('the sliced info gives the time of each mode, the layers and what the G-cod
   await expect(legend.locator('.legend-time')).not.toContainText('[Normal mode]');
   await legend.getByRole('button', { name: 'Show normal mode' }).click();
   await expect(legend.locator('.legend-time')).toContainText('26m3s');
+});
+
+test('toggles translucent object shells without reloading the toolpaths', async ({ page }) => {
+  const server = await fakePreviewServer(page);
+  await page.goto('/preview');
+  const canvas = await toolpathCanvas(page);
+  await expect(canvas).toHaveAttribute('data-vertices', '31367');
+  const snapshot = () => canvas.evaluate((el) => (el as HTMLElement & { snapshot(): string }).snapshot());
+  const toggle = page.getByRole('button', { name: 'Shells', exact: true });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  const legend = page.locator('.preview-legend');
+  await legend.getByRole('button', { name: 'Collapse' }).click();
+  await legend.getByRole('button', { name: 'G-code', exact: true }).click();
+  for (let i = 0; i < 10; i++) await page.keyboard.press('Shift+ArrowDown');
+  await expect(page.locator('.layer-slider')).toHaveAttribute('data-higher', '49');
+  const original = await snapshot();
+  await toggle.click();
+  await expect.poll(async () => (await snapshot()) !== original).toBe(true);
+  await page.screenshot({ path: 'test-results/shells.png' });
+  await toggle.click();
+  await expect.poll(async () => (await snapshot()) === original).toBe(true);
+  expect(server.state.toolpathRequests).toBe(1);
 });

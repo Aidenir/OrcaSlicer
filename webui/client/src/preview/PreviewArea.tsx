@@ -166,12 +166,20 @@ export function PreviewArea({
   const setCodes = useSetCustomGcodes();
   // The G-code window shows unless turned off, as the desktop's default (show_gcode_window).
   const [gcodeWindow, setGcodeWindow] = useState(true);
+  const [shells, setShells] = useState(false);
+  const [shellError, setShellError] = useState<string>();
+  const shellKey = id + '/' + plate + '/' + project.data?.revision;
   const [properties, setProperties] = useState(false);
 
   const objects = project.data?.objects ?? [];
   const plates = project.data?.plates ?? [{ index: 0, offset: [0, 0] }];
   const filled = (index: number) => objects.some((o) => o.instances.some((i) => i.plate === index));
   const sliced = result.data?.state === 'done' && !result.data.stale;
+  const shellObjects = shells && sliced ? project.data?.objects : undefined;
+  useEffect(() => {
+    view?.setShells(shellObjects ?? [], plate, colors, () => setShellError(shellKey));
+  }, [view, shellObjects, plate, colors, shellKey]);
+
   const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined);
 
   // The plate's layer codes on the slider's layers, as the desktop's IMSlider keeps them.
@@ -306,6 +314,11 @@ export function PreviewArea({
         toolpaths={sliced ? toolpaths.data : undefined}
         onView={onView}
       />
+      {shellObjects && shellError === shellKey && (
+        <div className="canvas-notice canvas-error" role="alert">
+          {t('Could not load all object shells.')}
+        </div>
+      )}
       <div className="canvas-left">
         <button
           type="button"
@@ -333,6 +346,11 @@ export function PreviewArea({
             view={view}
             result={result.data}
             onChange={changed}
+            shells={shells}
+            onToggleShells={() => {
+              setShellError(undefined);
+              setShells(!shells);
+            }}
             gcodeWindow={gcodeWindow}
             onToggleGcodeWindow={() => setGcodeWindow(!gcodeWindow)}
           />

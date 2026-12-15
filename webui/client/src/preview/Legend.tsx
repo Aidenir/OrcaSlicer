@@ -104,6 +104,8 @@ export function Legend({
   onChange,
   gcodeWindow,
   onToggleGcodeWindow,
+  shells,
+  onToggleShells,
 }: {
   view: ToolpathView;
   result: SliceResult;
@@ -112,6 +114,8 @@ export function Legend({
   /** Whether the G-code window shows, and its toggle beside the fold button. */
   gcodeWindow: boolean;
   onToggleGcodeWindow(): void;
+  shells: boolean;
+  onToggleShells(): void;
 }) {
   const { t } = useT();
   const [folded, setFolded] = useState(false);
@@ -335,6 +339,16 @@ export function Legend({
           onClick={onToggleGcodeWindow}
         >
           <Icon name="im_code" size={16} />
+        </button>
+        <button
+          type="button"
+          className="legend-fold"
+          aria-label={t('Shells')}
+          title={t('Show object shells')}
+          aria-pressed={shells}
+          onClick={onToggleShells}
+        >
+          <Icon name="param_shell" size={16} />
         </button>
         <select
           className="legend-view-type"

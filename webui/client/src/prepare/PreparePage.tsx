@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
-import { usePresets } from '../api/presets';
-import { openProject } from '../api/projects';
+import { usePresets, useFilamentCount } from '../api/presets';
+import { openProject, useProject } from '../api/projects';
 import { useT } from '../i18n/store';
 import { PreviewArea } from '../preview/PreviewArea';
 import { Icon } from '../ui/Icon';
@@ -35,7 +35,13 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const slot = state?.filament.editing ?? 0;
   const filament = state && { ...state.filament, selected: state.filament.selected[slot] ?? '' };
   const select = usePresetSwitch('filament', filament);
-  const busy = select.isPending;
+  const project = useProject();
+  const resize = useFilamentCount();
+  const count = state?.filament.selected.length ?? 0;
+  const lastInUse = project.data?.objects.some(
+    (object) => object.filament === count || object.volumes.some((part) => part.filament === count),
+  );
+  const busy = select.isPending || resize.isPending;
   // The filaments as the desktop's menus name them: by their presets' labels (Preset::label()).
   const filamentNames =
     state?.filament.selected.map(
@@ -74,7 +80,37 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
           <header className="sidebar-title">
             <Icon name="filament" size={18} />
             <span>{t('Filament')}</span>
+            <button
+              type="button"
+              className="sidebar-title-button"
+              aria-label={t('Add filament')}
+              title={t('Add filament')}
+              disabled={busy || count === 0 || count >= 64}
+              onClick={() => resize.mutate(count + 1)}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              className="sidebar-title-button"
+              style={{ marginLeft: 0 }}
+              aria-label={t('Remove last filament')}
+              title={
+                lastInUse
+                  ? t('Reassign objects and parts using this filament before removing it.')
+                  : t('Remove last filament')
+              }
+              disabled={busy || count <= 1 || !project.data || lastInUse}
+              onClick={() => resize.mutate(count - 1)}
+            >
+              −
+            </button>
           </header>
+          {resize.error && (
+            <p role="alert" className="sidebar-error">
+              {resize.error.message}
+            </p>
+          )}
           {state?.filament.selected.map((name, slot) => (
             <div className="preset-row" key={slot}>
               <PresetCombo

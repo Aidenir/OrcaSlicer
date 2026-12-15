@@ -806,6 +806,8 @@ paths:
                 type: object
                 required: [revision, values, modified]
                 properties:
+                  sequences:
+                    $ref: "#/components/schemas/PlateSequences"
                   revision: { type: integer }
                   values:
                     type: object
@@ -1370,12 +1372,33 @@ components:
     PresetType:
       type: string
       enum: [printer, print, filament]
+    PlateSequences:
+      type: object
+      description: One-based slot order per range. Empty arrays restore automatic order. Omit to for the final layer.
+      required: [first, other]
+      properties:
+        first:
+          type: array
+          items: { type: integer, minimum: 1 }
+        other:
+          type: array
+          items:
+            type: object
+            required: [from, order]
+            properties:
+              from: { type: integer, minimum: 2 }
+              to: { type: integer, minimum: 2 }
+              order:
+                type: array
+                items: { type: integer, minimum: 1 }
     LocalSettingsRequest:
       description: Choose a zero-based plate or an object ID with optional part ID or height range in mm.
       type: object
       required: [revision]
       properties:
         revision: { type: integer }
+        sequences:
+          $ref: "#/components/schemas/PlateSequences"
         plate: { type: integer, minimum: 0 }
         object: { type: integer }
         part: { type: integer }
