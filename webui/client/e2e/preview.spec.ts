@@ -377,3 +377,74 @@ test('the G-code window follows the moves, and the tool marker shows once they l
   await expect(gcode).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('the layer slider adds, shows and deletes layer codes, and a change re-slices', async ({ page }) => {
+  const server = await fakePreviewServer(page);
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  const slider = page.locator('.layer-slider');
+  const [, higher] = await slider.getByRole('slider').all();
+  // A change of the codes makes the slice stale: Preview slices the plate again, as the desktop does.
+  let revision = 1;
+  const resliced = async () => {
+    await expect.poll(() => server.state.sliceRequests).toBe(revision);
+    server.state.result = { ...server.state.result, stale: false, revision: ++revision };
+    await server.finish();
+    await expect(slider).toBeVisible();
+  };
+  await page.keyboard.press('Shift+ArrowDown'); // layer 95, at 19.00 mm
+  await expect(slider).toHaveAttribute('data-higher', '94');
+
+  // A right-click on the handle opens the desktop's menu for a layer without a code.
+  await higher!.click({ button: 'right' });
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveText(['Add Pause', 'Add Custom G-code', 'Jump to layer']);
+  await menu.getByRole('menuitem', { name: 'Add Pause' }).click();
+  await expect.poll(() => server.state.codePuts.length).toBe(1);
+  expect(server.state.codePuts[0]).toEqual({
+    mode: 'SingleExtruder',
+    gcodes: [{ print_z: 19, type: 'PausePrint', extruder: 1, color: '', extra: '' }],
+  });
+  await resliced();
+
+  // The code shows on its layer, with the pause icon, and the slider keeps its place.
+  await expect(slider).toHaveAttribute('data-higher', '94');
+  const tick = slider.locator('.layer-tick[data-tick="94"]');
+  await expect(tick).toHaveAttribute('data-type', 'PausePrint');
+  await expect(tick.locator('.layer-tick-label')).toHaveText('Pause');
+  await expect(tick).toHaveAttribute('title', /Pause: "PAUSE"$/);
+
+  // The button beside the label is the menu's visible way in: on a layer with a pause, Delete Pause.
+  await expect(slider.getByRole('button', { name: 'Edit' })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await slider.getByRole('button', { name: 'Add' }).click();
+  await menu.getByRole('menuitem', { name: 'Add Custom G-code' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Custom G-code' });
+  await expect(dialog.getByRole('button', { name: 'OK' })).toBeDisabled();
+  await dialog.getByLabel('Enter Custom G-code used on current layer:').fill('M117 Hello');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => server.state.codePuts.length).toBe(2);
+  expect(server.state.codePuts[1]!.gcodes.map((c) => [c.print_z, c.type, c.extra])).toEqual([
+    [18.8, 'Custom', 'M117 Hello'],
+    [19, 'PausePrint', ''],
+  ]);
+  await resliced();
+
+  // The delete icon on the selected layer's code removes it.
+  await expect(slider.locator('.layer-tick[data-tick="93"]')).toHaveAttribute('data-type', 'Custom');
+  await slider.getByRole('button', { name: 'Delete' }).click();
+  await expect.poll(() => server.state.codePuts.length).toBe(3);
+  expect(server.state.codePuts[2]!.gcodes.map((c) => c.type)).toEqual(['PausePrint']);
+  await resliced();
+  await expect(slider.locator('.layer-tick')).toHaveCount(1);
+
+  // Jump to layer moves the selected handle to the layer typed.
+  await slider.getByRole('button', { name: 'Add' }).click();
+  await menu.getByRole('menuitem', { name: 'Jump to layer' }).click();
+  const jump = page.getByRole('dialog', { name: 'Jump to layer' });
+  await jump.getByLabel(/Please enter the layer number/).fill('101');
+  await expect(jump.getByRole('button', { name: 'OK' })).toBeDisabled();
+  await jump.getByLabel(/Please enter the layer number/).fill('50');
+  await jump.getByLabel(/Please enter the layer number/).press('Enter');
+  await expect(slider).toHaveAttribute('data-higher', '49');
+});

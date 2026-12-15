@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   fullRange,
+  keptRange,
   LAST_MOVE,
   layerLabel,
   setHigher,
@@ -81,5 +82,25 @@ describe('the arrow keys move the sliders as the desktop', () => {
     expect(stepSliders('left', layers, LAST_MOVE, 10, 1).move).toBe(8);
     expect(stepSliders('home', layers, 5, 10, 1).move).toBe(0);
     expect(stepSliders('end', layers, 5, 10, 1).move).toBe(LAST_MOVE);
+  });
+});
+
+describe('the layer slider keeps its place when new toolpaths load, as Preview::update_layers_slider', () => {
+  const zs = [0.2, 0.4, 0.6, 0.8];
+  it('keeps the heights shown when the print is as high', () => {
+    const prev = { ...fullRange(3), lower: 1, higher: 2 };
+    expect(keptRange(prev, zs, [0.2, 0.4, 0.6, 0.8])).toMatchObject({ lower: 1, higher: 2, max: 3 });
+    // A handle at the top stays at the top.
+    expect(keptRange({ ...prev, higher: 3 }, zs, [0.2, 0.3, 0.4, 0.6, 0.8])).toMatchObject({
+      lower: 2,
+      higher: 4,
+    });
+  });
+  it('shows all the layers when the height changed or nothing was shown', () => {
+    expect(keptRange({ ...fullRange(3), lower: 1, higher: 2 }, zs, [0.2, 0.4])).toMatchObject({
+      lower: 0,
+      higher: 1,
+    });
+    expect(keptRange(undefined, [], zs)).toMatchObject({ lower: 0, higher: 3 });
   });
 });

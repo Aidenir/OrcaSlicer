@@ -1,4 +1,5 @@
 #include "project_test_utils.hpp"
+#include "project/CustomGCodes.hpp"
 #include "slicing/SliceService.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -108,4 +109,85 @@ TEST_CASE("A slice can be cancelled", "[SliceService]")
     // It may have finished before the cancel reached it.
     const std::string state = server.jobs.get(*job)->at("state").get<std::string>();
     CHECK((state == "cancelled" || state == "done"));
+}
+
+TEST_CASE("Layer codes go into the plate's G-code, and changing them makes only that slice stale", "[SliceService]")
+{
+    Server            server;
+    Web::SliceService slicing(server.projects, server.presets, server.jobs);
+    std::string       error;
+    // Two filaments, as a filament change needs; the cube prints with the first.
+    REQUIRE(server.presets.set_filament_count(2, "#FF0000", error));
+    // The prime tower would need placing on the plate, which the web UI does not do yet.
+    REQUIRE(server.presets.edit_config("print", json::array({{{"key", "enable_prime_tower"}, {"value", "0"}}}), error));
+    const std::string id = server.import("20mm_cube.obj");
+
+    auto slice = [&] {
+        const auto job = slicing.start(id, 0, error);
+        INFO(error);
+        REQUIRE(job);
+        REQUIRE(server.jobs.wait(*job, std::chrono::minutes(5)));
+        const json done = *server.jobs.get(*job);
+        INFO(done.dump());
+        REQUIRE(done["state"] == "done");
+        return done["result"];
+    };
+    const json plain = slice();
+    CHECK(plain["legend"]["filaments"].size() == 1);
+    CHECK(plain["layer_codes"]["pause_gcode"] == "PAUSE");
+    CHECK(plain["layer_codes"]["by_object"] == false);
+
+    // As the layer slider's menus add them: a pause at 5 mm, custom G-code at 10 mm and a change to
+    // the second filament at 15 mm.
+    std::string     parse_error;
+    const auto info = Web::parse_custom_gcodes(json::parse(R"({"mode": "MultiAsSingle", "gcodes": [
+        {"print_z": 15.0, "type": "ToolChange", "extruder": 2, "color": "#FF0000"},
+        {"print_z": 5.0, "type": "PausePrint", "extruder": 1},
+        {"print_z": 10.0, "type": "Custom", "extruder": 1, "extra": "M117 Hello from the web"}]})"),
+                                               parse_error);
+    INFO(parse_error);
+    REQUIRE(info);
+    CHECK(info->gcodes.front().print_z == 5.0); // sorted by height
+    CHECK(server.projects.set_custom_gcodes(id, 0, *info, error) == Web::ProjectService::OpStatus::Changed);
+    CHECK(server.projects.set_custom_gcodes(id, 0, *info, error) == Web::ProjectService::OpStatus::Unchanged);
+    CHECK(server.projects.set_custom_gcodes(id, 3, *info, error) == Web::ProjectService::OpStatus::Refused);
+    CHECK(slicing.result(id, 0)["stale"] == true);
+    // The scene lists them with the plate.
+    const json codes = (*server.projects.scene(id))["plates"][0]["custom_gcodes"];
+    CHECK(codes["mode"] == "MultiAsSingle");
+    REQUIRE(codes["gcodes"].size() == 3);
+    CHECK(codes["gcodes"][2]["type"] == "ToolChange");
+    CHECK(codes["gcodes"][2]["extruder"] == 2);
+
+    const json coded = slice();
+    CHECK(slicing.result(id, 0)["stale"] == false);
+    // The second filament prints from the layer at 15 mm: the legend lists both, with one change.
+    CHECK(coded["legend"]["filaments"].size() == 2);
+    CHECK(coded["legend"]["filament_changes"].get<int>() >= 1);
+
+    // In the G-code, each code comes at the start of its layer.
+    const auto   total = (*slicing.gcode_lines(id, 0, 1, 1))["total"].get<uint64_t>();
+    double       z     = 0.;
+    double       pause_z = -1., custom_z = -1., tool_z = -1.;
+    for (uint64_t from = 1; from <= total; from += Web::SliceService::max_gcode_lines) {
+        const json block = *slicing.gcode_lines(id, 0, from, Web::SliceService::max_gcode_lines);
+        for (const json& line : block["lines"]) {
+            const std::string text = line.get<std::string>();
+            if (text.rfind(";Z:", 0) == 0)
+                z = std::stod(text.substr(3));
+            else if (text == "PAUSE" && pause_z < 0.)
+                pause_z = z;
+            else if (text == "M117 Hello from the web")
+                custom_z = z;
+            else if (text == "T1" && tool_z < 0.)
+                tool_z = z;
+        }
+    }
+    CHECK(pause_z == Approx(5.0).margin(0.3));
+    CHECK(custom_z == Approx(10.0).margin(0.3));
+    CHECK(tool_z == Approx(15.0).margin(0.3));
+
+    // Removing the codes makes the slice stale again.
+    REQUIRE(server.projects.set_custom_gcodes(id, 0, CustomGCode::Info(), error) == Web::ProjectService::OpStatus::Changed);
+    CHECK(slicing.result(id, 0)["stale"] == true);
 }

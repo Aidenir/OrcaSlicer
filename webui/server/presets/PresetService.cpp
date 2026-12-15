@@ -13,6 +13,7 @@
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Thread.hpp"
 #include "libslic3r/Utils.hpp"
+#include "libslic3r/libslic3r.h"
 
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
@@ -694,6 +695,23 @@ bool PresetService::select(
     return true;
 }
 
+bool PresetService::set_filament_count(size_t count, const std::string& colour, std::string& error)
+{
+    if (count < 1 || count > MAXIMUM_EXTRUDER_NUMBER) {
+        error = "A project has 1 to " + std::to_string(MAXIMUM_EXTRUDER_NUMBER) + " filaments.";
+        return false;
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_bundle->filament_presets.size() == count)
+            return true;
+        m_bundle->set_num_filaments(unsigned(count), colour);
+        save_selections();
+    }
+    changed();
+    return true;
+}
+
 json PresetService::catalog() const
 {
     std::lock_guard lock(m_mutex);
@@ -820,6 +838,17 @@ void PresetService::add_routes(HttpServer& server)
         std::string              error;
         if (!select(body["type"].get<std::string>(), body["name"].get<std::string>(), slot, error, unsaved, &modified))
             return modified.empty() ? HttpResponse::error(422, "invalid_preset", error) : unsaved_changes(error, modified);
+        return HttpResponse::json(200, state().dump());
+    });
+
+    server.route("PUT", "/api/v1/presets/filaments", [this](const HttpRequest& req) {
+        const json body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("count") || !body["count"].is_number_integer() || body["count"].get<long long>() < 1 ||
+            (body.contains("colour") && !body["colour"].is_string()))
+            return HttpResponse::error(400, "bad_request", "Expected {\"count\", \"colour\"?}.");
+        std::string error;
+        if (!set_filament_count(body["count"].get<size_t>(), body.value("colour", std::string()), error))
+            return HttpResponse::error(422, "invalid_count", error);
         return HttpResponse::json(200, state().dump());
     });
 

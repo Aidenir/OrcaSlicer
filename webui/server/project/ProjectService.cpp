@@ -1,6 +1,7 @@
 #include "ProjectService.hpp"
 
 #include "BlobStore.hpp"
+#include "CustomGCodes.hpp"
 #include "MeshBlob.hpp"
 #include "PlateLayout.hpp"
 #include "ProjectOps.hpp"
@@ -72,8 +73,9 @@ struct ProjectService::Project
 {
     std::string id;
     std::string name;
-    uint64_t    revision = 1;
-    int         plates   = 1;
+    uint64_t    revision       = 1;
+    uint64_t    model_revision = 1; // changed by all but the layer codes
+    int         plates         = 1;
     Model       model;
     // The mesh blob of each mesh the model holds, by mesh; holding the mesh keeps its address unique.
     std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
@@ -159,6 +161,49 @@ std::optional<uint64_t> ProjectService::revision(const std::string& id) const
     return project->revision;
 }
 
+std::optional<uint64_t> ProjectService::model_revision(const std::string& id) const
+{
+    const auto project = find(id);
+    if (!project)
+        return std::nullopt;
+    std::lock_guard lock(project->mutex);
+    return project->model_revision;
+}
+
+std::optional<CustomGCode::Info> ProjectService::custom_gcodes(const std::string& id, int plate) const
+{
+    const auto project = find(id);
+    if (!project)
+        return std::nullopt;
+    std::lock_guard lock(project->mutex);
+    const auto      it = project->model.plates_custom_gcodes.find(plate);
+    return it == project->model.plates_custom_gcodes.end() ? CustomGCode::Info() : it->second;
+}
+
+ProjectService::OpStatus ProjectService::set_custom_gcodes(const std::string& id, int plate, const CustomGCode::Info& info, std::string& error)
+{
+    const auto project = find(id);
+    if (!project) {
+        error = "No project " + id + ".";
+        return OpStatus::NotFound;
+    }
+    std::lock_guard lock(project->mutex);
+    if (plate < 0 || plate >= project->plates) {
+        error = "No plate " + std::to_string(plate + 1) + ".";
+        return OpStatus::Refused;
+    }
+    auto&      codes   = project->model.plates_custom_gcodes;
+    const auto current = codes.find(plate);
+    if (current == codes.end() ? info.gcodes.empty() : current->second == info)
+        return OpStatus::Unchanged;
+    if (info.gcodes.empty() && info.mode == CustomGCode::Undef)
+        codes.erase(plate);
+    else
+        codes[plate] = info;
+    changed(*project, false);
+    return OpStatus::Changed;
+}
+
 std::optional<std::string> ProjectService::name(const std::string& id) const
 {
     const auto project = find(id);
@@ -168,10 +213,13 @@ std::optional<std::string> ProjectService::name(const std::string& id) const
     return project->name;
 }
 
-// Called with the project locked, after its model changed: brings the mesh blobs up to date.
-void ProjectService::changed(Project& project)
+// Called with the project locked, after its model changed: brings the mesh blobs up to date. `objects`
+// is false when only layer codes changed.
+void ProjectService::changed(Project& project, bool objects)
 {
     ++project.revision;
+    if (objects)
+        ++project.model_revision;
     std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
     for (const ModelObject* object : project.model.objects)
         for (const ModelVolume* volume : object->volumes) {
@@ -234,7 +282,10 @@ std::optional<json> ProjectService::scene(const std::string& id) const
     json plates = json::array();
     for (int i = 0; i < layout.count; ++i) {
         const Vec2d offset = layout.offset(i);
-        plates.push_back({{"index", i}, {"offset", {offset.x(), offset.y()}}});
+        const auto codes = project->model.plates_custom_gcodes.find(i);
+        plates.push_back({{"index", i},
+                          {"offset", {offset.x(), offset.y()}},
+                          {"custom_gcodes", custom_gcodes_json(codes == project->model.plates_custom_gcodes.end() ? CustomGCode::Info() : codes->second)}});
     }
     return json{{"id", project->id},
                 {"name", project->name},
@@ -319,8 +370,11 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         object->ensure_on_bed(keep_layout);
 
     PlateLayout layout = plate_layout(config, project->plates);
-    if (keep_layout)
+    if (keep_layout) {
         project->plates = std::max(1, file_plates);
+        // The plates' layer codes, as the desktop opens them with the project.
+        project->model.plates_custom_gcodes = loaded.plates_custom_gcodes;
+    }
     else
         project->plates = arrange_model(project->model, config, layout);
     changed(*project);
@@ -348,7 +402,8 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
     return OpStatus::Changed;
 }
 
-bool ProjectService::plate_model(const std::string& id, int plate, Model& out, uint64_t& revision, std::string& error) const
+bool ProjectService::plate_model(const std::string& id, int plate, Model& out, uint64_t& revision, std::string& error,
+                                 uint64_t* model_revision) const
 {
     const auto project = find(id);
     if (!project) {
@@ -364,6 +419,10 @@ bool ProjectService::plate_model(const std::string& id, int plate, Model& out, u
     }
     out      = project->model;
     revision = project->revision;
+    if (model_revision != nullptr)
+        *model_revision = project->model_revision;
+    // Print::apply() takes the current plate's layer codes.
+    out.curr_plate_index = plate;
     const Vec3d offset = to_3d(layout.offset(plate), 0.);
     for (ModelObject* object : out.objects) {
         for (size_t i = object->instances.size(); i-- > 0;)
@@ -437,6 +496,25 @@ void ProjectService::add_routes(HttpServer& server)
             if (!find(req.params.at("id")))
                 return HttpResponse::error(404, "not_found", error);
             return HttpResponse::error(422, "import_failed", error);
+        }
+        return scene_response(req.params.at("id"));
+    });
+
+    // A plate's layer codes, all of them (CustomGCodes.hpp); the reply is the project after the change.
+    server.route("PUT", "/api/v1/projects/{id}/plates/{plate}/custom_gcodes", [this, scene_response](const HttpRequest& req) {
+        const std::string& text  = req.params.at("plate");
+        int                plate = 0;
+        if (text.empty() || text.size() > 6 || text.find_first_not_of("0123456789") != std::string::npos || (plate = std::stoi(text)) < 1)
+            return HttpResponse::error(400, "bad_request", "Plates are numbered from 1.");
+        std::string error;
+        const auto  info = parse_custom_gcodes(json::parse(req.body, nullptr, false), error);
+        if (!info)
+            return HttpResponse::error(400, "bad_request", error);
+        switch (set_custom_gcodes(req.params.at("id"), plate - 1, *info, error)) {
+        case OpStatus::NotFound: return HttpResponse::error(404, "not_found", error);
+        case OpStatus::Refused: return HttpResponse::error(422, "op_refused", error);
+        case OpStatus::Changed:
+        case OpStatus::Unchanged: break;
         }
         return scene_response(req.params.at("id"));
     });

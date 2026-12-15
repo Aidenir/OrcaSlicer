@@ -98,6 +98,32 @@ export function useProjectOp() {
   });
 }
 
+/** Replaces a plate's (from 0) layer codes; the server replies with the project after it. */
+export function useSetCustomGcodes() {
+  return useMutation({
+    mutationFn: ({
+      id,
+      plate,
+      codes,
+    }: {
+      id: string;
+      plate: number;
+      codes: components['schemas']['CustomGCodes'];
+    }) =>
+      unwrap(
+        api.PUT('/api/v1/projects/{id}/plates/{plate}/custom_gcodes', {
+          params: { path: { id, plate: plate + 1 } },
+          body: codes,
+        }),
+      ),
+    // The plate's slice is stale now; project.changed says so too, but may come later.
+    onSuccess: (project, { id, plate }) => {
+      setProject(project);
+      void queryClient.invalidateQueries({ queryKey: sliceKey(id, plate) });
+    },
+  });
+}
+
 /** The latest slice of a plate (from 0). */
 export function useSliceResult(id: string | undefined, plate: number) {
   return useQuery({

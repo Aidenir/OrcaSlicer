@@ -2,6 +2,8 @@
 
 #include "ProjectOps.hpp"
 
+#include "libslic3r/CustomGCode.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
@@ -62,10 +64,21 @@ public:
     // the slices of its plates stale.
     OpStatus apply(const std::string& id, const ProjectOp& op, std::string& error);
 
+    // Replaces a plate's layer codes (the desktop's layer slider ticks, Model::plates_custom_gcodes),
+    // as the desktop does when a tick is added, changed or deleted. A new revision, which makes only that
+    // plate's slice stale.
+    OpStatus set_custom_gcodes(const std::string& id, int plate, const CustomGCode::Info& info, std::string& error);
+
     // What the slicing service slices: a copy of the objects on plate `plate` (from 0), moved from that
-    // plate to the first one's place, and the project's revision.
-    bool plate_model(const std::string& id, int plate, Model& out, uint64_t& revision, std::string& error) const;
+    // plate to the first one's place, with the plate's layer codes as the model's current ones; the
+    // project's revision, and the revision of its objects alone (`model_revision`), which layer codes
+    // do not change.
+    bool plate_model(const std::string& id, int plate, Model& out, uint64_t& revision, std::string& error,
+                     uint64_t* model_revision = nullptr) const;
     std::optional<uint64_t> revision(const std::string& id) const;
+    std::optional<uint64_t> model_revision(const std::string& id) const;
+    // A plate's layer codes; nothing when there is no such project.
+    std::optional<CustomGCode::Info> custom_gcodes(const std::string& id, int plate) const;
     std::optional<std::string> name(const std::string& id) const;
 
     // /api/v1/projects…
@@ -75,7 +88,7 @@ public:
 
 private:
     std::shared_ptr<Project> find(const std::string& id) const;
-    void                     changed(Project& project);
+    void                     changed(Project& project, bool objects = true);
 
     PresetService&                                  m_presets;
     BlobStore&                                      m_blobs;

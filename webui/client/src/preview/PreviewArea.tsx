@@ -1,13 +1,42 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useCurrentProject, useProject, useSlicePlate, useSliceResult, useToolpaths } from '../api/projects';
+import {
+  useCurrentProject,
+  useProject,
+  useSetCustomGcodes,
+  useSlicePlate,
+  useSliceResult,
+  useToolpaths,
+} from '../api/projects';
 import { useT } from '../i18n/store';
 import { PlateList } from '../prepare/PlateList';
 import { useSliceJob } from '../prepare/slicing';
 import type { Bed } from '../scene/plates';
 import { Icon } from '../ui/Icon';
 import { Legend } from './Legend';
-import { fullRange, LAST_MOVE, stepSliders, toggleOneLayer, type LayerRange } from './sliders';
+import { LayerCodeMenu, type LayerCodesState } from './LayerCodes';
+import {
+  codesFrom,
+  codeTooltip,
+  colorBands,
+  cumulativeTimes,
+  deleteTick,
+  hexColor,
+  layerTimeLabel,
+  shownTicks,
+  sliderMode,
+  ticksFrom,
+  type Tick,
+} from './layerCodes';
+import {
+  keptRange,
+  LAST_MOVE,
+  setHigher,
+  setLower,
+  stepSliders,
+  toggleOneLayer,
+  type LayerRange,
+} from './sliders';
 import { GcodeWindow, ToolPosition } from './SequentialView';
 import { LayerSlider, MoveSlider, OneLayerButton } from './Sliders';
 import { ToolpathCanvas } from './ToolpathCanvas';
@@ -54,6 +83,8 @@ function PlateBadge({ id, plate, filled }: { id: string | undefined; plate: numb
 /** The sliders' state: the layers shown, and the moves of the top layer drawn. */
 interface Sliders {
   zs: number[];
+  /** The print's time at the end of each layer. */
+  times: number[];
   layers: LayerRange;
   /** The moves slider's value, from 0: how many of the top layer's moves are drawn, less one. */
   move: number;
@@ -76,6 +107,7 @@ interface Sliders {
 function applySliders(
   view: ToolpathView,
   zs: number[],
+  times: number[],
   layers: LayerRange,
   move: number,
   marker: boolean,
@@ -90,7 +122,7 @@ function applySliders(
   const vertex = viewer.getVertex(end);
   const shown = marker || end !== viewer.getViewFullRange()[1];
   view.setMarker(shown ? vertex.position : undefined);
-  return { zs, layers, move: at, moves: stops.length, marker: shown, line: vertex.gcodeId };
+  return { zs, times, layers, move: at, moves: stops.length, marker: shown, line: vertex.gcodeId };
 }
 
 /**
@@ -124,6 +156,14 @@ export function PreviewArea({
   // (GCodeViewer::apply_default_view_type).
   const defaultView = useRef('');
   const [sliders, setSliders] = useState<Sliders>();
+  // The sliders as they were, for the next toolpaths to keep their place.
+  const lastSliders = useRef<Sliders>(undefined);
+  useEffect(() => {
+    if (sliders) lastSliders.current = sliders;
+  }, [sliders]);
+  // Where the selected layer's menu is open.
+  const [codeMenu, setCodeMenu] = useState<{ x: number; y: number }>();
+  const setCodes = useSetCustomGcodes();
   // The G-code window shows unless turned off, as the desktop's default (show_gcode_window).
   const [gcodeWindow, setGcodeWindow] = useState(true);
   const [properties, setProperties] = useState(false);
@@ -133,6 +173,45 @@ export function PreviewArea({
   const filled = (index: number) => objects.some((o) => o.instances.some((i) => i.plate === index));
   const sliced = result.data?.state === 'done' && !result.data.stale;
   const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined);
+
+  // The plate's layer codes on the slider's layers, as the desktop's IMSlider keeps them.
+  const storedCodes = plates.find((p) => p.index === plate)?.custom_gcodes;
+  const colorsUsed = view?.hasToolpaths ? view.viewer.getToolColors().map(hexColor) : colors;
+  const plateExtruders = objects.flatMap((o) =>
+    o.instances.some((i) => i.plate === plate)
+      ? o.volumes.filter((v) => v.type === 'part').map((v) => (v.extruder > 0 ? v.extruder : 1))
+      : [],
+  );
+  const mode = sliderMode(colorsUsed.length, plateExtruders);
+  const layerCodes = result.data?.layer_codes;
+  const stored = sliders ? ticksFrom(storedCodes, sliders.zs) : [];
+  const ticks = shownTicks(stored, mode, layerCodes?.by_object ?? false);
+  const { mutate: mutateCodes } = setCodes;
+  const storeTicks = useCallback(
+    (next: Tick[]) => {
+      if (id === undefined || !sliders) return;
+      mutateCodes({ id, plate, codes: codesFrom(next, sliders.zs, mode.mode) });
+    },
+    [id, plate, sliders, mode.mode, mutateCodes],
+  );
+  // Codes the slider cannot show (above the print, a filament change the plate cannot have, any on a
+  // plate printed by object) are dropped from the plate, as the desktop does once it shows the slice.
+  const dropped = sliced && sliders !== undefined && ticks.length !== (storedCodes?.gcodes.length ?? 0);
+  const droppedKey = useRef('');
+  useEffect(() => {
+    const key = `${id}/${plate}/${project.data?.revision}`;
+    if (!dropped || droppedKey.current === key) return;
+    droppedKey.current = key;
+    storeTicks(ticks);
+  }, [dropped, id, plate, project.data?.revision, storeTicks, ticks]);
+  const codesState: LayerCodesState = {
+    ticks,
+    mode,
+    colors: colorsUsed,
+    templateGcode: layerCodes?.template_gcode ?? '',
+    byObject: layerCodes?.by_object ?? false,
+    onChange: storeTicks,
+  };
 
   // As the desktop (Plater::priv::set_current_panel): showing a plate that has objects but no current
   // slice slices it. Once for each plate and state, so a slice that fails is not retried in a loop.
@@ -155,16 +234,21 @@ export function PreviewArea({
         defaultView.current = String(multi);
         loaded.viewer.setViewType(multi ? ViewType.ColorPrint : ViewType.FeatureType);
       }
-      // New toolpaths show all their layers, up to the last move.
+      // New toolpaths show the same layers when the print is as high, else all of them, up to the last
+      // move (Preview::update_layers_slider).
       const zs = Array.from(loaded.viewer.getLayersZs());
-      setSliders(applySliders(loaded, zs, fullRange(Math.max(zs.length - 1, 0)), LAST_MOVE, false));
+      const times = cumulativeTimes(loaded.viewer.getLayersEstimatedTimes());
+      const last = lastSliders.current;
+      const layers = keptRange(last?.layers, last?.zs ?? [], zs);
+      setSliders(applySliders(loaded, zs, times, layers, LAST_MOVE, false));
     } else setSliders(undefined);
     setView(loaded);
     setVersion((v) => v + 1);
   }, []);
   const moveSliders = useCallback(
     (layers: LayerRange, move: number) => {
-      if (view && sliders) setSliders(applySliders(view, sliders.zs, layers, move, sliders.marker));
+      if (view && sliders)
+        setSliders(applySliders(view, sliders.zs, sliders.times, layers, move, sliders.marker));
     },
     [view, sliders],
   );
@@ -262,10 +346,42 @@ export function PreviewArea({
           <LayerSlider
             range={sliders.layers}
             zs={sliders.zs}
+            codes={{
+              ticks,
+              bands: colorBands(ticks, mode, colorsUsed, sliders.layers.max),
+              tooltip: (tick) =>
+                codeTooltip(
+                  tick,
+                  sliders.times,
+                  { pause: layerCodes?.pause_gcode ?? '', template: layerCodes?.template_gcode ?? '' },
+                  t,
+                ),
+              layerTime: (layer) => layerTimeLabel(sliders.times, layer),
+              onDelete: (tick) => storeTicks(deleteTick(ticks, tick)),
+              onMenu: setCodeMenu,
+            }}
             onChange={(layers) =>
               moveSliders(layers, layers.higher !== sliders.layers.higher ? LAST_MOVE : sliders.move)
             }
           />
+          {codeMenu && (
+            <LayerCodeMenu
+              at={codeMenu}
+              layer={
+                sliders.layers.oneLayer ? sliders.layers.higher : sliders.layers[sliders.layers.selection]
+              }
+              max={sliders.layers.max}
+              codes={codesState}
+              onJump={(layer) => {
+                // IMSlider::do_go_to_layer: the selected handle goes to the layer.
+                const r = sliders.layers;
+                const next =
+                  r.selection === 'lower' && !r.oneLayer ? setLower(r, layer) : setHigher(r, layer);
+                moveSliders(next, next.higher !== r.higher ? LAST_MOVE : sliders.move);
+              }}
+              onClose={() => setCodeMenu(undefined)}
+            />
+          )}
           <MoveSlider
             move={sliders.move}
             moves={sliders.moves}

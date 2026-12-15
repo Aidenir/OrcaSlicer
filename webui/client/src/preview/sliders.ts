@@ -114,3 +114,52 @@ export function fractionOf(value: number, max: number): number {
 export function valueAt(fraction: number, max: number): number {
   return clamp(fraction * max, max);
 }
+
+/** find_close_layer_idx of GUI_Preview.cpp: the layer within `eps` of a height, or -1. */
+function closeLayer(zs: ArrayLike<number>, z: number, eps: number): number {
+  if (zs.length === 0) return -1;
+  let hi = 0;
+  while (hi < zs.length && zs[hi]! < z) ++hi;
+  if (hi === zs.length) return z - zs[hi - 1]! < eps ? zs.length - 1 : -1;
+  if (hi === 0) return zs[0]! - z < eps ? 0 : -1;
+  const low = z - zs[hi - 1]!;
+  const high = zs[hi]! - z;
+  return Math.min(low, high) < eps ? (low < high ? hi - 1 : hi) : -1;
+}
+
+/**
+ * The layer range after new toolpaths load (Preview::update_layers_slider): all the layers when the
+ * print's height changed or there was none; else the same heights, a handle at either end staying
+ * there.
+ */
+export function keptRange(
+  prev: LayerRange | undefined,
+  prevZs: ArrayLike<number>,
+  zs: ArrayLike<number>,
+): LayerRange {
+  const max = Math.max(zs.length - 1, 0);
+  const eps = 0.0011;
+  const top = (a: ArrayLike<number>) => (a.length > 0 ? a[a.length - 1]! : 0);
+  if (!prev || prevZs.length === 0 || zs.length === 0 || Math.abs(top(zs) - top(prevZs)) > eps)
+    return fullRange(max);
+  let lower = 0;
+  let higher = max;
+  if (prev.lower !== 0) {
+    const at = closeLayer(zs, prevZs[prev.lower] ?? 0, eps);
+    if (at !== -1) lower = at;
+  }
+  if (prev.higher !== prev.max) {
+    const at = closeLayer(zs, prevZs[prev.higher] ?? 0, eps);
+    if (at !== -1) higher = at;
+  }
+  // SetSelectionSpan.
+  higher = Math.max(Math.min(higher, max), lower);
+  return {
+    max,
+    lower,
+    higher,
+    selection: prev.selection,
+    oneLayer: prev.oneLayer && lower === higher,
+    oneLayerValue: Math.trunc((higher - lower) / 2),
+  };
+}

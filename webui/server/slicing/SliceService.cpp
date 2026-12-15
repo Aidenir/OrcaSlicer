@@ -7,6 +7,7 @@
 #include "ToolpathExport.hpp"
 
 #include "libslic3r/Config.hpp"
+#include "libslic3r/CustomGCode.hpp"
 #include "libslic3r/ExtrusionEntity.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/Model.hpp"
@@ -40,6 +41,8 @@ namespace bfs = boost::filesystem;
 struct SliceService::Result
 {
     uint64_t                                    revision          = 0;
+    uint64_t                                    model_revision    = 0;
+    CustomGCode::Info                           custom_gcodes; // the plate's layer codes it was sliced with
     uint64_t                                    preset_generation = 0;
     std::string                                 gcode_path;
     std::string                                 gcode_name;
@@ -168,9 +171,9 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         ctx.throw_if_cancelled();
 
         Model       model;
-        uint64_t    revision = 0;
+        uint64_t    revision = 0, model_revision = 0;
         std::string error;
-        if (!m_projects.plate_model(project, plate, model, revision, error))
+        if (!m_projects.plate_model(project, plate, model, revision, error, &model_revision))
             throw std::runtime_error(error);
         const uint64_t     generation = m_presets.generation();
         DynamicPrintConfig config     = m_presets.full_config();
@@ -208,6 +211,8 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
 
         auto result = std::make_shared<Result>();
         result->revision          = revision;
+        result->model_revision    = model_revision;
+        result->custom_gcodes     = model.get_curr_plate_custom_gcodes();
         result->preset_generation = generation;
         const auto name           = m_projects.name(project).value_or("plate");
         result->gcode_name        = safe_file_name(name) + "_plate_" + std::to_string(plate + 1) + ".gcode";
@@ -246,6 +251,13 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"filament_weight_g", stats.total_weight},
             {"filament_cost", stats.total_cost},
             {"legend", legend_statistics(processed.print_statistics, config)},
+            // What the layer slider's menus and tooltips show of the codes (IMSlider's gcode()): the
+            // printer's pause and template G-code, and whether the plate prints by object, where the
+            // desktop offers no codes.
+            {"layer_codes",
+             {{"pause_gcode", config.opt_string("machine_pause_gcode")},
+              {"template_gcode", config.opt_string("template_custom_gcode")},
+              {"by_object", print->config().print_sequence.value == PrintSequence::ByObject}}},
         };
         {
             std::lock_guard lock(m_mutex);
@@ -262,7 +274,10 @@ json SliceService::result(const std::string& project, int plate) const
         return {{"state", "none"}};
     json out     = result->summary;
     out["state"] = "done";
-    out["stale"] = m_projects.revision(project) != std::optional<uint64_t>(result->revision) ||
+    // Stale when the objects, the presets or this plate's layer codes have changed since; the layer codes
+    // of other plates do not matter, as on the desktop.
+    out["stale"] = m_projects.model_revision(project) != std::optional<uint64_t>(result->model_revision) ||
+                   m_projects.custom_gcodes(project, plate) != std::optional<CustomGCode::Info>(result->custom_gcodes) ||
                    m_presets.generation() != result->preset_generation;
     return out;
 }

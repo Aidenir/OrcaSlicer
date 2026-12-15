@@ -58,6 +58,13 @@
   width: 16px;
 }
 
+.context-menu-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 2px;
+}
+
 .context-menu-label {
   flex: 1;
 }
@@ -87,4 +94,10 @@
   position: absolute;
   top: -5px;
   left: 100%;
+}
+
+/* At the window's right edge a submenu opens to the left, as a native one does. */
+.context-menu-sub-left {
+  right: 100%;
+  left: auto;
 }

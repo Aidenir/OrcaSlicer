@@ -3,6 +3,8 @@
 add_library(orca_web_project STATIC
     BlobStore.cpp
     BlobStore.hpp
+    CustomGCodes.cpp
+    CustomGCodes.hpp
     MeshBlob.cpp
     MeshBlob.hpp
     ObjectOps.hpp

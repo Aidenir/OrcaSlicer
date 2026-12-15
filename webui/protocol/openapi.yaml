@@ -136,6 +136,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/presets/filaments:
+    put:
+      operationId: setFilamentCount
+      summary: >
+        Sets how many filaments the project uses, as the sidebar's add and remove filament buttons do
+        (PresetBundle::set_num_filaments). A new slot copies the last one's preset. Publishes
+        presets.changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [count]
+              properties:
+                count:
+                  type: integer
+                  minimum: 1
+                  maximum: 64
+                colour:
+                  description: The colour of the new slots (#RRGGBB).
+                  type: string
+      responses:
+        "200":
+          description: The preset state after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          description: The count is out of range.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/presets/variant:
     post:
       operationId: selectPrinterVariant
@@ -585,6 +622,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/plates/{plate}/custom_gcodes:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+    put:
+      operationId: setCustomGcodes
+      summary: >
+        Replaces the plate's layer codes, as the desktop's layer slider does when a code is added,
+        changed or deleted. A change makes a new revision and publishes project.changed; it makes that
+        plate's slice stale, and no other.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomGCodes"
+      responses:
+        "200":
+          description: The project after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: The project has no such plate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/projects/{id}/plates/{plate}/slice:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -791,10 +861,51 @@ components:
               offset:
                 description: Where this plate lies from the first, in millimetres.
                 $ref: "#/components/schemas/Point2"
+              custom_gcodes:
+                $ref: "#/components/schemas/CustomGCodes"
         objects:
           type: array
           items:
             $ref: "#/components/schemas/ModelObject"
+    CustomGCodes:
+      description: >
+        A plate's layer codes: the desktop's layer slider ticks (Model::plates_custom_gcodes), in the
+        shape libslic3r's CustomGCode::Info::from_json reads, sorted by height.
+      type: object
+      required: [gcodes]
+      properties:
+        mode:
+          description: >
+            What the codes were made for: a single filament, several filaments of which the plate's
+            objects use one, or several (empty when unknown).
+          type: string
+          enum: ["", SingleExtruder, MultiAsSingle, MultiExtruder]
+        gcodes:
+          type: array
+          items:
+            type: object
+            required: [print_z, type, extruder]
+            properties:
+              print_z:
+                description: The height of the layer the code comes before, in millimetres.
+                type: number
+                exclusiveMinimum: 0
+              type:
+                description: >
+                  ToolChange is the desktop's "Change Filament" (labelled Color on the slider);
+                  ColorChange is only read from older projects.
+                type: string
+                enum: [ColorChange, PausePrint, ToolChange, Template, Custom]
+              extruder:
+                description: The filament, from 1; for ToolChange the one the print changes to.
+                type: integer
+                minimum: 1
+              color:
+                description: For ToolChange and ColorChange, the colour the band shows (#RRGGBB).
+                type: string
+              extra:
+                description: For Custom, its G-code.
+                type: string
     ModelObject:
       type: object
       required: [id, name, volumes, instances]
@@ -868,7 +979,8 @@ components:
           type: string
           enum: [none, done]
         stale:
-          description: Whether the project or the presets have changed since.
+          description: >
+            Whether the project's objects, the presets or this plate's layer codes have changed since.
           type: boolean
         project:
           type: string
@@ -898,6 +1010,20 @@ components:
           type: number
         legend:
           $ref: "#/components/schemas/SliceLegend"
+        layer_codes:
+          description: >
+            What the layer slider's menus and tooltips show of the layer codes, from the presets sliced
+            with: the printer's pause and template G-code, and whether the plate prints by object, where
+            the desktop offers no codes.
+          type: object
+          required: [pause_gcode, template_gcode, by_object]
+          properties:
+            pause_gcode:
+              type: string
+            template_gcode:
+              type: string
+            by_object:
+              type: boolean
     GcodeLines:
       type: object
       required: [total, from, lines]

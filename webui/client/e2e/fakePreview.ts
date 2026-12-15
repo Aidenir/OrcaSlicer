@@ -111,6 +111,12 @@ export const SLICE_RESULT = {
     extruder_changes: 0,
     filaments: [{ filament: 0, model: [3.612, 10.77], support: null, flushed: null, tower: null }],
   },
+  layer_codes: { pause_gcode: 'PAUSE', template_gcode: '', by_object: false },
+};
+
+type CustomGCodes = {
+  mode?: string;
+  gcodes: { print_z: number; type: string; extruder: number; color?: string; extra?: string }[];
 };
 
 /**
@@ -124,12 +130,14 @@ export async function fakePreviewServer(page: Page, { objects = true, sliced = t
     toolpathRequests: 0,
     lineRequests: 0,
     result: { ...SLICE_RESULT },
+    /** The bodies of PUT …/custom_gcodes, in order. */
+    codePuts: [] as CustomGCodes[],
   };
   const project = {
     id: '1',
     name: 'Untitled',
     revision: 1,
-    plates: [{ index: 0, offset: [0, 0] }],
+    plates: [{ index: 0, offset: [0, 0], custom_gcodes: { mode: '', gcodes: [] } as CustomGCodes }],
     objects: objects ? [CUBE_OBJECT] : [],
   };
 
@@ -146,6 +154,15 @@ export async function fakePreviewServer(page: Page, { objects = true, sliced = t
   await page.route('**/api/v1/blobs/cube', (route) =>
     route.fulfill({ body: Buffer.from(CUBE), contentType: 'application/octet-stream' }),
   );
+  // A change of the layer codes makes the slice stale, as the server's SliceService::result() says.
+  await page.route('**/api/v1/projects/1/plates/1/custom_gcodes', (route) => {
+    const codes = route.request().postDataJSON() as CustomGCodes;
+    state.codePuts.push(codes);
+    project.plates[0]!.custom_gcodes = codes;
+    project.revision += 1;
+    state.result = { ...state.result, stale: true };
+    return route.fulfill({ json: project });
+  });
   await page.route('**/api/v1/projects/1/plates/1/slice', (route) => {
     if (route.request().method() === 'POST') {
       state.sliceRequests += 1;

@@ -5,6 +5,7 @@
 #include "nanosvg/nanosvgrast.h"
 
 #include "project_test_utils.hpp"
+#include "project/CustomGCodes.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -93,4 +94,31 @@ TEST_CASE("A file that is not a model is refused", "[ProjectService]")
     CHECK_FALSE(server.projects.import_file(id, "broken.stl", "not an STL", error));
     CHECK_FALSE(error.empty());
     CHECK(server.projects.scene(id)->at("objects").empty());
+}
+
+TEST_CASE("Layer codes are read in libslic3r's JSON shape, and malformed ones refused", "[ProjectService]")
+{
+    std::string error;
+    const json  good = json::parse(R"({"mode": "SingleExtruder", "gcodes": [
+        {"print_z": 2.4, "type": "Custom", "extruder": 1, "extra": "M117 Hi"},
+        {"print_z": 0.6, "type": "PausePrint", "extruder": 1}]})");
+    const auto info = Web::parse_custom_gcodes(good, error);
+    REQUIRE(info);
+    CHECK(info->mode == CustomGCode::SingleExtruder);
+    REQUIRE(info->gcodes.size() == 2);
+    CHECK(info->gcodes[0].type == CustomGCode::PausePrint);
+    // The JSON written back is what libslic3r reads.
+    CustomGCode::Info read;
+    read.from_json(Web::custom_gcodes_json(*info));
+    CHECK(read == *info);
+
+    for (const char* bad : {R"([])", R"({"gcodes": {}})", R"({"mode": "Both", "gcodes": []})",
+                            R"({"gcodes": [{"print_z": 1, "type": "Explode", "extruder": 1}]})",
+                            R"({"gcodes": [{"print_z": -1, "type": "Custom", "extruder": 1}]})",
+                            R"({"gcodes": [{"print_z": 1, "type": "Custom", "extruder": 0}]})",
+                            R"({"gcodes": [{"print_z": 1, "type": "Custom", "extruder": 1, "extra": 5}]})"}) {
+        INFO(bad);
+        CHECK_FALSE(Web::parse_custom_gcodes(json::parse(bad), error));
+        CHECK_FALSE(error.empty());
+    }
 }

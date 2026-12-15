@@ -544,3 +544,145 @@ html:not([data-theme='dark']) .gcode-window {
 .tool-position b {
   font-weight: 400;
 }
+
+/* The layer codes (IMSlider::draw_ticks, draw_colored_band) at the slider scale: grey marks either side of
+   the groove, an orange label at the left, the pause or custom icon at the right, and the delete icon on
+   the selected handle's code. The groove shows each filament's layers in its colour. */
+.layer-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: 3px;
+}
+
+.layer-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.layer-tick {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 0;
+  pointer-events: auto;
+}
+
+.layer-tick-line {
+  position: absolute;
+  top: -0.6px;
+  width: 4.8px;
+  height: 0.6px;
+  background: rgb(144 144 144);
+}
+
+/* The groove's centre is 20.4 px from the slider's right; the marks run 8.4 to 13.2 px either side. */
+.layer-tick-left {
+  right: 28.8px;
+}
+
+.layer-tick-right {
+  right: 7.2px;
+}
+
+.layer-tick-label {
+  position: absolute;
+  right: 28.8px;
+  padding: 1.2px 2.4px;
+  font-size: 11px;
+  line-height: 12px;
+  color: #fff;
+  white-space: nowrap;
+  background: rgb(255 111 0);
+  border-radius: 1.2px;
+  transform: translateY(-50%);
+}
+
+.layer-tick-icon {
+  position: absolute;
+  right: 2.4px;
+  transform: translateY(-50%);
+}
+
+.layer-tick-selected .layer-tick-label {
+  z-index: 2;
+}
+
+.layer-tick-hover .layer-tick-line {
+  background: rgb(144 144 144);
+}
+
+.layer-tick-time {
+  position: absolute;
+  right: 36px;
+  padding: 2px 6px;
+  font-size: var(--orca-font-12, 12px);
+  color: #fff;
+  white-space: nowrap;
+  background: rgb(0 0 0 / 70%);
+  border-radius: 3px;
+  transform: translateY(-50%);
+}
+
+/* The delete icon sits where the desktop draws it; its target is the full height, but stops at the
+   groove so as not to cover the handle. */
+.layer-tick-delete {
+  position: absolute;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 16px;
+  height: var(--orca-target);
+  padding: 0 2.4px 0 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translateY(-50%);
+}
+
+/* The button that opens the selected layer's menu, past the end of the handle's label: the visible way
+   to what a right-click on the handle does. */
+.layer-code-button {
+  position: absolute;
+  right: 50px;
+  display: grid;
+  place-items: center;
+  width: var(--orca-target);
+  height: var(--orca-target);
+  padding: 0;
+  background: var(--slider-label-bg);
+  border: 1px solid #cecece;
+  border-radius: 50%;
+  box-shadow: 1.2px 1.2px 0 var(--slider-shadow);
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translateY(-50%);
+}
+
+.layer-code-button:hover,
+.layer-code-button:focus-visible {
+  border-color: var(--orca-accent);
+  outline: none;
+}
+
+.layer-code-dialog-body {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+
+.layer-code-dialog-body textarea,
+.layer-code-dialog-body input {
+  min-width: 320px;
+  padding: 4px 8px;
+  font: inherit;
+  font-family: monospace;
+  color: inherit;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}

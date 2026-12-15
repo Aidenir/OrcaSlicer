@@ -9,6 +9,8 @@ export interface MenuItem {
   /** What the item does, shown as its tooltip (the desktop's menu help string). */
   help?: string;
   icon?: IconName;
+  /** A colour swatch in place of the icon, as the desktop's filament items. */
+  swatch?: string;
   /** The keys that do the same, shown at the right as the desktop shows them. */
   shortcut?: string;
   disabled?: boolean;
@@ -20,6 +22,21 @@ export interface MenuItem {
 }
 
 export type MenuEntry = MenuItem | 'separator';
+
+/** A submenu beside its item, on the left when it would leave the window on the right. */
+function SubMenu({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [left, setLeft] = useState(false);
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect();
+    if (box && box.right > window.innerWidth) setLeft(true);
+  }, []);
+  return (
+    <div ref={ref} className={`context-menu-sub${left ? ' context-menu-sub-left' : ''}`}>
+      {children}
+    </div>
+  );
+}
 
 const items = (root: HTMLElement) =>
   Array.from(root.querySelectorAll<HTMLButtonElement>(':scope > li > [role="menuitem"]:not(:disabled)'));
@@ -100,7 +117,12 @@ function MenuList({
                 entry.onSelect?.();
               }}
             >
-              <span className="context-menu-icon">{entry.icon && <Icon name={entry.icon} size={16} />}</span>
+              <span className="context-menu-icon">
+                {entry.icon && <Icon name={entry.icon} size={16} />}
+                {entry.swatch && (
+                  <span className="context-menu-swatch" style={{ background: entry.swatch }} />
+                )}
+              </span>
               <span className="context-menu-label">{entry.label}</span>
               {entry.shortcut && <span className="context-menu-shortcut">{entry.shortcut}</span>}
               {sub && (
@@ -116,7 +138,7 @@ function MenuList({
               )}
             </button>
             {sub && open === index && (
-              <div className="context-menu-sub">
+              <SubMenu>
                 <MenuList
                   entries={sub}
                   label={entry.label}
@@ -130,7 +152,7 @@ function MenuList({
                         ?.focus();
                   }}
                 />
-              </div>
+              </SubMenu>
             )}
           </li>
         );

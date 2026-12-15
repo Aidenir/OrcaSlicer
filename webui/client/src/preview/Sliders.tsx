@@ -3,6 +3,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEve
 import { useDarkMode } from '../app/theme';
 import { useT } from '../i18n/store';
 import { Icon } from '../ui/Icon';
+import { codeLabel, type Band, type Tick } from './layerCodes';
 import { fractionOf, layerLabel, setHigher, setLower, valueAt, type LayerRange } from './sliders';
 
 /** The wheel's step: 5 with Shift, Ctrl or Cmd (IMSlider::on_mouse_wheel). */
@@ -38,23 +39,43 @@ function useDrag(onValue: (value: number) => void) {
 // higher handle stays a radius above the lower one.
 const RADIUS = 7.2;
 const INSET = 39.6;
+// The groove's ends from the slider's (.layer-groove).
+const GROOVE_INSET = 36;
+
+/** The codes along the layer slider (IMSlider::draw_ticks, draw_colored_band). */
+export interface SliderCodes {
+  ticks: readonly Tick[];
+  bands: readonly Band[];
+  /** A code's tooltip (IMSlider::show_tooltip), empty for none. */
+  tooltip(tick: Tick): string;
+  /** The print's time at the end of a layer, shown over the groove under the pointer. */
+  layerTime(layer: number): string;
+  onDelete(tick: number): void;
+  /** Opens the menu of the selected handle's layer at a point of the page. */
+  onMenu(at: { x: number; y: number }): void;
+}
 
 /**
  * The vertical layer slider at the canvas's right (IMSlider, vertical): two handles for the lowest and
- * highest layer shown, each labelled with its layer and height, or one in one layer mode.
- * Custom G-code marks along the groove (ticks) are left for later; they would sit in `.layer-ticks`.
+ * highest layer shown, each labelled with its layer and height, or one in one layer mode; the layer
+ * codes along the groove, and the menu of the selected handle's layer on a right-click of the handle or
+ * a press of the button beside its label.
  */
 export function LayerSlider({
   range,
   zs,
+  codes,
   onChange,
 }: {
   range: LayerRange;
   zs: ArrayLike<number>;
+  codes?: SliderCodes;
   onChange(range: LayerRange): void;
 }) {
   const { t } = useT();
   const [dragging, setDragging] = useState<'higher' | 'lower'>();
+  // The layer under the pointer over the groove (IMSlider::draw_tick_on_mouse_position).
+  const [hover, setHover] = useState<number>();
   // A handle's centre from the track's top, in pixels, for a layer.
   const trackOf = (e: { currentTarget: EventTarget }) =>
     (e.currentTarget as HTMLElement).closest<HTMLElement>('.layer-slider')!;
@@ -100,6 +121,13 @@ export function LayerSlider({
         drag.end(e);
         setDragging(undefined);
       },
+      // A right-click on a handle opens its layer's menu (IMSlider: MouseClicked[1] on the handle).
+      onContextMenu: (e: React.MouseEvent) => {
+        e.preventDefault();
+        if (!codes) return;
+        if (range.selection !== which && !range.oneLayer) onChange({ ...range, selection: which });
+        codes.onMenu({ x: e.clientX, y: e.clientY });
+      },
     };
     const label = layerLabel(value, zs);
     const place = range.oneLayer ? 'middle' : which === 'higher' ? 'above' : 'below';
@@ -131,6 +159,22 @@ export function LayerSlider({
     );
   };
 
+  // Where a layer sits along the selected handle's part of the groove, as the ticks are drawn there.
+  const which = range.oneLayer ? 'higher' : range.selection;
+  const yOf = (value: number) => {
+    const top = INSET + (which === 'lower' && !range.oneLayer ? RADIUS : 0);
+    return `calc(${top}px + ${1 - fractionOf(value, range.max)} * (100% - ${2 * INSET + (range.oneLayer ? 0 : RADIUS)}px))`;
+  };
+  // The same, from the groove's top, whose ends are GROOVE_INSET inside the slider's.
+  const grooveY = (value: number) => {
+    const top = INSET + (which === 'lower' && !range.oneLayer ? RADIUS : 0) - GROOVE_INSET;
+    const span = 2 * GROOVE_INSET - 2 * INSET - (range.oneLayer ? 0 : RADIUS);
+    return `(${top}px + ${1 - fractionOf(value, range.max)} * (100% + ${span}px))`;
+  };
+  const selected = range[which];
+  const selectedTick = codes?.ticks.find((c) => c.tick === selected);
+  const changes = codes?.ticks.some((c) => c.type === 'ToolChange') ?? false;
+
   const highY = `calc(${INSET}px + ${1 - fractionOf(range.higher, range.max)} * (100% - ${2 * INSET + RADIUS}px))`;
   const lowY = `calc(${INSET + RADIUS}px + ${1 - fractionOf(range.lower, range.max)} * (100% - ${2 * INSET + RADIUS}px))`;
   return (
@@ -138,6 +182,13 @@ export function LayerSlider({
       className="layer-slider"
       data-lower={range.lower}
       data-higher={range.higher}
+      onPointerMove={(e) => {
+        if (!codes || dragging || e.pointerType !== 'mouse') return;
+        const groove = e.currentTarget.querySelector('.layer-groove')!.getBoundingClientRect();
+        const near = Math.abs(e.clientX - (groove.left + groove.width / 2)) <= 13.2;
+        setHover(near ? valueOf(e.currentTarget, pointerY(e.currentTarget, e), which) : undefined);
+      }}
+      onPointerLeave={() => setHover(undefined)}
       onWheel={(e) => {
         const step = wheelStep(e);
         if (!step) return;
@@ -146,14 +197,89 @@ export function LayerSlider({
       }}
       onPointerDown={(e) => {
         // A press on the groove moves the selected handle there (IMSlider's slider_behavior).
-        if (e.button !== 0) return;
+        if (e.button !== 0 || (e.target as Element).closest('button')) return;
         const which = range.oneLayer ? 'higher' : range.selection;
         set(which, valueOf(e.currentTarget, pointerY(e.currentTarget, e), which));
       }}
     >
-      <div className="slider-groove layer-groove" />
-      <div className="layer-ticks" />
-      {!range.oneLayer && (
+      <div className="slider-groove layer-groove">
+        {codes?.bands.map((band) => (
+          <div
+            key={band.from}
+            className="layer-band"
+            style={{
+              // From the groove's top, or the next change, down to this change's layer.
+              top: band.to >= range.max ? 0 : `calc${grooveY(band.to + 1)}`,
+              bottom: band.from <= 0 ? 0 : `calc(100% - ${grooveY(band.from)})`,
+              background: band.color,
+            }}
+          />
+        ))}
+      </div>
+      {codes && (
+        <div className="layer-ticks">
+          {codes.ticks.map((tick) => {
+            const tooltip = codes.tooltip(tick);
+            return (
+              <div
+                key={tick.tick}
+                className={`layer-tick${tick.tick === selected ? ' layer-tick-selected' : ''}`}
+                style={{ top: yOf(tick.tick) }}
+                data-tick={tick.tick}
+                data-type={tick.type}
+                title={tooltip || undefined}
+              >
+                <span className="layer-tick-line layer-tick-left" />
+                <span className="layer-tick-line layer-tick-right" />
+                <span className="layer-tick-label">{t(codeLabel(tick.type))}</span>
+                {tick.tick !== selected && tick.type === 'PausePrint' && (
+                  <Icon name="im_gcode_pause" size={8.4} className="layer-tick-icon" />
+                )}
+                {tick.tick !== selected && (tick.type === 'Custom' || tick.type === 'Template') && (
+                  <Icon name="im_gcode_custom" size={8.4} className="layer-tick-icon" />
+                )}
+              </div>
+            );
+          })}
+          {selectedTick && (
+            <button
+              type="button"
+              className="layer-tick-delete"
+              style={{ top: yOf(selectedTick.tick) }}
+              aria-label={t('Delete')}
+              title={codes.tooltip(selectedTick) || undefined}
+              onClick={() => codes.onDelete(selectedTick.tick)}
+            >
+              <Icon name="im_slider_delete" size={8.4} />
+            </button>
+          )}
+          {hover !== undefined && !dragging && (
+            <div className="layer-tick layer-tick-hover" style={{ top: yOf(hover) }}>
+              <span className="layer-tick-line layer-tick-left" />
+              <span className="layer-tick-line layer-tick-right" />
+              {codes.layerTime(hover) && <span className="layer-tick-time">{codes.layerTime(hover)}</span>}
+            </div>
+          )}
+          <button
+            type="button"
+            className="layer-code-button"
+            // Above the higher handle's label, below the lower one's, above the one layer label.
+            style={{
+              top: `calc(${yOf(selected)} ${range.oneLayer ? '- 32px' : which === 'higher' ? '- 48px' : '+ 48px'})`,
+            }}
+            aria-label={selectedTick ? t('Edit') : t('Add')}
+            title={selectedTick ? t('Edit') : t('Add')}
+            aria-haspopup="menu"
+            onClick={(e) => {
+              const box = e.currentTarget.getBoundingClientRect();
+              codes.onMenu({ x: box.left, y: box.bottom });
+            }}
+          >
+            <Icon name={selectedTick ? 'cog' : 'add'} size={14} />
+          </button>
+        </div>
+      )}
+      {!range.oneLayer && !changes && (
         <div className="slider-fill layer-fill" style={{ top: highY, bottom: `calc(100% - ${lowY})` }} />
       )}
       {range.oneLayer ? handle('higher') : [handle('lower'), handle('higher')]}

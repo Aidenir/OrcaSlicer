@@ -69,6 +69,11 @@ public:
                 Unsaved            unsaved  = Unsaved::Refuse,
                 std::vector<std::string>* modified = nullptr);
 
+    // Sets how many filaments the project uses, as the sidebar's add and remove filament buttons do
+    // (PresetBundle::set_num_filaments): a new slot copies the last one's preset and gets `colour`
+    // ("#RRGGBB") when given.
+    bool set_filament_count(size_t count, const std::string& colour, std::string& error);
+
     // Switches to the printer preset of the selected printer's model with this variant (nozzle), as the
     // sidebar's variant box does. Keeps the selection when it already has this variant. Unsaved changes
     // of the printer are handled as by select(), but cannot be transferred.
