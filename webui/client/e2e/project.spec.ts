@@ -1568,20 +1568,25 @@ test('advanced editing previews a fill locally and submits the two cube triangle
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));
   await page.goto('/');
-  const open = page.getByRole('button', { name: 'Edit model', exact: true });
+  const open = page.getByRole('button', { name: 'Support painting', exact: true });
   await expect(open).toBeDisabled();
   await openMenuOnCube(page);
   await page.keyboard.press('Escape');
+  const plate = page.locator('.plate-canvas');
+  const original = await plate.elementHandle();
+  await page.getByRole('button', { name: 'Measure', exact: true }).click();
+  await expect(page.getByText('20.00 × 20.00 × 20.00')).toBeVisible();
   await open.click();
-  const dialog = page.getByRole('dialog', { name: 'Edit model' });
-  await expect(dialog.getByText('20.00 × 20.00 × 20.00')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Paint', exact: true }).click();
-  await dialog.getByRole('combobox', { name: 'Tool' }).selectOption('1');
-  await dialog.locator('canvas').click();
-  await expect(dialog.getByText('2 edited triangles')).toBeVisible();
+  const panel = page.getByRole('region', { name: 'Support painting' });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.plate-area canvas')).toHaveCount(1);
+  expect(await plate.evaluate((el, node) => el === node, original)).toBe(true);
+  await panel.getByRole('combobox', { name: 'Tool' }).selectOption('1');
+  await plate.click();
+  await expect(panel.getByText('2 edited triangles')).toBeVisible();
   expect(server.ops).toHaveLength(0);
-  await dialog.getByRole('button', { name: 'Apply' }).click();
-  await expect(dialog).toBeHidden();
+  await panel.getByRole('button', { name: 'Apply' }).click();
+  await expect(panel).toBeHidden();
   expect(server.ops).toEqual([
     {
       op: 'object.edit',
@@ -1612,4 +1617,50 @@ test('calibration creates a separate plate with the chosen tower settings', asyn
   await expect
     .poll(() => server.ops)
     .toEqual([{ op: 'plate.calibrate', kind: 'temperature', start: 220, end: 190, step: 5 }]);
+});
+
+test('plate editing switches tools in place and Escape restores the selection', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const panel = page.locator('.edit-panel');
+  for (const name of [
+    'Seam painting',
+    'Fuzzy skin painting',
+    'Color painting',
+    'Text / SVG emboss',
+    'Brim ears',
+    'Mesh operations',
+    'Variable layer height',
+    'Cut',
+  ]) {
+    await button(name).click();
+    await expect(panel).toHaveAccessibleName(name);
+    await expect(button(name)).toHaveAttribute('aria-pressed', 'true');
+  }
+  const height = panel.getByRole('spinbutton', { name: 'Cut height (mm)' });
+  await expect(panel.getByText('12 triangles')).toBeVisible();
+  const bounds = (await page.locator('.plate-canvas').boundingBox())!;
+  const x = bounds.x + bounds.width / 2,
+    y = bounds.y + bounds.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 4, { steps: 2 });
+  await page.mouse.up();
+  await expect(height).not.toHaveValue('10');
+  await height.fill('8');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(page.locator('.plate-view')).toHaveAttribute('data-selected', '0');
+  expect(server.ops).toHaveLength(0);
+  await button('Cut').click();
+  await panel.getByRole('button', { name: 'Perform cut' }).click();
+  await expect
+    .poll(() => server.ops)
+    .toEqual([
+      { op: 'object.edit', object: 0, volume: 0, revision: 1, action: 'cut', axis: 2, height: 10, pins: [] },
+    ]);
 });

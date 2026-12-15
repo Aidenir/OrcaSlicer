@@ -13,6 +13,7 @@ import {
 } from './sceneView';
 
 interface PlateViewProps {
+  onReady(view: SceneView): void;
   bed: Bed;
   plates: Project['plates'];
   /** The plate the user works on, from 0. */
@@ -53,6 +54,7 @@ const PLATE_TIPS: Record<PlateAction, string> = {
 
 /** The plates and objects in 3D (sceneView.ts). */
 export function PlateView({
+  onReady,
   bed,
   plates,
   current,
@@ -77,6 +79,7 @@ export function PlateView({
   useEffect(() => {
     const v = new SceneView(host.current!);
     view.current = v;
+    onReady(v);
     // For end-to-end tests and screenshots: the canvas as an image.
     const el = host.current as HTMLDivElement & {
       snapshot?: () => string;
@@ -94,7 +97,7 @@ export function PlateView({
       v.dispose();
       view.current = null;
     };
-  }, []);
+  }, [onReady]);
 
   useEffect(() => {
     // The desktop names a plate "Untitled" until the user names it.

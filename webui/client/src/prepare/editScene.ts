@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { paintOverlay, type PaintPatch } from './paintOverlay';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { SceneView } from './sceneView';
 import type { ModelObject } from '../api/projects';
 import { geometry } from '../scene/geometry';
 
@@ -10,11 +10,13 @@ export type Preview = {
   patches: Map<number, PaintPatch[]>;
   markers: T.Vector3[];
   plane?: number;
+  movePlane?: (height: number) => void;
   axis: number;
   radii: number[];
   snap: boolean;
   connect: boolean;
   brush: boolean;
+  interactive: boolean;
 };
 
 // Topology uses original indices, while the display mesh needs independent colors per triangle.
@@ -65,7 +67,10 @@ export function stroke(g: T.BufferGeometry, neighbors: number[][], hit: Hit, rad
 }
 
 export async function editScene(
-  canvas: HTMLCanvasElement,
+  view: SceneView,
+  index: number,
+  isolate: boolean,
+  colorHex: string,
   model: ModelObject,
   volume: number,
   signal: AbortSignal,
@@ -84,28 +89,40 @@ export async function editScene(
   const bounds = g.boundingBox!,
     center = bounds.getCenter(new T.Vector3()),
     size = bounds.getSize(new T.Vector3()).length();
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
-  const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(36, 1, size / 1000, size * 100);
-  camera.up.set(0, 0, 1);
-  camera.position.copy(center).add(new T.Vector3(0.9, -1.3, 1.1).multiplyScalar(size));
-  const controls = new OrbitControls(camera, canvas);
-  controls.target.copy(center);
-  controls.update();
-  controls.mouseButtons = { LEFT: T.MOUSE.PAN, RIGHT: T.MOUSE.ROTATE, MIDDLE: T.MOUSE.DOLLY };
-  controls.enablePan = false;
+  const { scene, canvas, camera, render } = view.beginEdit(index, volume, isolate, signal);
   const colors = new T.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 3), 3);
   g.setAttribute('color', colors);
   const material = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.72 });
   const mesh = new T.Mesh(g, material);
-  const light = new T.DirectionalLight(0xffffff, 2);
-  light.position.set(1, -2, 4);
   const overlay = paintOverlay(scene, g, world);
-  scene.add(mesh, light, new T.HemisphereLight(0xffffff, 0xacc2d8, 1.65));
+  scene.add(mesh);
+  const cut = { axis: { value: new T.Vector3() }, offset: { value: 0 }, active: { value: false } };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { cutAxis: cut.axis, cutOffset: cut.offset, cutActive: cut.active });
+    shader.vertexShader =
+      'varying vec3 modelPoint;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nmodelPoint=position;');
+    shader.fragmentShader =
+      'varying vec3 modelPoint; uniform vec3 cutAxis; uniform float cutOffset; uniform bool cutActive;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+      #include <color_fragment>
+      if(cutActive){
+        float d=dot(modelPoint,cutAxis)-cutOffset;
+        diffuseColor.rgb=abs(d)<max(fwidth(d)*1.3,0.02)?vec3(1.):d>0.?vec3(0.,0.6,0.58):vec3(0.82,0.01,0.63);
+      }`,
+      );
+  };
   const plane = new T.Mesh(
-    new T.PlaneGeometry(size * 1.1, size * 1.1),
-    new T.MeshBasicMaterial({ color: 0x00ae81, transparent: true, opacity: 0.46, side: T.DoubleSide }),
+    new T.CircleGeometry(size * 0.62, 64),
+    new T.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+      side: T.DoubleSide,
+    }),
   );
   plane.position.copy(center);
   scene.add(plane);
@@ -119,20 +136,8 @@ export async function editScene(
   );
   scene.add(line);
   line.renderOrder = 2;
-  function render() {
-    renderer.render(scene, camera);
-  }
-  const resize = new ResizeObserver(() => {
-    const { clientWidth: w, clientHeight: h } = canvas;
-    if (!w || !h) return;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h, false);
-    render();
-  });
-  resize.observe(canvas);
-  controls.addEventListener('change', render);
-  let snap = false;
+  let snap = false,
+    interactive = false;
   const ring = new T.RingGeometry(0.92, 1, 48);
   accent.side = T.DoubleSide;
   let brush = false,
@@ -154,26 +159,61 @@ export async function editScene(
       hit.point = vertices.reduce((a, b) => (a.distanceTo(hit.point) < b.distanceTo(hit.point) ? a : b));
     }
     onPick(hit, (radius, fill) => stroke(g, (neighbors ??= neighborhoods(source)), hit, radius, fill));
+    return true;
+  }
+  // Claim only presses that hit the model. The same orbit, pan and zoom controls
+  // remain available around the part throughout the edit.
+  let pointer: number | undefined;
+  let movePlane: Preview['movePlane'];
+  let drag: ((e: PointerEvent) => void) | undefined;
+  // Project one millimetre of travel along the active cut axis onto the screen.
+  // When looking straight down the axis, vertical movement controls depth.
+  function planeDrag(start: PointerEvent, move: (height: number) => void) {
+    const from = plane.position.clone().project(camera);
+    const to = plane.position.clone().add(cut.axis.value).project(camera);
+    const direction = new T.Vector2(
+      ((to.x - from.x) * canvas.clientWidth) / 2,
+      ((from.y - to.y) * canvas.clientHeight) / 2,
+    );
+    const span = bounds.getSize(new T.Vector3()).dot(cut.axis.value);
+    const initial = cut.offset.value - bounds.min.dot(cut.axis.value);
+    if (direction.length() < 0.5) direction.set(0, -canvas.clientHeight / Math.max(1, span));
+    return (event: PointerEvent) => {
+      const delta = new T.Vector2(event.clientX - start.clientX, event.clientY - start.clientY);
+      const value = initial + delta.dot(direction) / direction.lengthSq();
+      move(Number(T.MathUtils.clamp(value, 0.01, span - 0.01).toFixed(2)));
+    };
   }
   canvas.addEventListener(
     'pointerdown',
     (e) => {
-      if (e.button === 0) pick(e);
+      if (!interactive || e.button !== 0 || !pick(e)) return;
+      e.stopImmediatePropagation();
+      pointer = e.pointerId;
+      drag = movePlane ? planeDrag(e, movePlane) : undefined;
+      canvas.setPointerCapture(pointer);
     },
-    { signal },
+    { capture: true, signal },
   );
   canvas.addEventListener(
     'pointermove',
     (e) => {
-      if (brush && e.buttons === 1) pick(e);
+      if (pointer !== e.pointerId || e.buttons !== 1) return;
+      if (drag) drag(e);
+      else if (brush) pick(e);
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    'lostpointercapture',
+    () => {
+      pointer = undefined;
     },
     { signal },
   );
   signal.addEventListener('abort', () => {
-    resize.disconnect();
-    controls.dispose();
     overlay.dispose();
-    renderer.dispose();
+
     for (const item of [
       g,
       material,
@@ -187,7 +227,7 @@ export async function editScene(
     ])
       item.dispose();
   });
-  const base = new T.Color('#90adc0');
+  const base = new T.Color(colorHex);
   const color = new T.Color();
   function paint(face: number, c: T.Color) {
     for (let j = 0; j < 3; j++) colors.setXYZ(3 * face + j, c.r, c.g, c.b);
@@ -198,11 +238,16 @@ export async function editScene(
     overlay.draw(state.patches);
     snap = state.snap;
     brush = state.brush;
+    interactive = state.interactive;
+    movePlane = state.movePlane;
     for (const f of last.keys()) if (!state.colors.has(f)) paint(f, base);
     for (const [f, c] of state.colors) if (c !== last.get(f)) paint(f, color.set(c));
     last = state.colors;
     colors.needsUpdate = true;
     plane.visible = state.plane !== undefined;
+    cut.active.value = plane.visible;
+    cut.axis.value.set(0, 0, 0).setComponent(state.axis, 1);
+    cut.offset.value = bounds.min.getComponent(state.axis) + (state.plane ?? 0);
     plane.position
       .copy(center)
       .setComponent(state.axis, bounds.min.getComponent(state.axis) + (state.plane ?? 0));

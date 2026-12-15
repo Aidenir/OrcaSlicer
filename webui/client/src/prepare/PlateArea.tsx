@@ -1,5 +1,7 @@
 import { CalibrationDialog } from './CalibrationDialog';
-import { EditDialog } from './EditDialog';
+import { EditPanel } from './EditPanel';
+import { EDIT_TOOLS, type EditTool } from './editTools';
+import type { SceneView } from './sceneView';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 
 import { ApiError } from '../api/client';
@@ -130,7 +132,8 @@ export function PlateArea({
   const setMenu = usePrepareSelection((s) => s.setMenu);
   const setObjectsMode = usePrepareSelection((s) => s.setObjectsMode);
   const [calibrating, setCalibrating] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editSession, setEditing] = useState<{ tool: EditTool; object: number; plate: number }>();
+  const [view, setView] = useState<SceneView>();
   const [cloning, setCloning] = useState<number[]>();
   // The object whose number of instances, or name, a dialog asks for, and the one whose split asks
   // whether to keep the pieces' height.
@@ -198,7 +201,10 @@ export function PlateArea({
   // Lay on face offers the faces of one object (GLGizmoFlatten::on_is_activable()).
   const flattened = shownGizmo === 'flatten' && selected.length === 1 ? selected[0] : undefined;
   const faces = useFlattenFaces(id, flattened, project.data?.revision, flattened !== undefined);
-  const toggleGizmo = useCallback((g: Gizmo) => setGizmo((now) => (now === g ? undefined : g)), []);
+  const toggleGizmo = useCallback((g: Gizmo) => {
+    setEditing(undefined);
+    setGizmo((now) => (now === g ? undefined : g));
+  }, []);
 
   const onTransform = useCallback(
     async (kind: Gizmo, instances: InstanceMatrix[]) => {
@@ -230,6 +236,9 @@ export function PlateArea({
   const canRemove = (object: ModelObject | undefined) =>
     !!object && !object.cut && object.instances.length > 1;
   const single = selected.length === 1 ? objects[selected[0]!] : undefined;
+  if (editSession && (editSession.object !== single?.id || editSession.plate !== plate))
+    setEditing(undefined);
+  const editing = editSession?.tool;
   const canAddInstance = canAdd(single);
   const canRemoveInstance = canRemove(single);
   const setInstances = useCallback(
@@ -296,6 +305,12 @@ export function PlateArea({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (e.defaultPrevented) return;
+      if (editing && e.key === 'Escape') {
+        setEditing(undefined);
+        e.preventDefault();
+        return;
+      }
+      if (editing && !GIZMO_KEYS[e.key.toLowerCase()]) return;
       if (target?.closest('input, select, textarea, [contenteditable], dialog, [role="menu"]')) return;
       if (e.key === 'Delete' || e.key === 'Backspace') remove(selected);
       // GLCanvas3D::on_char(): + and − add and remove an instance of the selected object.
@@ -314,7 +329,17 @@ export function PlateArea({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [remove, selected, objects, canAddInstance, canRemoveInstance, setInstances, toggleGizmo, setSelection]);
+  }, [
+    editing,
+    remove,
+    selected,
+    objects,
+    canAddInstance,
+    canRemoveInstance,
+    setInstances,
+    toggleGizmo,
+    setSelection,
+  ]);
 
   const load = (files: FileList | null) => {
     if (files && files.length > 0) importFiles.mutate({ files: Array.from(files), plate });
@@ -530,6 +555,7 @@ export function PlateArea({
       onDrop={onDrop}
     >
       <PlateView
+        onReady={setView}
         bed={bed}
         plates={plates}
         current={plate}
@@ -567,7 +593,14 @@ export function PlateArea({
         />
       </div>
       {/* GLCanvas3D::_init_main_toolbar(), in the desktop's order */}
-      <div className="canvas-toolbar" role="toolbar" aria-label={t('Plate')}>
+      <div
+        className="canvas-toolbar"
+        onWheel={(e) => {
+          if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY;
+        }}
+        role="toolbar"
+        aria-label={t('Plate')}
+      >
         <Tool
           icon={dark ? 'toolbar_open_dark' : 'toolbar_open'}
           label={t('Add')}
@@ -622,20 +655,12 @@ export function PlateArea({
         />
         <span className="canvas-tool-separator" aria-hidden="true" />
         <Tool
-          icon={dark ? 'toolbar_measure_dark' : 'toolbar_measure'}
-          label={t('Edit model')}
-          disabled={busy || !single?.volumes.some((v) => v.type === 'part')}
-          onClick={() => {
-            projectOp.reset();
-            setEditing(true);
-          }}
-        />
-        <Tool
-          icon="tab_calibration_active"
+          icon={dark ? 'tab_calibration_active' : 'calib_sf_inactive'}
           label={t('Calibration')}
           disabled={busy || id === undefined || plates.length >= MAX_PLATES}
           onClick={() => {
             projectOp.reset();
+            setEditing(undefined);
             setCalibrating(true);
           }}
         />
@@ -647,6 +672,20 @@ export function PlateArea({
             pressed={shownGizmo === g.gizmo}
             disabled={!canGizmo(g.gizmo)}
             onClick={() => toggleGizmo(g.gizmo)}
+          />
+        ))}
+        {EDIT_TOOLS.map((item) => (
+          <Tool
+            key={item.name}
+            icon={(dark ? item.icon + '_dark' : item.icon) as IconName}
+            label={t(item.name)}
+            pressed={editing === item}
+            disabled={busy || !single?.instances.length || !single.volumes.some((v) => v.type === 'part')}
+            onClick={() => {
+              projectOp.reset();
+              setGizmo(undefined);
+              setEditing(editing === item ? undefined : { tool: item, object: single!.id, plate });
+            }}
           />
         ))}
         <span className="canvas-tool-separator" aria-hidden="true" />
@@ -752,9 +791,11 @@ export function PlateArea({
       {splitting !== undefined && (
         <KeepZDialog onAnswer={(keep) => split(splitting, keep)} onClose={() => setSplitting(undefined)} />
       )}
-      {editing && single && (
-        <EditDialog
-          key={single.id + '/' + project.data!.revision}
+      {editing && single && view && (
+        <EditPanel
+          view={view}
+          active={editing}
+          key={editing.name + single.id + '/' + project.data!.revision}
           revision={project.data!.revision}
           model={single}
           index={selected[0]!}
@@ -762,8 +803,8 @@ export function PlateArea({
           filaments={filaments}
           busy={busy}
           error={projectOp.error?.message}
-          close={() => setEditing(false)}
-          apply={(op) => run(op, () => setEditing(false))}
+          close={() => setEditing(undefined)}
+          apply={(op) => run(op, () => setEditing(undefined))}
         />
       )}
       {calibrating && (

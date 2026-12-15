@@ -672,6 +672,9 @@ button.object-list-filament {
 }
 
 .canvas-toolbar {
+  max-width: calc(100% - 92px);
+  overflow-x: auto;
+  scrollbar-width: thin;
   position: absolute;
   top: 8px;
   left: 50%;

@@ -1,16 +1,20 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { Vector3 } from 'three';
 import type { ModelObject, ProjectOp } from '../api/projects';
 import type { components } from '../api/schema.gen';
 import { useT } from '../i18n/store';
 import { editScene, type Hit } from './editScene';
 import type { PaintPatch } from './paintOverlay';
+import type { SceneView } from './sceneView';
+import type { EditTool } from './editTools';
 import './edit.css';
 
 const emptyPaint: number[][] = [];
 type Edit = components['schemas']['AdvancedEditOp'];
 type Channel = NonNullable<Edit['channel']>;
 type Props = {
+  view: SceneView;
+  active: EditTool;
   model: ModelObject;
   index: number;
   revision: number;
@@ -21,46 +25,28 @@ type Props = {
   close: () => void;
   apply: (op: ProjectOp) => void;
 };
-const tools = ['Measure', 'Cut', 'Paint', 'Emboss', 'Mesh', 'Brim ears', 'Layer height'] as const;
-type Tool = (typeof tools)[number];
-
-export function EditDialog(props: Props) {
+export function EditPanel(props: Props) {
   const { t } = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [volume, setVolume] = useState(() => props.model.volumes.findIndex((v) => v.type === 'part'));
-  const [tool, setTool] = useState<Tool>('Measure');
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
   return (
-    <dialog
-      className="clone-dialog edit-model"
-      ref={dialog}
-      onClose={props.close}
-      aria-label={t('Edit model')}
-    >
-      <header className="dialog-header">
-        <h2>{t('Edit model')}</h2>
-        <select aria-label={t('Part')} value={volume} onChange={(e) => setVolume(+e.target.value)}>
-          {props.model.volumes.map(
-            (v, i) =>
-              v.type === 'part' && (
-                <option key={i} value={i}>
-                  {v.name || props.model.name}
-                </option>
-              ),
-          )}
-        </select>
+    <section className="edit-panel" aria-label={t(props.active.name)}>
+      <header>
+        <strong>{t(props.active.name)}</strong>
+        {props.model.volumes.filter((v) => v.type === 'part').length > 1 && (
+          <select aria-label={t('Part')} value={volume} onChange={(e) => setVolume(+e.target.value)}>
+            {props.model.volumes.map(
+              (v, i) =>
+                v.type === 'part' && (
+                  <option key={i} value={i}>
+                    {v.name || props.model.name}
+                  </option>
+                ),
+            )}
+          </select>
+        )}
       </header>
-      <nav>
-        {tools.map((name) => (
-          <button type="button" key={name} onClick={() => setTool(name)} aria-pressed={name === tool}>
-            {t(name)}
-          </button>
-        ))}
-      </nav>
-      <Workspace key={volume} {...props} volume={volume} tool={tool} />
-    </dialog>
+      <Workspace key={volume} {...props} volume={volume} />
+    </section>
   );
 }
 
@@ -74,11 +60,15 @@ function Workspace({
   error,
   close,
   apply,
-  tool,
+  active,
+  view,
   volume,
-}: Props & { volume: number; tool: Tool }) {
+}: Props & { volume: number }) {
   const { t } = useT();
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const tool = active.tool;
+  const channel: Channel = active.tool === 'Paint' ? active.channel : 'support';
+  const isolate = tool === 'Paint' || tool === 'Cut';
+  const [connectors, setConnectors] = useState(false);
   const [scene, setScene] = useState<Awaited<ReturnType<typeof editScene>>>();
   const [failure, setFailure] = useState('');
   const part = model.volumes[volume]!;
@@ -97,7 +87,8 @@ function Workspace({
     const p = model.profile ?? [];
     return Array.from({ length: Math.max(0, p.length / 2 - 2) }, (_, i) => [p[4 + i * 2]!, p[5 + i * 2]!]);
   });
-  const [channel, setChannel] = useState<Channel>('support');
+  const baseColor =
+    tool === 'Paint' ? '#90adc0' : (colors[Math.max(0, part.extruder - 1)] ?? colors[0] ?? '#f2754e');
   const [state, setState] = useState(1);
   const [fill, setFill] = useState(false);
   const [precise, setPrecise] = useState(true);
@@ -118,7 +109,7 @@ function Workspace({
     const { x, y } = hit.point;
     if (tool === 'Measure') setPoints((old) => (old.length === 3 ? [hit.point] : [...old, hit.point]));
     if (tool === 'Emboss') setAnchor(hit);
-    if (tool === 'Cut')
+    if (tool === 'Cut' && connectors)
       setPins((old) => [
         ...old,
         [
@@ -144,7 +135,9 @@ function Workspace({
   });
   useEffect(() => {
     const abort = new AbortController();
-    editScene(canvas.current!, model, volume, abort.signal, (hit, select) => pick(hit, select))
+    editScene(view, index, isolate, baseColor, model, volume, abort.signal, (hit, select) =>
+      pick(hit, select),
+    )
       .then((view) => {
         if (!view || abort.signal.aborted) return;
         setScene(view);
@@ -152,7 +145,7 @@ function Workspace({
       })
       .catch((e: Error) => setFailure(e.message));
     return () => abort.abort();
-  }, [model, volume]);
+  }, [view, index, isolate, baseColor, model, volume]);
   const painted = part.painting?.[channel] ?? emptyPaint;
   useEffect(() => {
     if (!scene) return;
@@ -213,10 +206,29 @@ function Workspace({
       colors: palette,
       patches,
       plane: tool === 'Cut' ? z : undefined,
+      movePlane: tool === 'Cut' && !connectors ? setZ : undefined,
       connect: tool === 'Measure',
       brush: tool === 'Paint' && !fill,
+      interactive: tool !== 'Mesh' && tool !== 'Layer height',
     });
-  }, [scene, changes, channel, colors, painted, tool, points, pins, ears, z, box, anchor, fill, axis, snap]);
+  }, [
+    scene,
+    changes,
+    channel,
+    colors,
+    painted,
+    tool,
+    points,
+    pins,
+    ears,
+    z,
+    box,
+    anchor,
+    fill,
+    axis,
+    snap,
+    connectors,
+  ]);
   const field = (
     label: string,
     value: number,
@@ -319,17 +331,34 @@ function Workspace({
             value={z}
             onChange={(e) => setZ(+e.target.value)}
           />
-          <p>{t('Click the part to project a connector onto the cut plane.')}</p>
-          {field('Radius (mm)', radius, setRadius, 0.25, 50, 0.05)}
-          {field('Depth (mm)', depth, setDepth, 0.25, 50, 0.05)}
-          <label>
-            {t('Loose dowel')}
-            <input type="checkbox" checked={loose} onChange={(e) => setLoose(e.target.checked)} />
-          </label>
-          <span>
-            {pins.length} {t(pins.length === 1 ? 'connector' : 'connectors')} · 0.15 mm {t('clearance')}
-          </span>
-          {reset('Remove last', () => setPins(pins.slice(0, -1)))}
+          {!connectors && <p>{t('Drag the model to move the cut plane.')}</p>}
+          <div className="cut-halves">
+            <span>{t('Upper part')}</span>
+            <span>{t('Lower part')}</span>
+          </div>
+          <div className="edit-row">
+            {reset(connectors ? 'Done' : 'Add connectors', () => setConnectors(!connectors))}
+            {reset('Reset', () => {
+              setPins([]);
+              setZ(Number((cutSpan / 2).toFixed(2)));
+              setConnectors(false);
+            })}
+          </div>
+          {connectors && (
+            <>
+              <p>{t('Click the part to project a connector onto the cut plane.')}</p>
+              {field('Radius (mm)', radius, setRadius, 0.25, 50, 0.05)}
+              {field('Depth (mm)', depth, setDepth, 0.25, 50, 0.05)}
+              <label>
+                {t('Loose dowel')}
+                <input type="checkbox" checked={loose} onChange={(e) => setLoose(e.target.checked)} />
+              </label>
+              <span>
+                {pins.length} {t(pins.length === 1 ? 'connector' : 'connectors')} · 0.15 mm {t('clearance')}
+              </span>
+              {reset('Remove last', () => setPins(pins.slice(0, -1)))}
+            </>
+          )}
         </>
       ) : (
         <p>{t('Cut requires a single part and instance.')}</p>
@@ -340,22 +369,6 @@ function Workspace({
       valid = edited > 0;
       panel = (
         <>
-          <label>
-            {t('Painting')}
-            <select
-              value={channel}
-              onChange={(e) => {
-                setChannel(e.target.value as Channel);
-                setChanges([]);
-                setState(1);
-              }}
-            >
-              <option value="support">{t('Support')}</option>
-              <option value="seam">{t('Seam')}</option>
-              <option value="fuzzy">{t('Fuzzy skin')}</option>
-              <option value="material">{t('Filament')}</option>
-            </select>
-          </label>
           <label>
             {t('Tool')}
             <select value={Number(fill)} onChange={(e) => setFill(Boolean(+e.target.value))}>
@@ -582,16 +595,9 @@ function Workspace({
         if (edit && valid && !busy) apply(edit);
       }}
     >
-      <div className="edit-body">
-        <div className="edit-view">
-          <canvas ref={canvas} />
-          <small>{t('Right-drag to rotate · Scroll to zoom')}</small>
-        </div>
-        <aside>
-          <strong>{t(tool)}</strong>
-          {panel}
-          {(failure || error) && <p role="alert">{failure || error}</p>}
-        </aside>
+      <div className="edit-fields">
+        {panel}
+        {(failure || error) && <p role="alert">{failure || error}</p>}
       </div>
       <footer className="dialog-buttons">
         <span>
@@ -603,11 +609,11 @@ function Workspace({
             className="dialog-button dialog-button-ok"
             disabled={!valid || busy || !scene}
           >
-            {t('Apply')}
+            {t(tool === 'Cut' ? 'Perform cut' : 'Apply')}
           </button>
         )}
         <button type="button" className="dialog-button" onClick={close}>
-          {t('Close')}
+          {t(edit ? 'Cancel' : 'Close')}
         </button>
       </footer>
     </form>

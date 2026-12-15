@@ -164,6 +164,41 @@ export class SceneView {
   private generation = 0;
   private readonly outline = new SelectionOutline();
   private selected = false;
+  private editing?: { object: number; volume: number; isolate: boolean };
+
+  // The tool draws its working copy in world coordinates with the plate's existing camera.
+  // Keep the source meshes mounted so closing the tool restores the scene immediately.
+  beginEdit(object: number, volume: number, isolate: boolean, signal: AbortSignal) {
+    const group = new THREE.Group();
+    this.scene.add(group);
+    this.editing = { object, volume, isolate };
+    this.cancelLongPress();
+    this.down = undefined;
+    this.updateEditVisibility();
+    signal.addEventListener('abort', () => {
+      this.scene.remove(group);
+      this.editing = undefined;
+      this.updateEditVisibility();
+    });
+    return {
+      scene: group,
+      canvas: this.renderer.domElement,
+      camera: this.rig.camera,
+      render: () => this.render(),
+    };
+  }
+
+  private updateEditVisibility() {
+    for (const d of this.drawn) for (const mesh of d.group.children) this.showSource(mesh);
+    this.placeCorners();
+    this.render();
+  }
+
+  private showSource(mesh: THREE.Object3D) {
+    const e = this.editing;
+    const { object, instance, volume } = mesh.userData;
+    mesh.visible = !e || (!e.isolate && !(object === e.object && instance === 0 && volume === e.volume));
+  }
   private down: { x: number; y: number; button: number } | undefined;
   private longPress = 0;
   private readonly transform: TransformControls;
@@ -277,7 +312,7 @@ export class SceneView {
     canvas.addEventListener('pointerleave', this.pointerLeave);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('dblclick', (e) => {
-      if (!this.transform.dragging) this.onDoublePick(this.pick(e));
+      if (!this.editing && !this.transform.dragging) this.onDoublePick(this.pick(e));
     });
     this.resize = new ResizeObserver(() => this.layout());
     this.resize.observe(host);
@@ -360,7 +395,7 @@ export class SceneView {
             new THREE.Vector3(...(instance.bbox.max as [number, number, number])),
           ),
         });
-        for (const volume of object.volumes) {
+        for (const [volumeIndex, volume] of object.volumes.entries()) {
           const filament = Math.max(1, volume.extruder);
           const color = new THREE.Color(colors[filament - 1] || colors[0] || '#f2754e');
           const material = new THREE.MeshPhongMaterial({
@@ -378,6 +413,8 @@ export class SceneView {
               mesh.matrix.copy(matrix(volume.transform));
               mesh.userData.object = index;
               mesh.userData.instance = instanceIndex;
+              mesh.userData.volume = volumeIndex;
+              this.showSource(mesh);
               if (selected.has(index)) mesh.layers.enable(SELECTED_LAYER);
               group.add(mesh);
               this.render();
@@ -404,7 +441,7 @@ export class SceneView {
     const box = new THREE.Box3();
     for (const d of this.drawn)
       if (objects.has(d.object)) box.union(delta ? d.bbox.clone().applyMatrix4(delta) : d.bbox);
-    this.corners.visible = !box.isEmpty();
+    this.corners.visible = !this.editing && !box.isEmpty();
     if (box.isEmpty()) return;
     const size = box.getSize(new THREE.Vector3()).multiplyScalar(0.2);
     const points: number[] = [];
@@ -668,7 +705,7 @@ export class SceneView {
 
   private draw() {
     this.renderer.render(this.scene, this.rig.camera);
-    if (this.selected) this.outline.render(this.renderer, this.scene, this.rig.camera);
+    if (this.selected && !this.editing) this.outline.render(this.renderer, this.scene, this.rig.camera);
   }
 
   private pick(e: {
@@ -750,6 +787,7 @@ export class SceneView {
   };
 
   private readonly pointerDown = (e: PointerEvent) => {
+    if (this.editing) return;
     this.cancelLongPress();
     // A press on a gizmo's handle drags it, and picks nothing.
     this.down =
@@ -797,6 +835,7 @@ export class SceneView {
   };
 
   private readonly pointerMove = (e: PointerEvent) => {
+    if (this.editing) return;
     if (this.rotating) {
       this.rotate.drag(this.raycaster(e).ray);
       this.pivot.quaternion.copy(this.rotate.rotation());
@@ -859,6 +898,7 @@ export class SceneView {
   };
 
   private readonly pointerUp = (e: PointerEvent) => {
+    if (this.editing) return;
     this.cancelLongPress();
     if (this.rotating) {
       this.rotating = false;

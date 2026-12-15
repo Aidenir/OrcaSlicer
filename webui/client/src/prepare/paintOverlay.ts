@@ -4,7 +4,7 @@ export type PaintPatch = { color: string; vertices?: number[]; sphere?: number[]
 
 // Before Apply, clip each touched face against the brush sphere in the fragment
 // shader. After Apply the server provides the actual TriangleSelector leaves.
-export function paintOverlay(scene: T.Scene, g: T.BufferGeometry, world: T.Matrix4) {
+export function paintOverlay(scene: T.Group, g: T.BufferGeometry, world: T.Matrix4) {
   const material = new T.ShaderMaterial({
     side: T.DoubleSide,
     depthWrite: false,

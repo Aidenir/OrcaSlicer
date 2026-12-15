@@ -1,80 +1,78 @@
-.edit-model {
-  width: min(980px, 94vw);
-  max-height: 94vh;
+.edit-panel {
+  position: absolute;
+  right: 12px;
+  top: 56px;
+  width: min(302px, calc(100% - 24px));
+  max-height: calc(100% - 68px);
+  overflow: auto;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-separator);
+  border-radius: 5px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 18%);
+  font-size: 12px;
 }
-.edit-model .dialog-header,
-.edit-model nav,
-.edit-model label,
-.profile-row {
+.edit-panel header,
+.edit-panel label,
+.edit-row,
+.profile-row,
+.cut-halves {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.edit-model .dialog-header select {
-  max-width: 60%;
+.edit-panel header {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--orca-separator);
+  font-size: 13px;
 }
-.edit-model nav {
-  padding: 0 14px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--orca-separator-strong);
+.edit-panel header select {
+  max-width: 50%;
 }
-.edit-model nav button {
-  border: 0;
-  border-bottom: 3px solid transparent;
-  color: inherit;
-  background: transparent;
-  padding: 10px 6px;
-  cursor: pointer;
-}
-.edit-model nav button[aria-pressed='true'] {
-  color: var(--orca-accent);
-  border-color: currentColor;
-  font-weight: 600;
-}
-.edit-body {
-  display: grid;
-  grid-template-columns: 1fr minmax(255px, 31%);
-  height: clamp(340px, 56vh, 620px);
-}
-.edit-view {
-  background: linear-gradient(145deg, #edf2f5, #c5d3dc);
-  min-width: 0;
-  position: relative;
-}
-.edit-view canvas {
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  cursor: crosshair;
-  touch-action: none;
-}
-.edit-view small {
-  position: absolute;
-  left: 16px;
-  bottom: 12px;
-  color: #374854;
-  pointer-events: none;
-}
-.edit-model aside {
+.edit-fields {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 20px;
-  overflow: auto;
+  gap: 9px;
+  padding: 12px;
 }
-.edit-model aside > strong:first-child {
-  font-size: 17px;
-}
-.edit-model aside p {
-  line-height: 1.55;
+.edit-fields p {
+  line-height: 1.45;
   margin: 0;
 }
-.edit-model [role='alert'] {
+.edit-panel .dialog-buttons {
+  padding: 8px 10px;
+  gap: 6px;
+}
+.edit-panel .dialog-button {
+  font-size: 12px;
+  padding: 4px 8px;
+  min-width: 0;
+}
+.edit-panel footer span {
+  font-size: 11px;
+}
+.cut-halves {
+  border-block: 1px solid var(--orca-separator);
+  padding: 10px 0;
+}
+.cut-halves span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 5px;
+  background: #00c7c4;
+}
+.cut-halves span + span::before {
+  background: #e200ca;
+}
+.edit-panel [role='alert'] {
   color: #cc4433;
 }
-.edit-model input,
-.edit-model select {
+.edit-panel input,
+.edit-panel select {
   min-width: 0;
   max-width: 100%;
   padding: 5px;
@@ -84,26 +82,19 @@
   color: inherit;
   accent-color: var(--orca-accent);
 }
-.edit-model label input[type='number'] {
+.edit-panel label input[type='number'] {
   width: 90px;
 }
-.edit-model label select {
+.edit-panel label select {
   max-width: 62%;
 }
-.edit-model output {
+.edit-panel output {
   font-variant-numeric: tabular-nums;
   font-size: 15px;
 }
-.edit-model footer span {
+.edit-panel footer span {
   margin-right: auto;
   align-self: center;
-}
-@media (max-width: 680px) {
-  .edit-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: 48% 52%;
-    height: 60vh;
-  }
 }
 .calibration {
   width: min(410px, 94vw);
@@ -133,4 +124,17 @@
 }
 .calibration [role='alert'] {
   color: #cc4433;
+}
+
+.plate-area {
+  container-type: inline-size;
+}
+@container (max-width:660px) {
+  .edit-panel {
+    top: auto;
+    bottom: 8px;
+    right: 8px;
+    max-height: 39%;
+    width: calc(100% - 16px);
+  }
 }

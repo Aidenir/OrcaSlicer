@@ -238,28 +238,32 @@ of M5.
 
 ## Advanced editing in Prepare
 
-Select one object and choose **Edit model** (the ruler in the plate toolbar). Pick a part from
-the dropdown. Right-drag to rotate and scroll to zoom. The view uses the first instance, and
-edits to the part apply to all its instances. **Apply** creates one undo step. Close discards
-unapplied changes.
+Select one object and click its tool in the plate toolbar. The controls open over the
+plate, and the camera stays where you left it. Drag empty space to orbit, right-drag to
+pan and scroll to zoom. Cut and painting temporarily isolate the active part. For
+multi-part models, choose the part in the panel. The first instance is the editing
+reference and changes to a part affect all its instances. Applying a change creates
+one undo step. Escape or clicking the active tool again cancels the pending edit.
 
 - **Measure** shows the part dimensions. Click two points for distance and XYZ differences,
   or a third for the angle at the second point. Enable vertex snapping for exact corners.
 - **Cut** takes a single part with one instance. Choose X, Y or Z and the distance from the
-  part's minimum on that axis. Click to project connector centers onto the plane. Each click
+  part's minimum on that axis, or drag the model to move the plane. Choose **Add connectors**
+  and click to project connector centers onto the plane. Each click
   uses the current radius, insertion depth and dowel setting. A fixed pin stays on the lower
   piece. A loose dowel prints separately and has a socket in each piece. Socket clearance
   is 0.15 mm radially. Check the resulting placement and arrange the plate if needed.
-- **Paint** previews support, seam, fuzzy skin or filament assignments. The brush splits
+- The **Support painting**, **Seam painting**, **Fuzzy skin painting** and **Color painting**
+  tools preview their assignments on the part. The brush splits
   triangles by default. Turn off splitting to paint whole triangles, or use Fill for a
   connected flat surface. Green enforces and red blocks. Apply before changing channels.
-  Reopen Paint to inspect the saved facets. Slice the plate to check the resulting paths.
-- **Emboss** adds raised text or SVG artwork on the plane of a clicked face. Engrave adds
+  Reopen the tool to inspect the saved facets. Slice the plate to check the resulting paths.
+- **Text / SVG emboss** adds raised text or SVG artwork on the plane of a clicked face. Engrave adds
   a negative volume. Text uses the bundled HarmonyOS Sans font. SVG input is limited to 256 KiB.
-- **Mesh** can simplify to a target triangle count or repair a part. Union, Difference and
+- **Mesh operations** can simplify to a target triangle count or repair a part. Union, Difference and
   Intersection use another volume in the same object and consume that volume on success.
 - **Brim ears** projects clicks to the bed. Set the radius before placing each ear.
-- **Layer height** interpolates between rows in ascending Z order using the first nozzle's
+- **Variable layer height** interpolates between rows in ascending Z order using the first nozzle's
   layer height limits. Clear the rows and apply to return to the preset.
 
 **Calibration** in the plate toolbar creates a separate plate on a flat-bed printer. Flow
