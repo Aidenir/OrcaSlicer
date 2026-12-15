@@ -190,6 +190,42 @@ export function useSlicePlate() {
   });
 }
 
+/** Build once per slice. Check the final response too, in case the slice changed during export. */
+export function useExportSlicedPlate() {
+  return useMutation({
+    retry: false,
+    mutationFn: async ({ id, plate, slice }: { id: string; plate: number; slice: string }) => {
+      const path = { id, plate: plate + 1, slice };
+      const { job } = await unwrap(
+        api.POST('/api/v1/projects/{id}/plates/{plate}/sliced/{slice}', { params: { path } }),
+      );
+      let name = 'plate_' + path.plate + '.gcode.3mf';
+      for (;;) {
+        const status = await unwrap(api.GET('/api/v1/jobs/{id}', { params: { path: { id: job } } }));
+        if (status.state === 'done') {
+          const result = status.result as { name?: string } | undefined;
+          if (result?.name) name = result.name;
+          break;
+        }
+        if (status.state !== 'running') throw new Error(status.error ?? 'Export cancelled.');
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      const blob = await unwrap(
+        api.GET('/api/v1/projects/{id}/plates/{plate}/sliced/{slice}', {
+          params: { path },
+          parseAs: 'blob',
+        }),
+      );
+      const a = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    },
+  });
+}
+
 /** Where the G-code of a plate's latest slice downloads from. */
 export function gcodeUrl(id: string, plate: number): string {
   return `${import.meta.env.BASE_URL}api/v1/projects/${encodeURIComponent(id)}/plates/${plate + 1}/gcode`;

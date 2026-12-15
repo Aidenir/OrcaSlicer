@@ -87,6 +87,7 @@ const job = (state: string, percent: number, message: string, extra: object = {}
 });
 
 const RESULT = {
+  slice_id: 'cube-slice',
   state: 'done',
   stale: false,
   project: '1',
@@ -836,4 +837,51 @@ test('reviews a plate, refuses changed slices and queues all reviewed plates tog
     expect.objectContaining({ plate: 0, items: [first] }),
     expect.objectContaining({ plate: null, items: [first, second] }),
   ]);
+});
+
+test('exports the current slice as a 3MF and reports a stale slice', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  let stale = false;
+  let polls = 0;
+  await page.route('**/api/v1/projects/1/plates/1/sliced/cube-slice', (route) => {
+    if (stale)
+      return route.fulfill({
+        status: 409,
+        json: { error: 'slice_changed', message: 'Slice the plate again before exporting.' },
+      });
+    if (route.request().method() === 'POST') return route.fulfill({ status: 202, json: { job: '88' } });
+    return route.fulfill({
+      body: 'PK',
+      contentType: 'model/3mf',
+      headers: { 'Content-Disposition': 'attachment; filename="cube_plate_1.gcode.3mf"' },
+    });
+  });
+  await page.route('**/api/v1/jobs/88', (route) =>
+    route.fulfill({
+      json: {
+        id: '88',
+        state: ++polls === 1 ? 'running' : 'done',
+        result: { name: 'cube_plate_1.gcode.3mf' },
+      },
+    }),
+  );
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.screenshot({ path: 'test-results/export-menu.png' });
+  await page.getByRole('menuitemradio', { name: 'Export plate sliced file' }).click();
+  const button = group.getByRole('button', { name: 'Export plate sliced file' });
+  const download = page.waitForEvent('download');
+  await button.click();
+  await expect(group.getByRole('button', { name: /Exporting sliced file/ })).toBeDisabled();
+  expect((await download).suggestedFilename()).toBe('cube_plate_1.gcode.3mf');
+  expect(polls).toBe(2);
+  stale = true;
+  await button.click();
+  await expect(page.getByRole('alert')).toContainText('Slice the plate again');
+  await page.screenshot({ path: 'test-results/sliced-export.png' });
+  await page.getByRole('alert').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

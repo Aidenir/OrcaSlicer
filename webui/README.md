@@ -92,6 +92,24 @@ after decoding a report. It does not exercise the LAN transport, plugin or print
   library filenames in the data directory's `plugins/` folder. This check does not download,
   verify or load a library.
 
+### Export a sliced plate
+
+After slicing, choose **Export plate sliced file** from the print menu, then press the button
+to download a `.gcode.3mf`. The server uses OrcaSlicer's 3MF writer and keeps the original
+plate number. Only the chosen plate's G-code is included. Each archive contains slice and
+filament information, first-layer bounds, a checksum and two sizes of thumbnail. The server
+renders the thumbnail from the part meshes and their assigned colors without a display.
+Painted regions and filament changes are not represented in this thumbnail.
+
+The first export starts an `export_3mf` job. Further exports of the same slice reuse the file.
+Changing the model, plate codes or preset invalidates the corresponding download. Export
+does not send a command to a printer.
+
+To exercise the API after building `orca-server`, run
+`python3 webui/tests/project/test_sliced_archive.py` from the repository root. Set
+`ORCA_SERVER_BIN` for a non-default build location. The test starts an isolated loopback
+server, selects the bundled P2S profile and checks two plates. No printer or plugin is needed.
+
 ### Print queue
 
 To enable **Print plate** and **Print all**, pass `--print-queue /path/to/queue` and configure a

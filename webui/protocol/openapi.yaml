@@ -1031,6 +1031,52 @@ paths:
                 $ref: "#/components/schemas/SliceResult"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/plates/{plate}/sliced/{slice}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+      - name: slice
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: exportSlicedPlate
+      summary: Prepare a .gcode.3mf for the current printable slice.
+      responses:
+        "202":
+          description: Job of kind export_3mf. Download the file after the job finishes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: { type: string }
+        "409":
+          description: Missing, changed or unprintable slice
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      operationId: downloadSlicedPlate
+      summary: Download a prepared .gcode.3mf attachment.
+      responses:
+        "200":
+          description: Sliced plate archive
+          content:
+            model/3mf:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Slice no longer current
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/projects/{id}/plates/{plate}/gcode:
     parameters:
       - $ref: "#/components/parameters/ProjectId"

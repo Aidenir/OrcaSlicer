@@ -1,6 +1,9 @@
 # The slicing service: a plate sliced as a job, its G-code and toolpaths (/api/v1/projects/{id}/plates/…).
 add_library(orca_web_slicing STATIC
     SliceService.cpp
+    SlicedArchive.cpp
+    ../ported/PlateBounds.cpp
+    SlicedArchive.hpp
     SliceService.hpp
     )
 target_include_directories(orca_web_slicing PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)

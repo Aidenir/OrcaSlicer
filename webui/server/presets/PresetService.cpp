@@ -922,6 +922,13 @@ void PresetService::local_toggles(DynamicPrintConfig config, json& result) const
     process_toggles(*m_bundle, config, result, false);
 }
 
+DynamicPrintConfig PresetService::export_config(std::string& printer_type) const
+{
+    std::lock_guard lock(m_mutex);
+    printer_type = m_bundle->printers.get_edited_preset().get_printer_type(m_bundle.get());
+    return m_bundle->full_config_secure();
+}
+
 DynamicPrintConfig PresetService::full_config() const
 {
     std::lock_guard lock(m_mutex);

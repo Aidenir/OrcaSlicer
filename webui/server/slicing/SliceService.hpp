@@ -37,6 +37,9 @@ public:
     // Starts slicing; returns the job's id, or nothing with the reason in `error`.
     std::optional<std::string> start(const std::string& project, int plate, std::string& error);
 
+    // A cached, per-slice .gcode.3mf, written on demand as an export job.
+    std::string export_archive(const std::string& project, int plate, const std::string& slice);
+
     // The latest result of a plate: {"state": "none"} or the job's result with "stale" set when the
     // project or the presets have changed since.
     nlohmann::json result(const std::string& project, int plate) const;

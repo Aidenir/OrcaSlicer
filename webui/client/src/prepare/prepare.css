@@ -1328,3 +1328,20 @@ button.object-list-filament {
 .print-review section p {
   margin: 4px 0 12px;
 }
+
+.archive-error {
+  position: fixed;
+  top: 44px;
+  right: 12px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  max-width: min(440px, 85vw);
+  white-space: normal;
+  background: var(--orca-window-bg);
+  color: var(--orca-text);
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 6px;
+}

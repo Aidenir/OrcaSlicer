@@ -129,6 +129,8 @@ public:
 
     // The config to slice with: the selected presets merged.
     DynamicPrintConfig full_config() const;
+    // The desktop's export config omits the physical printer's connection settings.
+    DynamicPrintConfig export_config(std::string& printer_type) const;
     void local_toggles(DynamicPrintConfig config, nlohmann::json& result) const;
     // Counts the changes of the selection and of the installed printers, so that a slice can tell
     // whether it was made with the presets selected now.
