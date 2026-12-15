@@ -1988,3 +1988,52 @@ test('phone Home exposes install and opens a fresh project', async ({ page }) =>
   await page.getByRole('button', { name: 'New project' }).click();
   await expect(page.locator('.plate-view')).toBeVisible();
 });
+
+test('Bambu plate stays uniform above the vendor mesh as the camera tilts', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await fakeServer(page, {
+    ...PRESETS,
+    printer: { ...PRESETS.printer, model: { vendor: 'BBL', id: 'P2S', name: 'Bambu Lab P2S', cover: false } },
+    bed: {
+      ...PRESETS.bed,
+      area: [
+        [0, 0],
+        [256, 0],
+        [256, 256],
+        [0, 256],
+      ],
+      height: 256,
+    },
+  });
+  const model = page.waitForResponse('**/beds/BBL/bbl-3dp-X1.stl');
+  await page.goto('/');
+  const response = await model;
+  expect(response.ok()).toBe(true);
+  expect(await response.finished()).toBeNull();
+  const canvas = page.locator('.plate-canvas');
+  await canvas.waitFor();
+  const box = (await canvas.boundingBox())!;
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 6, y + box.height * 0.07, { steps: 5 });
+  await page.mouse.up();
+  await canvas.screenshot({ path: 'test-results/bambu.png' });
+  // Only surface (red 65) and grid (76) belong in the centre. The lit STL
+  // is brighter and used to break through in camera-dependent bands.
+  const check = () =>
+    canvas.evaluate((el: HTMLCanvasElement) => {
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      const size = Math.floor(Math.min(el.width, el.height) * 0.32);
+      ctx.canvas.width = ctx.canvas.height = size;
+      ctx.drawImage(el, (size - el.width) / 2, (size - el.height) / 2);
+      const pixels = ctx.getImageData(0, 0, size, size).data;
+      let bright = 0;
+      for (let i = 0; i < pixels.length; i += 4) if (pixels[i]! > 80) bright++;
+      return bright / (size * size);
+    });
+  expect(await check()).toBeLessThan(0.001);
+  await page.getByRole('button', { name: 'Orthographic' }).click();
+  expect(await check()).toBeLessThan(0.001);
+});

@@ -8,6 +8,15 @@ const root = import.meta.env.BASE_URL + 'beds/';
 const models = new Map<string, Promise<THREE.BufferGeometry>>();
 const images = new Map<string, Promise<THREE.Texture>>();
 
+// The grid needs a small depth bias on the printable surface. Apply the same
+// slope factor to the STL beneath it, or tilting the camera can push the
+// surface behind the model. Extra depth units keep the model behind at a distance.
+export const bedSurfaceOffset = {
+  polygonOffset: true,
+  polygonOffsetFactor: 1,
+  polygonOffsetUnits: 1,
+};
+
 export function decorateBed(key: string, group: THREE.Group, box: THREE.Box2, render: () => void) {
   const assets = beds[key];
   if (!assets) return;
@@ -23,7 +32,15 @@ export function decorateBed(key: string, group: THREE.Group, box: THREE.Box2, re
         g.computeBoundingBox();
         const bounds = g.boundingBox!;
         const origin = bounds.getCenter(new THREE.Vector3());
-        const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x555859, roughness: 0.9 }));
+        const mesh = new THREE.Mesh(
+          g,
+          new THREE.MeshStandardMaterial({
+            color: 0x555859,
+            roughness: 0.9,
+            ...bedSurfaceOffset,
+            polygonOffsetUnits: bedSurfaceOffset.polygonOffsetUnits + 2,
+          }),
+        );
         mesh.position.set(center.x - origin.x, center.y - origin.y, -bounds.max.z - 0.1);
         mesh.userData.plate = group.userData.plate;
         group.add(mesh);

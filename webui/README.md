@@ -381,6 +381,7 @@ presets before slicing, particularly if the bed dimensions differ.
 
 Use the cube or **View** list at the bottom right for axis views. Switch between perspective
 and orthographic projection there. The canvas uses bundled vendor bed assets where available.
+The grid and printable surface stay above the bed model as you orbit the camera.
 Hover over a model to highlight it. Drag on the bed to move it, or use M for axis handles,
 R for rotation, S for scaling and F to lay a face on the bed. The status bar's **Notifications**
 panel shows recent jobs, warnings and errors.
