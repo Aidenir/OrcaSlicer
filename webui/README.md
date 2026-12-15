@@ -255,7 +255,9 @@ before changing browser, device or server address.
 
 Open `/prepare` to work on the server project. The touch layout activates up to
 760 CSS pixels wide on any screen and up to 1180 pixels when a coarse pointer
-such as a touchscreen is available. In landscape on a phone, swipe vertically
+such as a touchscreen is available. Tall portrait touchscreens that report a
+tablet width (for example, a 980px browser layout on a phone) scale the controls
+to fit a 390px layout. In landscape on a phone, swipe vertically
 through the toolbar at the left. The active tool's numeric panel sits to the right.
 In portrait, the numeric controls sit below the model.
 
@@ -266,7 +268,8 @@ snaps the turn from the start of each drag to 15° by default. Choose Free, 5°,
 30°, 45° or 90°. The absolute and relative fields accept precise angles.
 
 Drag empty space to orbit. Pan and zoom with two fingers or use the four-arrow button
-to pan one-handed. Reset view fits the plates. Prepare and Preview share the camera.
+to pan one-handed. **Reset view** fits the plates and looks down from a higher
+angle on narrow portrait screens. Prepare and Preview share the camera.
 
 **Settings** opens on Process in Prepare. Switch to Filament or Printer and back
 without losing your process search. In Preview, Settings opens on Summary with

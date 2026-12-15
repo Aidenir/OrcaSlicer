@@ -394,7 +394,10 @@ test("right-clicking an object opens the desktop's object menu", async ({ page }
   await expect(menu.getByRole('menuitem', { name: 'Center' })).toBeDisabled();
   await expect(menu.getByRole('menuitem', { name: 'Drop' })).toBeDisabled();
 
-  await menu.getByRole('menuitem', { name: 'Transform' }).click();
+  const item = menu.getByRole('menuitem', { name: 'Transform' });
+  await item.hover();
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+  await item.click();
   const transform = page.getByRole('menu', { name: 'Transform' });
   await expect(transform).toContainText('Mirror:');
   await transform.getByRole('menuitem', { name: 'Along Y Axis' }).click();
@@ -2036,4 +2039,59 @@ test('Bambu plate stays uniform above the vendor mesh as the camera tilts', asyn
   expect(await check()).toBeLessThan(0.001);
   await page.getByRole('button', { name: 'Orthographic' }).click();
   expect(await check()).toBeLessThan(0.001);
+});
+
+test.describe('Wide mobile viewport', () => {
+  test.use({
+    viewport: { width: 390, height: 812 },
+    colorScheme: 'dark',
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 2,
+  });
+  test('keeps phone-sized controls when the browser reports a tablet width', async ({ page }) => {
+    // Simulate a browser ignoring width=device-width on a 390px phone.
+    await page.route('**/prepare', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        body: (await response.text()).replace(/<meta name="viewport"[^>]*>/, ''),
+      });
+    });
+    const server = await fakeServer(page);
+    server.project.objects.push(object('cube.stl', 125, 125, 0));
+    await page.goto('/prepare');
+    const plate = page.locator('.plate-view');
+    await expect(plate).toHaveAttribute('data-objects', '1');
+    const reset = page.getByRole('button', { name: 'Reset view' });
+    await reset.tap();
+    await page.screenshot({ path: 'test-results/wide-phone.png' });
+    await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).tap();
+    const menu = page.getByRole('menu', { name: 'OrcaSlicer' });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    expect(
+      Math.abs((await menu.boundingBox())!.y - (await page.locator('.topbar').boundingBox())!.height),
+    ).toBeLessThan(5);
+    const language = menu.getByRole('menuitem', { name: 'Language', exact: true });
+    await language.tap();
+    await expect(language).toHaveAttribute('aria-expanded', 'true');
+    await language.tap();
+    await expect(language).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Escape');
+    const settings = page.getByRole('button', { name: 'Settings', exact: true });
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    expect((await settings.boundingBox())!.height).toBeGreaterThan(94);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(980);
+    await settings.tap();
+    await expect(page.getByRole('slider', { name: 'Layer height slider', exact: true })).toBeInViewport();
+    await page.locator('.mobile-settings').tap();
+    await expect
+      .poll(async () => {
+        if (!(await plate.getAttribute('data-selected'))) await plate.tap();
+        return plate.getAttribute('data-selected');
+      })
+      .toBe('0');
+    await page.getByRole('button', { name: /^Rotate \[/ }).tap();
+    await expect(page.getByRole('button', { name: '30°', exact: true })).toBeInViewport({ ratio: 1 });
+  });
 });

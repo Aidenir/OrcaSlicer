@@ -525,7 +525,24 @@
   .prepare .canvas-tool:disabled .mobile-caption {
     opacity: 0.55;
   }
-  @media (min-width: 600px) {
+  /* Some phone browsers request a 980px layout and shrink it to the
+     screen. Scale the controls on tall touch displays, keeping the canvas
+     in pointer coordinates for orbit, picking and gizmos. */
+  @media (any-pointer: coarse) and (min-width: 600px) and (max-aspect-ratio: 3/5) {
+    .shell {
+      --phone-scale: tan(atan2(100vw, 390px));
+      zoom: var(--phone-scale);
+      height: calc(100dvh / var(--phone-scale));
+    }
+    .plate-view {
+      zoom: calc(1 / var(--phone-scale));
+    }
+    .shell dialog[open] {
+      max-width: calc(96vw / var(--phone-scale));
+      max-height: calc(94dvh / var(--phone-scale));
+    }
+  }
+  @media (min-width: 600px) and ((aspect-ratio > 3/5) or (not (any-pointer: coarse))) {
     .shell .topbar-tab {
       font-size: 13px;
       flex: 1;
@@ -598,7 +615,7 @@
       max-height: calc(100% - 174px);
     }
   }
-  @media (min-width: 600px) and (orientation: portrait) {
+  @media (min-width: 600px) and (orientation: portrait) and (aspect-ratio > 3/5) {
     .prepare .plate-area:has(.manipulation-panel, .edit-panel) {
       --side: 0px;
     }

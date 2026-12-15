@@ -53,6 +53,8 @@ export class CameraRig {
   }
   setTouchZoom(enabled: boolean) {
     this.controls.zoomToCursor = enabled;
+    // Keep a short swipe from turning the bed edge-on.
+    this.controls.rotateSpeed = enabled ? 0.55 : 1;
   }
   readonly controls: OrbitControls;
   /** The plates this view was framed for. */
@@ -160,11 +162,13 @@ export class CameraRig {
     const centre = box.getCenter(new THREE.Vector3());
     // The plates' diagonal, with room above them for the objects.
     const size = box.getSize(new THREE.Vector3()).length() * 0.85;
-    const distance = ((size / span) * 0.9) / Math.min(1, this.aspect);
-    // From the front and above, as the desktop's default view.
-    this.camera.position
-      .copy(centre)
-      .add(new THREE.Vector3(0, -0.72, 0.7).normalize().multiplyScalar(distance));
+    const portrait = this.aspect < 0.75;
+    const distance = ((size / span) * (portrait ? 0.95 : 0.9)) / Math.min(1, this.aspect);
+    // A steeper initial view makes better use of a portrait screen.
+    const direction = portrait
+      ? new THREE.Vector3(0, -0.5, Math.sqrt(0.75))
+      : new THREE.Vector3(...directions.default);
+    this.camera.position.copy(centre).add(direction.normalize().multiplyScalar(distance));
     if (this.orthographic) this.camera.zoom = 2 / (span * distance);
     this.camera.near = distance / 100;
     this.camera.far = distance * 20;
