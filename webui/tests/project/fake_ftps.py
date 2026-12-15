@@ -7,21 +7,26 @@ import subprocess
 import threading
 
 
+def make_tls_context(directory):
+    root = Path(directory)
+    cert, key = root / "test.pem", root / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                    "-subj", "/CN=093TESTP2S", "-addext", "subjectAltName=DNS:093TESTP2S",
+                    "-days", "1", "-out", cert, "-keyout", key],
+                   check=True, stderr=subprocess.PIPE)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    return tls, cert.name
+
+
 class FakeStorage:
     def __init__(self, directory):
-        root = Path(directory)
-        cert, key = root / "test.pem", root / "key.pem"
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-                        "-subj", "/CN=TESTP2S", "-addext", "subjectAltName=DNS:TESTP2S",
-                        "-days", "1", "-out", cert, "-keyout", key],
-                       check=True, stderr=subprocess.PIPE)
-        self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        self.tls.load_cert_chain(cert, key)
+        self.tls, ca = make_tls_context(directory)
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.listener.settimeout(45)
         self.config = dict(ip="127.0.0.1", port=self.listener.getsockname()[1],
-                           serial="TESTP2S", name="Test storage", model_id="N7",
-                           ca_file=cert.name, access_code="testonly")
+                           serial="093TESTP2S", name="Test storage", model_id="N7",
+                           ca_file=ca, access_code="testonly")
         self.data = bytearray()
         self.filename = None
         self.error = None

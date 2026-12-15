@@ -123,7 +123,7 @@ paths:
       summary: Read-only device snapshots. Replay devices are always marked as simulated.
       responses:
         "200":
-          description: Empty unless a replay is active
+          description: Empty unless a LAN monitor or replay is active
           content:
             application/json:
               schema:
@@ -1473,6 +1473,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AmsSlot"
+        connection:
+          type: string
+          enum: [connecting, waiting, online, offline, refused]
+        firmware: { type: string }
         gcode_state: { type: string }
         nozzle_diameter: { type: number }
         hms:

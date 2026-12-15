@@ -70,6 +70,7 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `--listen host:port` | `127.0.0.1:8080`. The server has no login yet (M9-1), so listen on other addresses only on a network you trust. |
 | `--datadir dir` | `OrcaSlicer-web` in the per-user config directory (`~/.config` on Linux, `%APPDATA%` on Windows). It has the desktop's datadir layout, so it can also point at the desktop's datadir, but not while the desktop app is running. |
 | `--resources dir` | `resources` beside the binary's directory, else the source tree's. |
+| `--bambu-monitor file` | Read-only LAN reports for one Bambu printer using MQTT over TLS. Disabled by default. |
 | `--bambu-storage file` | Private JSON configuration for a single Bambu LAN FTPS destination. Disabled by default. |
 | `--bambu-replay file` | Read a local JSON fixture to simulate Bambu status reports. Off by default. |
 | `--print-queue dir` | Existing directory watched by a local G-code print service. Disabled by default. |
@@ -92,6 +93,27 @@ after decoding a report. It does not exercise the LAN transport, plugin or print
 - `GET /api/v1/bambu/plugin` lists the desktop's supported plugin versions and matching
   library filenames in the data directory's `plugins/` folder. This check does not download,
   verify or load a library.
+
+### Monitor a LAN printer
+
+Use `--bambu-monitor /private/printer.json` with the same private file format as
+[printer storage](#send-to-printer-storage). The monitor is independent of upload
+permission. Specify both flags to enable both features. Choose one status source,
+either LAN monitoring or replay. The API has no login, so limit access to trusted users.
+
+Open **Device** for a read-only view. The server verifies the printer certificate
+against the configured CA and serial before subscribing to the printer's report topic.
+It connects to the configured IPv4 address on port 8883 (optional integer `mqtt_port`).
+It sends no printer commands. Firmware must allow local MQTT and publish status reports
+without a request. Missing values stay unknown. OTA firmware versions appear when
+reported. HMS descriptions use the bundled English catalog for the serial prefix
+when available. The monitor clears its snapshot on disconnect and retries after
+five seconds. A refused login or subscription requires a configuration or permission
+change and a server restart. On 90 seconds of silence the server reconnects.
+
+Run `python3 webui/tests/project/test_lan_monitor.py` against the built server
+with the OpenSSL CLI available. The tests use a temporary loopback MQTT broker,
+a test certificate and synthetic reports. Physical LAN firmware behavior is unverified.
 
 ### Monitor a simulation
 

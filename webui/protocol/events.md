@@ -88,3 +88,8 @@ snapshot. This happens on replay restart. The client applies consecutive events 
 the Device tab and print review cache, and reloads the snapshot for a revision gap.
 An explicit empty `hms` list clears prior alerts. Each alert contains the desktop's
 16-digit hexadecimal code and severity, with a description when a catalog matches.
+
+For a configured LAN monitor, events use `id: "lan"` and `simulated: false`.
+The connection moves from `connecting` to `waiting` after subscription, then
+`online` on a recognized report. A disconnect (`offline`) or permission failure
+(`refused`) replaces the previous readings. A version report can add `firmware`.

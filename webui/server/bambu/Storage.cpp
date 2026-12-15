@@ -10,7 +10,7 @@
 
 namespace Slic3r { namespace Web {
 
-BambuStorage::BambuStorage(const std::filesystem::path& file)
+BambuLanConfig::BambuLanConfig(const std::filesystem::path& file)
 {
     namespace fs = std::filesystem;
 #ifndef _WIN32
@@ -32,6 +32,14 @@ BambuStorage::BambuStorage(const std::filesystem::path& file)
         m_code.empty() || m_code.find_first_of("\r\n\0", 0, 3) != std::string::npos)
         throw std::invalid_argument("Invalid storage configuration.");
     m_port = port.get<int>();
+    const auto mqtt_port = config.value("mqtt_port", nlohmann::json(8883));
+    if (!mqtt_port.is_number_integer() || mqtt_port < 1 || mqtt_port > 65535)
+        throw std::invalid_argument("Invalid MQTT port.");
+    m_mqtt_port = mqtt_port.get<int>();
+}
+
+BambuStorage::BambuStorage(const std::filesystem::path& file) : BambuLanConfig(file)
+{
     static const auto init = curl_global_init(CURL_GLOBAL_DEFAULT);
     if (init != CURLE_OK)
         throw std::runtime_error("Cannot initialize FTPS.");

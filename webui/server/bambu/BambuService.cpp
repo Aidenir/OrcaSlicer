@@ -150,6 +150,35 @@ json BambuService::check_mapping(const json& plan, const json& request)
     return {{"simulated", true}, {"plates", plates}};
 }
 
+static std::map<std::string, std::string> hms_messages(const std::filesystem::path& resources, const std::string& catalog)
+{
+    // Only the three-character catalog identifier is needed, never a printer serial.
+    std::map<std::string, std::string> messages;
+
+    if (!catalog.empty()) {
+        if (catalog.size() != 3 || catalog.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos)
+            throw std::invalid_argument("Invalid HMS catalog.");
+        std::ifstream file(resources / "hms" / ("hms_en_" + catalog + ".json"));
+        if (!file)
+            return {};
+        const auto data = json::parse(file);
+        for (const auto& entry : data.at("data").at("device_hms").at("en"))
+            if (entry.contains("ecode") && entry.at("ecode").is_string() && entry.contains("intro") && entry.at("intro").is_string())
+                messages.emplace(entry.at("ecode").get<std::string>(), entry.at("intro").get<std::string>());
+    }
+    return messages;
+}
+
+static void describe_alerts(json& patch, const std::map<std::string, std::string>& messages)
+{
+    if (patch.contains("hms"))
+        for (auto& alert : patch.at("hms")) {
+            const auto message = messages.find(alert.at("code").get<std::string>());
+            if (message != messages.end())
+                alert["message"] = message->second;
+        }
+}
+
 void BambuService::load_replay(const std::filesystem::path& file)
 {
     std::ifstream in(file);
@@ -158,29 +187,13 @@ void BambuService::load_replay(const std::filesystem::path& file)
         !m_models.contains(fixture.at("model_id").get<std::string>()) ||
         !fixture.contains("reports") || !fixture.at("reports").is_array() || fixture.at("reports").empty())
         throw std::invalid_argument("Expected a known model_id and a non-empty reports array.");
-    // Only the three-character catalog identifier is needed, never a printer serial.
-    std::map<std::string, std::string> messages;
-    const auto catalog = fixture.value("hms_catalog", std::string());
-    if (!catalog.empty()) {
-        if (catalog.size() != 3 || catalog.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos)
-            throw std::invalid_argument("Invalid HMS catalog.");
-        std::ifstream file(m_resources / "hms" / ("hms_en_" + catalog + ".json"));
-        const auto data = json::parse(file);
-        for (const auto& entry : data.at("data").at("device_hms").at("en"))
-            if (entry.contains("ecode") && entry.at("ecode").is_string() && entry.contains("intro") && entry.at("intro").is_string())
-                messages.emplace(entry.at("ecode").get<std::string>(), entry.at("intro").get<std::string>());
-    }
+    const auto messages = hms_messages(m_resources, fixture.value("hms_catalog", std::string()));
     json frames = json::array();
     for (const auto& report : fixture.at("reports")) {
         auto patch = bambu_status_patch(report);
         if (patch.empty())
             throw std::invalid_argument("Expected print.push_status with recognized fields.");
-        if (patch.contains("hms"))
-            for (auto& alert : patch.at("hms")) {
-                const auto message = messages.find(alert.at("code").get<std::string>());
-                if (message != messages.end())
-                    alert["message"] = message->second;
-            }
+        describe_alerts(patch, messages);
         frames.push_back(std::move(patch));
     }
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -191,6 +204,35 @@ void BambuService::load_replay(const std::filesystem::path& file)
     m_frames = std::move(frames);
     m_next = 0;
     m_paused_state.clear();
+}
+
+void BambuService::configure_lan(const std::string& model, const std::string& name, const std::string& catalog)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_models.contains(model) || !m_device.is_null())
+        throw std::invalid_argument("Expected one known LAN printer.");
+    m_messages = hms_messages(m_resources, catalog);
+    m_device = {{"id", "lan"}, {"simulated", false}, {"model_id", model}, {"name", name},
+                {"state", {{"connection", "connecting"}}}, {"revision", 0}};
+}
+
+void BambuService::connection(const std::string& status)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_device.at("state").value("connection", "") != status)
+        publish({{"connection", status}}, true);
+}
+
+bool BambuService::receive_report(const json& report)
+{
+    auto patch = bambu_status_patch(report);
+    if (patch.empty())
+        return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    describe_alerts(patch, m_messages);
+    patch["connection"] = "online";
+    publish(patch);
+    return true;
 }
 
 bool BambuService::advance()
@@ -217,14 +259,14 @@ void BambuService::publish(const json& patch, bool replace)
     state.update(diff);
     const auto revision = m_device.at("revision").get<size_t>() + 1;
     m_device["revision"] = revision;
-    m_events.publish("bambu.status", {{"id", "replay"}, {"simulated", true}, {"revision", revision},
+    m_events.publish("bambu.status", {{"id", m_device.at("id")}, {"simulated", m_device.at("simulated")}, {"revision", revision},
                                       {"replace", replace}, {"patch", diff}});
 }
 
 void BambuService::control_replay(const std::string& action, const json& revision)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_device.is_null() || !revision.is_number_integer() || m_device.at("revision") != revision)
+    if (m_device.is_null() || !m_device.at("simulated").get<bool>() || !revision.is_number_integer() || m_device.at("revision") != revision)
         throw std::invalid_argument("The simulation changed. Review the current state.");
     const auto state = m_device.at("state").value("gcode_state", "");
     if (action == "restart") {

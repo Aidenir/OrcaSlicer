@@ -90,9 +90,35 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
     [t('Bed'), 'monitor_bed_temp', state.bed_temper, state.bed_target_temper],
     [t('Chamber'), 'monitor_frame_temp', state.chamber_temper, undefined],
   ] as const;
+  const connectionLabels = {
+    connecting: t('Connecting...'),
+    waiting: t('Waiting for printer reports'),
+    online: t('Online'),
+    offline: t('Offline'),
+    refused: t('Connection refused'),
+  };
   const units = [...new Set(state.slots?.map((slot) => Math.floor(slot.slot / 4)))];
   return (
     <>
+      {state.connection === 'refused' && (
+        <section role="alert">
+          {t(
+            'The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.',
+          )}
+        </section>
+      )}
+      {state.connection === 'offline' && (
+        <section role="alert">
+          {t(
+            'No printer reports. Check LAN connectivity, the printer serial and the trusted certificate. Retrying automatically.',
+          )}
+        </section>
+      )}
+      {state.firmware && (
+        <span>
+          {t('Firmware')} · {state.firmware}
+        </span>
+      )}
       <section className="device-overview">
         {!missing && (
           <img
@@ -104,7 +130,11 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
         )}
         <div>
           <div className="device-heading">
-            <h2>{labels[status] ?? (status || t('Waiting for status'))}</h2>
+            <h2>
+              {state.connection && state.connection !== 'online'
+                ? connectionLabels[state.connection]
+                : (labels[status] ?? (status || t('Waiting for status')))}
+            </h2>
             <strong>{state.percent === undefined ? '—' : state.percent + '%'}</strong>
           </div>
           <progress value={state.percent ?? 0} max={100} aria-label={t('Print progress')} />
@@ -260,7 +290,7 @@ export function DevicePage() {
             <section className="device-empty">
               <Icon name="monitor_none_printer" size={96} />
               <h2>{t('No printer status available')}</h2>
-              <p>{t('Start the server with --bambu-replay to monitor a simulated printer.')}</p>
+              <p>{t('Use --bambu-monitor for LAN status or --bambu-replay for a simulation.')}</p>
               <p>{t('Storage-only connections do not report printer status.')}</p>
             </section>
           )}
@@ -268,7 +298,7 @@ export function DevicePage() {
             <>
               <div className="device-heading">
                 <h1>{device.name ?? device.model_id}</h1>
-                {device.simulated && <strong>{t('Simulation')}</strong>}
+                <strong>{device.simulated ? t('Simulation') : t('LAN') + ' · ' + t('Read only')}</strong>
               </div>
               <Monitor key={device.id} device={device} refresh={() => void devices.refetch()} />
             </>

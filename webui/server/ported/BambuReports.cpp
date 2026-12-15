@@ -113,6 +113,19 @@ static json health_messages(const json& items)
 json bambu_status_patch(const json& report)
 {
     json patch = json::object();
+    // MachineObject::parse_version prefers the OTA module. Never expose module serials.
+    const auto info = report.find("info");
+    if (info != report.end() && info->contains("command") && info->at("command") == "get_version" &&
+        info->contains("module") && info->at("module").is_array()) {
+        for (const auto& module : info->at("module")) {
+            if (!module.contains("name") || module.at("name") != "ota" ||
+                !module.contains("sw_ver") || !module.at("sw_ver").is_string())
+                continue;
+            const auto version = module.at("sw_ver").get<std::string>();
+            if (!version.empty() && version.size() <= 32 && version.find_first_not_of("0123456789.") == std::string::npos)
+                patch["firmware"] = version;
+        }
+    }
     const auto it = report.find("print");
     if (it == report.end() || !it->is_object() || !it->contains("command") || it->at("command") != "push_status")
         return patch;

@@ -1154,3 +1154,43 @@ test('monitors printer reports and clears old fields when a simulation restarts'
   await expect(main.getByRole('alert')).toHaveCount(0);
   await expect(main.getByText('AMS 2')).toHaveCount(0);
 });
+
+test('keeps LAN status read-only and removes stale readings on disconnect', async ({ page }) => {
+  const server = await fakeServer(page);
+  const device = {
+    id: 'lan',
+    model_id: 'N7',
+    name: 'Studio P2S',
+    revision: 1,
+    simulated: false,
+    state: {
+      connection: 'online',
+      firmware: '01.02.03.04',
+      gcode_state: 'RUNNING',
+      percent: 42,
+      nozzle_temper: 206,
+    },
+  };
+  await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [device] }));
+  await page.route('**/api/v1/bambu/plugin', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/bambu/models/N7/image', (route) => route.fulfill({ status: 404 }));
+  await page.goto('/device');
+  const main = page.getByRole('main');
+  await expect(main.getByText('LAN · Read only')).toBeVisible();
+  await expect(main.getByText(/01.02.03.04/)).toBeVisible();
+  await expect(main.getByText('42%')).toBeVisible();
+  await expect(main.getByRole('button', { name: /^(Pause|Stop|Restart simulation)$/ })).toHaveCount(0);
+  await server.emit({
+    type: 'bambu.status',
+    seq: 1,
+    data: { id: 'lan', revision: 2, replace: true, patch: { connection: 'offline' } },
+  });
+  await expect(main.getByRole('alert')).toContainText('Retrying automatically');
+  await expect(main.getByText('42%')).toHaveCount(0);
+  await server.emit({
+    type: 'bambu.status',
+    seq: 2,
+    data: { id: 'lan', revision: 3, replace: true, patch: { connection: 'refused' } },
+  });
+  await expect(main.getByRole('alert')).toContainText('refused LAN access');
+});
