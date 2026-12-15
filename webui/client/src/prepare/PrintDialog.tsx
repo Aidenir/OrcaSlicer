@@ -133,7 +133,28 @@ export function PrintDialog({
             )}
             {!plan.items.length && <p>{t('No printable objects.')}</p>}
             {plan.items.map((item) => (
-              <section key={item.plate}>
+              <section key={item.plate} className="print-review-plate">
+                {item.has_thumbnail && item.slice_id && (
+                  <img
+                    key={item.slice_id}
+                    src={
+                      '/api/v1/projects/' +
+                      encodeURIComponent(id) +
+                      '/plates/' +
+                      (item.plate + 1) +
+                      '/sliced/' +
+                      encodeURIComponent(item.slice_id) +
+                      '/thumbnail'
+                    }
+                    alt={t('Plate') + ' ' + (item.plate + 1)}
+                    width={64}
+                    height={64}
+                    loading="lazy"
+                    onError={(event) => {
+                      event.currentTarget.hidden = true;
+                    }}
+                  />
+                )}
                 <strong>
                   {t('Plate')} {item.plate + 1}
                 </strong>
@@ -144,6 +165,9 @@ export function PrintDialog({
                 ) : (
                   <p>
                     {item.name} · {shortTime(item.time ?? 0)}
+                    {item.weight_g !== undefined && ' · ' + item.weight_g.toFixed(2) + ' g'}
+                    {!!item.nozzle_diameters?.length &&
+                      ' · ' + t('Nozzle') + ' ' + item.nozzle_diameters.join(' / ') + ' mm'}
                   </p>
                 )}
                 {item.warnings?.map((warning, index) => (

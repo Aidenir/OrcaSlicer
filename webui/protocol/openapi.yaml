@@ -1214,6 +1214,27 @@ paths:
                 $ref: "#/components/schemas/SliceResult"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/plates/{plate}/sliced/{slice}/thumbnail:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+      - name: slice
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getSlicedThumbnail
+      summary: Small image of the reviewed slice. Does not require 3MF export.
+      responses:
+        "200":
+          description: Plate preview
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        "404":
+          description: No image for this slice
+        "409":
+          description: Missing or changed slice
   /api/v1/projects/{id}/plates/{plate}/sliced/{slice}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1683,6 +1704,8 @@ components:
               plate: { type: integer }
               name: { type: string }
               time: { type: number }
+              has_thumbnail: { type: boolean }
+              weight_g: { type: number }
               nozzle_diameters:
                 type: array
                 items: { type: number }
@@ -1774,6 +1797,7 @@ components:
             Whether the G-code may be printed or exported: false when its paths go beyond the plate or its
             height, or a filament can't be printed, as the desktop decides.
           type: boolean
+        has_thumbnail: { type: boolean }
         nozzle_diameters:
           type: array
           items: { type: number }

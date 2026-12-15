@@ -82,6 +82,12 @@ class SlicedArchive(unittest.TestCase):
             plate = f"{project}/plates/{index}"
             result = self.run_job(plate + "/slice")
             url = plate + "/sliced/" + result["slice_id"]
+            preview = self.api(url + "/thumbnail")
+            self.assertTrue(preview.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(int.from_bytes(preview[16:20], "big"), 144)
+            with self.assertRaises(HTTPError) as wrong:
+                self.api(plate + "/sliced/unknown/thumbnail")
+            self.assertEqual(wrong.exception.code, 409)
             self.assertEqual(self.run_job(url)["name"], result["gcode_name"] + ".3mf")
             data = self.api(url)
             self.assertEqual(self.api(url), data)
@@ -109,6 +115,10 @@ class SlicedArchive(unittest.TestCase):
                 self.assertTrue(filament.get("tray_info_idx").startswith("G"))
                 self.assertEqual(bounds["filament_colors"], [filament.get("color")])
         plan = self.api(project + "/print-plan", {"plate": None})
+        for item in plan["items"]:
+            self.assertTrue(item["has_thumbnail"])
+            self.assertGreater(item["weight_g"], 0)
+            self.assertEqual(item["nozzle_diameters"], [0.4])
         self.assertNotIn("storage", plan)
         upload = project + "/bambu/upload"
         single = self.api(project + "/print-plan", {"plate": 1})
@@ -150,6 +160,9 @@ class SlicedArchive(unittest.TestCase):
         with self.assertRaises(HTTPError) as failed:
             self.api(url)
         self.assertEqual(failed.exception.code, 409)
+        with self.assertRaises(HTTPError) as old_image:
+            self.api(url + "/thumbnail")
+        self.assertEqual(old_image.exception.code, 409)
         with self.assertRaises(HTTPError) as stale:
             self.api(check, request)
         self.assertEqual(stale.exception.code, 409)

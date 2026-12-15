@@ -3,6 +3,7 @@
 #include "libslic3r/Color.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/GCode/GCodeStatistics.hpp"
+#include "libslic3r/GCode/Thumbnails.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/Utils.hpp"
@@ -61,9 +62,8 @@ std::shared_ptr<ArchiveMetadata> archive_metadata(Print& print, GCodeProcessorRe
 namespace {
 
 // A headless orthographic preview. ThumbnailData uses bottom-up RGBA, like the desktop framebuffer.
-void render_plate(ThumbnailData& image, const Model& model, const std::vector<std::string>& colors, JobContext& ctx)
+void render_plate(ThumbnailData& image, const Model& model, const std::vector<std::string>& colors, JobContext& ctx, int side)
 {
-    constexpr int side = 512;
     image.set(side, side);
     std::vector<float> depth(side * side, -std::numeric_limits<float>::infinity());
     const Vec3d eye = Vec3d(1, -2, 1.6).normalized();
@@ -138,6 +138,17 @@ void render_plate(ThumbnailData& image, const Model& model, const std::vector<st
 
 } // namespace
 
+// Render while the slice still owns its model, without building a 3MF just to review a plate.
+std::string review_thumbnail(const Model& model, const DynamicPrintConfig& config, JobContext& ctx)
+{
+    ThumbnailData preview;
+    render_plate(preview, model, config.option<ConfigOptionStrings>("filament_colour")->values, ctx, 144);
+    auto png = GCodeThumbnails::compress_thumbnail(preview, GCodeThumbnailsFormat::PNG);
+    if (!png || !png->data || !png->size)
+        return {};
+    return {static_cast<const char*>(png->data), png->size};
+}
+
 void write_sliced_archive(const std::string& path, const std::string& gcode, int plate, const ArchiveMetadata& metadata,
                           Model& model, DynamicPrintConfig& config, const DynamicPrintConfig& overrides,
                           const std::string& printer, JobContext& ctx)
@@ -177,7 +188,7 @@ void write_sliced_archive(const std::string& path, const std::string& gcode, int
             info.filament_id = catalog.at("filaments").at(info.filament_id).value("bambu_id", info.filament_id);
     }
     ctx.progress(15, "Rendering plate thumbnail");
-    render_plate(data.plate_thumbnail, model, colors, ctx);
+    render_plate(data.plate_thumbnail, model, colors, ctx, 512);
     StoreParams params;
     params.model = &model;
     params.config = &config;

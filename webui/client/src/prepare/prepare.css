@@ -1387,3 +1387,13 @@ button.object-list-filament {
   width: auto;
   min-width: 72px;
 }
+
+.print-review-plate {
+  display: flow-root;
+}
+.print-review-plate img {
+  float: inline-start;
+  margin-inline-end: 14px;
+  border-radius: 6px;
+  background: var(--orca-panel-bg);
+}

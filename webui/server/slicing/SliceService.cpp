@@ -50,6 +50,7 @@ struct SliceService::Result
     std::string                                 gcode_path;
     std::string                                 gcode_name;
     std::vector<size_t>                         lines_ends; // the offset after each line's '\n'
+    std::string                                 thumbnail;
     std::string                                 toolpath_path;
     std::vector<uint64_t>                       chunk_ends;
     json                                        summary;
@@ -298,6 +299,13 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
                                  {"color", index < colors.size() ? colors[index] : ""}});
         }
         result->lines_ends = std::move(processed.lines_ends);
+        try {
+            result->thumbnail = review_thumbnail(model, config, ctx);
+        } catch (const JobCancelled&) {
+            throw;
+        } catch (const std::runtime_error& e) {
+            BOOST_LOG_TRIVIAL(warning) << "Cannot render plate preview: " << e.what();
+        }
 
         ctx.progress(99, "Preparing the preview");
         result->toolpath_path = result->gcode_path + ".ovgc";
@@ -329,6 +337,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"layers", zs.size()},
             {"gcode_warnings", gcode_warnings(processed, zs)},
             {"printable", processed.gcode_check_result.error_code == 0 && !processed.filament_printable_reuslt.has_value()},
+            {"has_thumbnail", !result->thumbnail.empty()},
             {"nozzle_diameters", config.option<ConfigOptionFloats>("nozzle_diameter")->values},
             {"materials", std::move(materials)},
             {"filament_used_mm", stats.total_used_filament},
@@ -464,6 +473,8 @@ json SliceService::print_plan(const std::string& project, const json& plate) con
             item["slice_id"] = summary["slice_id"];
             item["name"] = summary["gcode_name"];
             item["time"] = summary["print_time"];
+            item["has_thumbnail"] = summary["has_thumbnail"];
+            item["weight_g"] = summary["filament_weight_g"];
             item["warnings"] = summary["gcode_warnings"];
             item["materials"] = summary["materials"];
             item["nozzle_diameters"] = summary["nozzle_diameters"];
@@ -613,6 +624,16 @@ void SliceService::add_routes(HttpServer& server)
         } catch (const std::invalid_argument& e) {
             return HttpResponse::error(409, "slice_changed", e.what());
         }
+    }));
+    server.route("GET", archive + "/thumbnail", plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
+        const auto source = find(project, plate);
+        const auto info = result(project, plate);
+        if (!source || source->summary.at("slice_id") != req.params.at("slice") ||
+            info.value("stale", true) || info.at("slice_id") != source->summary.at("slice_id"))
+            return HttpResponse::error(409, "slice_changed", "The slice has changed.");
+        if (source->thumbnail.empty())
+            return HttpResponse::error(404, "no_preview", "No preview for this slice.");
+        return HttpResponse{200, "image/png", source->thumbnail, {{"Cache-Control", "no-store"}}};
     }));
     server.route("GET", archive, plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
         const auto source = find(project, plate);
