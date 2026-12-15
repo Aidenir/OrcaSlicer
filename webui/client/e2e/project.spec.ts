@@ -88,6 +88,7 @@ const job = (state: string, percent: number, message: string, extra: object = {}
 });
 
 const RESULT = {
+  slice_id: 'cube-slice',
   state: 'done',
   stale: false,
   project: '1',
@@ -906,4 +907,116 @@ test('reviews a plate, refuses changed slices and queues all reviewed plates tog
     expect.objectContaining({ plate: 0, items: [first] }),
     expect.objectContaining({ plate: null, items: [first, second] }),
   ]);
+});
+
+test('exports the current slice as a 3MF and reports a stale slice', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  let stale = false;
+  let polls = 0;
+  await page.route('**/api/v1/projects/1/plates/1/sliced/cube-slice', (route) => {
+    if (stale)
+      return route.fulfill({
+        status: 409,
+        json: { error: 'slice_changed', message: 'Slice the plate again before exporting.' },
+      });
+    if (route.request().method() === 'POST') return route.fulfill({ status: 202, json: { job: '88' } });
+    return route.fulfill({
+      body: 'PK',
+      contentType: 'model/3mf',
+      headers: { 'Content-Disposition': 'attachment; filename="cube_plate_1.gcode.3mf"' },
+    });
+  });
+  await page.route('**/api/v1/jobs/88', (route) =>
+    route.fulfill({
+      json: {
+        id: '88',
+        state: ++polls === 1 ? 'running' : 'done',
+        result: { name: 'cube_plate_1.gcode.3mf' },
+      },
+    }),
+  );
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.screenshot({ path: 'test-results/export-menu.png' });
+  await page.getByRole('menuitemradio', { name: 'Export plate sliced file' }).click();
+  const button = group.getByRole('button', { name: 'Export plate sliced file' });
+  const download = page.waitForEvent('download');
+  await button.click();
+  await expect(group.getByRole('button', { name: /Exporting sliced file/ })).toBeDisabled();
+  expect((await download).suggestedFilename()).toBe('cube_plate_1.gcode.3mf');
+  expect(polls).toBe(2);
+  stale = true;
+  await button.click();
+  await expect(page.getByRole('alert')).toContainText('Slice the plate again');
+  await page.screenshot({ path: 'test-results/sliced-export.png' });
+  await page.getByRole('alert').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('checks simulated AMS mapping without submitting a print', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  const slots = [
+    { slot: 0, type: 'PLA', color: '#26A69A', remaining: 73 },
+    { slot: 1, type: 'PLA', color: '#F2754E', remaining: 42 },
+    { slot: 2, type: 'PETG', color: '#353A43' },
+  ];
+  const materials = [
+    { filament: 0, type: 'PLA', color: '#F2754E' },
+    { filament: 1, type: 'PLA', color: '#26A69A' },
+  ];
+  const plan = {
+    plate: 0,
+    printer: 'Bambu Lab P2S 0.4 nozzle',
+    model_id: 'N7',
+    queue: 'Workshop',
+    revision: 1,
+    items: [{ plate: 0, name: 'cube.gcode', time: 120, slice_id: 'first', materials }],
+  };
+  const calls: unknown[] = [];
+  let queued = false;
+  await page.route('**/api/v1/bambu/devices', (route) =>
+    route.fulfill({ json: [{ id: 'replay', model_id: 'N7', simulated: true, state: { slots } }] }),
+  );
+  await page.route('**/api/v1/projects/1/print-plan', (route) => route.fulfill({ json: plan }));
+  await page.route('**/api/v1/projects/1/print', (route) => {
+    queued = true;
+    return route.abort();
+  });
+  await page.route('**/api/v1/projects/1/bambu/check', (route) => {
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({ json: { simulated: true, plates: [{ plate: 0, ams_mapping: [0, 1] }] } });
+  });
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Print plate', exact: true }).click();
+  await group.getByRole('button', { name: 'Print plate', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const first = dialog.getByRole('combobox', { name: 'Filament 1' });
+  const second = dialog.getByRole('combobox', { name: 'Filament 2' });
+  const check = dialog.getByRole('button', { name: 'Check mapping' });
+  await expect(first).toHaveValue('1');
+  await expect(second).toHaveValue('0');
+  await expect(first.getByRole('option', { name: /PETG/ })).toHaveJSProperty('disabled', true);
+  await expect(dialog.getByText('Queue print')).toHaveCount(0);
+  await first.selectOption('0');
+  await expect(check).toBeDisabled();
+  await second.selectOption('1');
+  await expect(dialog.getByText(/loaded color differs/)).toHaveCount(2);
+  await check.click();
+  await expect(dialog.getByRole('status')).toContainText('Mapping verified in simulation');
+  expect(calls).toEqual([{ plan, device: 'replay', slots, mapping: { 0: 0, 1: 1 } }]);
+  await page.screenshot({ path: 'test-results/ams.png' });
+  slots.splice(0, 1);
+  await server.emit({ seq: 1, type: 'bambu.status', data: { patch: { slots } } });
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await expect(check).toBeDisabled();
+  await dialog.getByLabel('Destination').selectOption('queue');
+  await expect(dialog.getByText('Queue print')).toBeVisible();
+  expect(queued).toBe(false);
 });

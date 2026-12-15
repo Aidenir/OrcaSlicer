@@ -5,6 +5,7 @@
 #include <charconv>
 #include <fstream>
 #include <limits>
+#include <map>
 
 namespace Slic3r { namespace Web {
 
@@ -49,6 +50,46 @@ static int64_t integer(const json& value)
     return result.ec == std::errc{} && result.ptr == end ? parsed : -1;
 }
 
+// An explicit ams.ams array replaces the tray inventory. A push containing only
+// the active tray or humidity must leave the preceding inventory intact.
+static json ams_slots(const json& units)
+{
+    std::map<int, json> slots;
+    for (const auto& unit : units) {
+        if (!unit.contains("id") || !unit.contains("tray") || !unit.at("tray").is_array())
+            continue;
+        const auto id = integer(unit.at("id"));
+        if (id < 0 || id >= 254)
+            continue;
+        for (const auto& tray : unit.at("tray")) {
+            if (!tray.contains("id") || !tray.contains("tray_type") || !tray.at("tray_type").is_string())
+                continue;
+            const auto index = integer(tray.at("id"));
+            const auto type = tray.at("tray_type").get<std::string>();
+            if (index < 0 || index >= 4 || type.empty())
+                continue;
+            const int slot = int(id * 4 + index);
+            json item = {{"slot", slot}, {"type", type}};
+            if (tray.contains("tray_color") && tray.at("tray_color").is_string()) {
+                const auto color = tray.at("tray_color").get<std::string>();
+                if ((color.size() == 8 || color.size() == 6) &&
+                    color.find_first_not_of("0123456789ABCDEFabcdef") == std::string::npos)
+                    item["color"] = "#" + color.substr(0, 6);
+            }
+            if (tray.contains("remain")) {
+                const auto remain = integer(tray.at("remain"));
+                if (remain >= 0 && remain <= 100)
+                    item["remaining"] = remain;
+            }
+            slots[slot] = std::move(item);
+        }
+    }
+    auto result = json::array();
+    for (const auto& entry : slots)
+        result.push_back(entry.second);
+    return result;
+}
+
 json bambu_status_patch(const json& report)
 {
     json patch = json::object();
@@ -58,7 +99,9 @@ json bambu_status_patch(const json& report)
     for (const auto& entry : it->items()) {
         const auto& key = entry.key();
         const auto& value = entry.value();
-        if (key == "gcode_state" && value.is_string())
+        if (key == "ams" && value.contains("ams") && value.at("ams").is_array())
+            patch["slots"] = ams_slots(value.at("ams"));
+        else if (key == "gcode_state" && value.is_string())
             patch["gcode_state"] = value;
         else if (key == "nozzle_temper" || key == "bed_temper" || key == "chamber_temper" ||
                  key == "nozzle_target_temper" || key == "bed_target_temper") {

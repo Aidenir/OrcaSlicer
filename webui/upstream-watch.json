@@ -213,6 +213,20 @@
         }
       }
     },
+    "server/ported/PlateBounds.cpp": {
+      "sources": {
+        "src/slic3r/GUI/Plater.cpp": {
+          "sha256": "3df585e3f88d8851b059deb3168abe931855337deeb834c83e765cdc21eae915",
+          "regions": [
+            {
+              "from": "PlateBBoxData Plater::priv::generate_first_layer_bbox()",
+              "to": "}"
+            }
+          ],
+          "commit": "de1bc36788f83de4753d110c2266deb1f2bcb643"
+        }
+      }
+    },
     "server/ported/PlateGrid.cpp": {
       "sources": {
         "src/slic3r/GUI/PartPlate.cpp": {

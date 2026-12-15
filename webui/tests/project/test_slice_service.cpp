@@ -82,9 +82,21 @@ TEST_CASE("A plate's objects are sliced into G-code and toolpaths", "[SliceServi
     CHECK((*slicing.gcode_lines(id, 0, total + 1, 10))["lines"].empty());
     CHECK_FALSE(slicing.gcode_lines(id, 1, 1, 10));
 
+    const auto token = result.at("slice_id").get<std::string>();
+    CHECK_THROWS(slicing.export_archive(id, 0, "replaced"));
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const auto archive = slicing.export_archive(id, 0, token);
+        REQUIRE(server.jobs.wait(archive, std::chrono::minutes(1)));
+        const auto exported = *server.jobs.get(archive);
+        INFO(exported.dump());
+        REQUIRE(exported.at("state") == "done");
+        CHECK(exported.at("result").at("name") == result.at("gcode_name").get<std::string>() + ".3mf");
+    }
+
     // Changing the project makes the slice stale.
     REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
     CHECK(slicing.result(id, 0)["stale"] == true);
+    CHECK_THROWS(slicing.export_archive(id, 0, token));
 }
 
 TEST_CASE("Slicing an empty plate fails with the reason", "[SliceService]")

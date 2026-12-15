@@ -1,0 +1,126 @@
+"""Offline P2S archive contract test against the built orca-server."""
+
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+import xml.etree.ElementTree as ET
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[3]
+SERVER = os.environ.get("ORCA_SERVER_BIN", ROOT / "build-webui/webui/server/orca-server")
+
+
+class SlicedArchive(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        log = Path(tmp.name) / "server.log"
+        with log.open("wb") as stream:
+            proc = subprocess.Popen(
+                [SERVER, "--resources", ROOT / "resources", "--listen", "127.0.0.1:0",
+                 "--bambu-replay", ROOT / "webui/tests/server/fixtures/bambu/p2s.json",
+                 "--datadir", tmp.name, "--loglevel", "1"],
+                stdout=stream, stderr=subprocess.STDOUT,
+            )
+        self.addCleanup(proc.wait, timeout=15)
+        self.addCleanup(proc.terminate)
+        for _ in range(300):
+            text = log.read_text(errors="replace")
+            match = re.search(r"listening on (http://127\.0\.0\.1:\d+)", text)
+            if match:
+                self.base = match[1] + "/api/v1/"
+                return
+            if proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        self.fail(text)
+
+    def api(self, path, body=None, method=None):
+        raw = isinstance(body, bytes)
+        data = body if raw or body is None else json.dumps(body).encode()
+        mime = "application/octet-stream" if raw else "application/json"
+        request = Request(self.base + path, data=data, method=method, headers={"Content-Type": mime})
+        with urlopen(request, timeout=60) as response:
+            if response.headers.get_content_type() == "application/json":
+                return json.load(response)
+            return response.read()
+
+    def run_job(self, path):
+        job = self.api(path, {})["job"]
+        for _ in range(600):
+            state = self.api("jobs/" + job)
+            if state["state"] != "running":
+                self.assertEqual(state["state"], "done", state.get("error"))
+                return state["result"]
+            time.sleep(0.1)
+        self.fail("Job timed out " + job)
+
+    def test_p2s(self):
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        project = "projects/" + self.api("projects", {"name": "Offline"})["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        for name in ("first", "second"):
+            self.api(f"{project}/import?filename={name}.obj", cube)
+        self.api(project + "/ops", {"op": "object.move_to_plate", "objects": [1], "to": 1})
+        for index in (1, 2):
+            plate = f"{project}/plates/{index}"
+            result = self.run_job(plate + "/slice")
+            url = plate + "/sliced/" + result["slice_id"]
+            self.assertEqual(self.run_job(url)["name"], result["gcode_name"] + ".3mf")
+            data = self.api(url)
+            self.assertEqual(self.api(url), data)
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                self.assertIsNone(archive.testzip())
+                prefix = f"Metadata/plate_{index}"
+                self.assertEqual([p for p in archive.namelist() if p.endswith(".gcode")], [prefix + ".gcode"])
+                gcode = self.api(plate + "/gcode")
+                self.assertEqual(archive.read(prefix + ".gcode"), gcode)
+                checksum = hashlib.md5(gcode, usedforsecurity=False).hexdigest()
+                self.assertEqual(archive.read(prefix + ".gcode.md5").decode().lower(), checksum)
+                for suffix in (".png", "_small.png"):
+                    self.assertTrue(archive.read(prefix + suffix).startswith(b"\x89PNG\r\n\x1a\n"))
+                bounds = json.loads(archive.read(prefix + ".json"))
+                self.assertEqual(len(bounds["bbox_objects"]), 1)
+                self.assertEqual(bounds["filament_ids"], [0])
+                xml = ET.fromstring(archive.read("Metadata/slice_info.config"))
+                meta = {e.get("key"): e.get("value") for e in xml.findall("plate/metadata")}
+                self.assertEqual(meta["index"], str(index))
+                self.assertEqual(meta["printer_model_id"], "N7")
+                self.assertEqual(meta["prediction"], str(int(result["print_time"])))
+                self.assertAlmostEqual(float(meta["weight"]), result["filament_weight_g"], delta=0.01)
+                filament = xml.find("plate/filament")
+                self.assertEqual(filament.get("type"), "PLA")
+                self.assertTrue(filament.get("tray_info_idx").startswith("G"))
+                self.assertEqual(bounds["filament_colors"], [filament.get("color")])
+        plan = self.api(project + "/print-plan", {"plate": None})
+        self.assertEqual(plan["model_id"], "N7")
+        self.assertEqual(plan["items"][0]["materials"][0]["type"], "PLA")
+        device = self.api("bambu/devices")[0]
+        request = {"device": device["id"], "slots": device["state"]["slots"],
+                   "plan": plan, "mapping": {"0": 0}}
+        check = project + "/bambu/check"
+        self.assertEqual(self.api(check, request), {"simulated": True, "plates": [
+            {"plate": 0, "ams_mapping": [0]}, {"plate": 1, "ams_mapping": [0]}]})
+        with self.assertRaises(HTTPError) as incompatible:
+            self.api(check, dict(request, mapping={"0": 2}))
+        self.assertEqual(incompatible.exception.code, 409)
+        self.api(project + "/ops", {"op": "plate.add"})
+        with self.assertRaises(HTTPError) as failed:
+            self.api(url)
+        self.assertEqual(failed.exception.code, 409)
+        with self.assertRaises(HTTPError) as stale:
+            self.api(check, request)
+        self.assertEqual(stale.exception.code, 409)
+
+
+if __name__ == "__main__":
+    unittest.main()

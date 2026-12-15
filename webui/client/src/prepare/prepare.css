@@ -1328,3 +1328,46 @@ button.object-list-filament {
 .print-review section p {
   margin: 4px 0 12px;
 }
+
+.archive-error {
+  position: fixed;
+  top: 44px;
+  right: 12px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  max-width: min(440px, 85vw);
+  white-space: normal;
+  background: var(--orca-window-bg);
+  color: var(--orca-text);
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 6px;
+}
+
+.ams-row,
+.ams-row span {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ams-row span {
+  flex: 1;
+}
+.ams-row i {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid var(--orca-separator-strong);
+}
+.ams-row select {
+  width: min(60%, 290px);
+  margin: 4px 0;
+}
+.ams-mapping .preset-dialog-button {
+  margin-top: 12px;
+}
+.ams-mapping [role='status'] {
+  margin-top: 12px;
+}

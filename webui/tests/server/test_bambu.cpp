@@ -91,3 +91,44 @@ TEST_CASE("Bambu replay produces a read-only device and incremental events", "[b
     CHECK(state.at("percent") == 100);
     CHECK_FALSE(service.advance());
 }
+
+TEST_CASE("AMS reports preserve slot numbers and replace removed spools", "[bambu]")
+{
+    const auto patch = bambu_status_patch(json::parse(R"({"print":{"command":"push_status","ams":{"ams":[
+        {"id":"1","tray":[{"id":"0"},{"id":1,"tray_type":"PLA","tray_color":"123456ff","remain":"58"},
+        {"id":2,"tray_type":"ABS","tray_color":"invalid","remain":-1},{"id":4,"tray_type":"PLA"}]}
+    ]}}})"));
+    const auto expected = json::parse(R"([{"slot":5,"type":"PLA","color":"#123456","remaining":58},{"slot":6,"type":"ABS"}])");
+    CHECK(patch.at("slots") == expected);
+    CHECK(bambu_status_patch(json::parse(R"({"print":{"command":"push_status","ams":{"ams":[]}}})")).at("slots").empty());
+    CHECK_FALSE(bambu_status_patch(json::parse(R"({"print":{"command":"push_status","ams":{"tray_now":"2"}}})")).contains("slots"));
+}
+
+TEST_CASE("AMS rehearsal validates profile, spools and sparse filament indices", "[bambu]")
+{
+    EventBus events;
+    BambuService service(events, ORCA_TEST_RESOURCES);
+    const auto plan = json::parse(R"({"model_id":"N7","items":[{"plate":0,"materials":[{"filament":2,"type":"PLA"}]}]})");
+    const auto fixture = json::parse(std::ifstream(BAMBU_TEST_FIXTURE));
+    json body = {{"device", "replay"}, {"slots", bambu_status_patch(fixture["reports"][0]).at("slots")}, {"mapping", {{"2", 1}}}};
+    CHECK_THROWS(service.check_mapping(plan, body));
+    service.load_replay(BAMBU_TEST_FIXTURE);
+    REQUIRE(service.advance());
+    const auto result = service.check_mapping(plan, body);
+    CHECK(result.at("simulated") == true);
+    CHECK(result.at("plates")[0].at("ams_mapping") == json::parse("[-1,-1,1]"));
+    auto changed = plan;
+    changed["model_id"] = "N1";
+    CHECK_THROWS(service.check_mapping(changed, body));
+    changed = plan;
+    changed["items"][0]["materials"].push_back({{"filament", 0}, {"type", "PLA"}});
+    body["mapping"]["0"] = 1;
+    CHECK_THROWS(service.check_mapping(changed, body));
+    for (int slot : {-1, 2, 3, 99}) {
+        body["mapping"]["2"] = slot;
+        CHECK_THROWS(service.check_mapping(plan, body));
+    }
+    body["mapping"]["2"] = 0;
+    body["slots"][0]["remaining"] = 0;
+    CHECK_THROWS(service.check_mapping(plan, body));
+}

@@ -2,6 +2,8 @@
 #include "events/EventBus.hpp"
 
 #include <fstream>
+#include <map>
+#include <set>
 #include <stdexcept>
 
 namespace Slic3r { namespace Web {
@@ -30,6 +32,51 @@ void BambuService::add_routes(HttpServer& server)
         std::lock_guard<std::mutex> lock(m_mutex);
         return HttpResponse::json(200, (m_device.is_null() ? json::array() : json::array({m_device})).dump());
     });
+}
+
+json BambuService::check_mapping(const json& plan, const json& request)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_device.is_null() || !m_device.at("simulated").get<bool>() || request.at("device") != m_device.at("id") ||
+        plan.at("model_id") != m_device.at("model_id"))
+        throw std::invalid_argument("Select the matching printer profile and slice again.");
+    const auto& state = m_device.at("state");
+    if (!state.contains("slots") || state.at("slots") != request.at("slots"))
+        throw std::invalid_argument("The AMS inventory changed. Review the slots again.");
+    const auto& mapping = request.at("mapping");
+    if (!mapping.is_object() || plan.at("items").empty())
+        throw std::invalid_argument("No filament mapping to check.");
+
+    std::map<int, std::string> loaded;
+    for (const auto& slot : state.at("slots"))
+        if (slot.value("remaining", 100) != 0)
+            loaded.emplace(slot.at("slot").get<int>(), slot.at("type").get<std::string>());
+
+    auto plates = json::array();
+    for (const auto& item : plan.at("items")) {
+        if (item.contains("issue") || !item.contains("materials") || item.at("materials").empty())
+            throw std::invalid_argument("Slice every selected plate before checking the AMS.");
+        std::set<int> used;
+        std::vector<int> slots;
+        for (const auto& material : item.at("materials")) {
+            const auto filament = material.at("filament").get<size_t>();
+            const auto key = std::to_string(filament);
+            if (!mapping.contains(key) || !mapping.at(key).is_number_integer() ||
+                mapping.at(key) < 0 || mapping.at(key) > 1015)
+                throw std::invalid_argument("Choose an AMS slot for each filament.");
+            const int slot = mapping.at(key).get<int>();
+            const auto spool = loaded.find(slot);
+            if (spool == loaded.end() || material.at("type") != spool->second)
+                throw std::invalid_argument("The selected spool is empty or incompatible.");
+            if (!used.insert(slot).second)
+                throw std::invalid_argument("Choose a different slot for each filament on this plate.");
+            if (filament >= slots.size())
+                slots.resize(filament + 1, -1);
+            slots[filament] = slot;
+        }
+        plates.push_back({{"plate", item.at("plate")}, {"ams_mapping", slots}});
+    }
+    return {{"simulated", true}, {"plates", plates}};
 }
 
 void BambuService::load_replay(const std::filesystem::path& file)

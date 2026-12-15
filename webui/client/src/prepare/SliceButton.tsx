@@ -1,6 +1,13 @@
 import { useState } from 'react';
 
-import { gcodeUrl, useCurrentProject, useProject, useSlicePlate, useSliceResult } from '../api/projects';
+import {
+  gcodeUrl,
+  useExportSlicedPlate,
+  useCurrentProject,
+  useProject,
+  useSlicePlate,
+  useSliceResult,
+} from '../api/projects';
 import { navigate } from '../app/routes';
 import { useT } from '../i18n/store';
 import { PrintDialog } from './PrintDialog';
@@ -30,6 +37,7 @@ export function SliceButtons() {
   const plate = useCurrentProject((s) => s.plate);
   const project = useProject();
   const slice = useSlicePlate();
+  const archive = useExportSlicedPlate();
   const job = useSliceJob(id, plate);
   const result = useSliceResult(id, plate).data;
   const [sliceMode, setSliceMode] = useRemembered<SliceMode>('orca.sliceMode', 'plate');
@@ -55,6 +63,10 @@ export function SliceButtons() {
     if (id === undefined) return;
     if (printMode === 'print_plate' || printMode === 'print_all') {
       setReview(printMode === 'print_all' ? null : plate);
+      return;
+    }
+    if (printMode === 'export_sliced' && result?.slice_id) {
+      archive.mutate({ id, plate, slice: result.slice_id });
       return;
     }
     if (printMode !== 'export_gcode') return;
@@ -92,15 +104,29 @@ export function SliceButtons() {
           { value: 'print_all', label: t('Print all') },
           { value: 'send', label: t('Send'), disabled: true },
           { value: 'send_all', label: t('Send all'), disabled: true },
-          { value: 'export_sliced', label: t('Export plate sliced file'), disabled: true },
+          { value: 'export_sliced', label: t('Export plate sliced file') },
           { value: 'export_all_sliced', label: t('Export all sliced file'), disabled: true },
           { value: 'export_gcode', label: t('Export G-code file') },
         ]}
         mode={printMode}
         onMode={setPrintMode}
         onRun={runPrint}
-        disabled={printMode === 'print_all' ? !plates.length || running : !printable}
+        label={archive.isPending ? t('Exporting sliced file…') : undefined}
+        disabled={
+          archive.isPending ||
+          (printMode === 'print_all'
+            ? !plates.length || running
+            : !printable || (printMode === 'export_sliced' && !result?.slice_id))
+        }
       />
+      {archive.error && (
+        <div className="archive-error" role="alert">
+          {archive.error.message}
+          <button type="button" onClick={() => archive.reset()}>
+            {t('Close')}
+          </button>
+        </div>
+      )}
       {review !== undefined && id && (
         <PrintDialog id={id} plate={review} onClose={() => setReview(undefined)} />
       )}

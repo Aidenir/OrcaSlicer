@@ -213,6 +213,20 @@ int main(int argc, char** argv)
     }
     Web::HttpServer server(http);
     bambu.add_routes(server);
+    server.route("POST", "/api/v1/projects/{id}/bambu/check", [&](const Web::HttpRequest& req) {
+        try {
+            const auto body = nlohmann::json::parse(req.body);
+            const auto& reviewed = body.at("plan");
+            const auto plan = slicing.print_plan(req.params.at("id"), reviewed.at("plate"));
+            if (plan != reviewed)
+                return Web::HttpResponse::error(409, "slice_changed", "The plate selection or slices changed. Review the print again.");
+            return Web::HttpResponse::json(200, bambu.check_mapping(plan, body).dump());
+        } catch (const nlohmann::json::exception&) {
+            return Web::HttpResponse::error(400, "bad_request", "Expected a reviewed plan, device, slots and mapping.");
+        } catch (const std::invalid_argument& e) {
+            return Web::HttpResponse::error(409, "mapping_refused", e.what());
+        }
+    });
     server.route("GET", "/api/v1/bambu/plugin", [plugins = data / "plugins"](const Web::HttpRequest&) {
         return Web::HttpResponse::json(200, Web::bambu_plugin_inventory(plugins).dump());
     });

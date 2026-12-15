@@ -1,4 +1,6 @@
 #include "SliceService.hpp"
+#include "SlicedArchive.hpp"
+#include <atomic>
 
 #include "events/JobRegistry.hpp"
 #include "http/HttpServer.hpp"
@@ -50,14 +52,18 @@ struct SliceService::Result
     std::string                                 toolpath_path;
     std::vector<uint64_t>                       chunk_ends;
     json                                        summary;
+    std::shared_ptr<ArchiveMetadata>            metadata;
+    mutable std::atomic<bool>                   archive_ready{false};
 
     ~Result()
     {
         boost::system::error_code ec;
         if (!toolpath_path.empty())
             bfs::remove(toolpath_path, ec);
-        if (!gcode_path.empty())
+        if (!gcode_path.empty()) {
+            bfs::remove(gcode_path + ".3mf", ec);
             bfs::remove(gcode_path, ec);
+        }
     }
 };
 
@@ -192,7 +198,8 @@ SliceService::~SliceService()
 {
     // The jobs' work refers to this service: let none outlive it.
     for (const json& job : m_jobs.list())
-        if ((job.value("kind", std::string()) == "slice" || job.value("kind", std::string()) == "print") && job.value("state", std::string()) == "running") {
+        if ((job.value("kind", std::string()) == "slice" || job.value("kind", std::string()) == "print" ||
+             job.value("kind", std::string()) == "export_3mf") && job.value("state", std::string()) == "running") {
             const std::string id = job["id"].get<std::string>();
             m_jobs.cancel(id);
             m_jobs.wait(id, std::chrono::minutes(5));
@@ -279,6 +286,16 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             throw JobCancelled();
         }
         ctx.throw_if_cancelled();
+        result->metadata = archive_metadata(*print, processed);
+        auto materials = json::array();
+        const auto& colors = config.option<ConfigOptionStrings>("filament_colour")->values;
+        for (const auto& [index, volume] : processed.print_statistics.total_volumes_per_extruder) {
+            if (volume <= 0)
+                continue;
+            std::string display;
+            materials.push_back({{"filament", index}, {"type", config.get_filament_type(display, int(index))},
+                                 {"color", index < colors.size() ? colors[index] : ""}});
+        }
         result->lines_ends = std::move(processed.lines_ends);
 
         ctx.progress(99, "Preparing the preview");
@@ -311,6 +328,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"layers", zs.size()},
             {"gcode_warnings", gcode_warnings(processed, zs)},
             {"printable", processed.gcode_check_result.error_code == 0 && !processed.filament_printable_reuslt.has_value()},
+            {"materials", std::move(materials)},
             {"filament_used_mm", stats.total_used_filament},
             {"filament_weight_g", stats.total_weight},
             {"filament_cost", stats.total_cost},
@@ -328,6 +346,41 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             m_results[{project, plate}] = result;
         }
         return result->summary;
+    });
+}
+
+std::string SliceService::export_archive(const std::string& project, int plate, const std::string& slice)
+{
+    const auto source = find(project, plate);
+    auto current = [this, project, plate, slice] {
+        const auto info = result(project, plate);
+        return info.value("slice_id", "") == slice && info.value("printable", false) && !info.value("stale", true);
+    };
+    if (!source || source->summary.at("slice_id") != slice || !current())
+        throw std::invalid_argument("Slice the plate again before exporting.");
+    return m_jobs.start("export_3mf", {{"project", project}, {"plate", plate}},
+                        [this, project, plate, source, current](JobContext& ctx) {
+        std::unique_lock lock(m_slice_mutex);
+        ctx.throw_if_cancelled();
+        if (!source->archive_ready) {
+            Model model;
+            DynamicPrintConfig overrides;
+            std::string error, printer;
+            uint64_t revision;
+            if (!m_projects.plate_model(project, plate, model, revision, error, nullptr, &overrides))
+                throw std::runtime_error(error);
+            auto config = m_presets.export_config(printer);
+            if (!current())
+                throw std::runtime_error("The slice has changed.");
+            config.apply(overrides);
+            complete_config(config);
+            const auto path = source->gcode_path + ".3mf";
+            write_sliced_archive(path, source->gcode_path, plate, *source->metadata, model, config, overrides, printer, ctx);
+            source->archive_ready = true;
+        }
+        if (!current())
+            throw std::runtime_error("The slice has changed.");
+        return json{{"name", source->gcode_name + ".3mf"}, {"slice_id", source->summary.at("slice_id")}};
     });
 }
 
@@ -400,10 +453,14 @@ json SliceService::print_plan(const std::string& project, const json& plate) con
             item["name"] = summary["gcode_name"];
             item["time"] = summary["print_time"];
             item["warnings"] = summary["gcode_warnings"];
+            item["materials"] = summary["materials"];
         }
         items.push_back(std::move(item));
     }
-    return {{"revision", (*scene)["revision"]}, {"plate", plate}, {"printer", m_presets.state()["printer"]["selected"]},
+    const auto printer = m_presets.state().at("printer");
+    const auto& model = printer.at("model");
+    return {{"revision", (*scene)["revision"]}, {"plate", plate}, {"printer", printer.at("selected")},
+            {"model_id", model.is_object() ? model.value("device_id", "") : ""},
             {"queue", bfs::path(m_print_queue).filename().string()}, {"items", items}};
 }
 
@@ -511,6 +568,32 @@ void SliceService::add_routes(HttpServer& server)
         if (!m_projects.revision(project))
             return HttpResponse::error(404, "not_found", "No project " + project + ".");
         return HttpResponse::json(200, result(project, plate).dump());
+    }));
+
+    const std::string archive = "/api/v1/projects/{id}/plates/{plate}/sliced/{slice}";
+    server.route("POST", archive, plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
+        try {
+            const auto job = export_archive(project, plate, req.params.at("slice"));
+            return HttpResponse::json(202, json{{"job", job}}.dump());
+        } catch (const std::invalid_argument& e) {
+            return HttpResponse::error(409, "slice_changed", e.what());
+        }
+    }));
+    server.route("GET", archive, plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
+        const auto source = find(project, plate);
+        const auto info = result(project, plate);
+        if (!source || source->summary.at("slice_id") != req.params.at("slice") ||
+            info.value("stale", true) || info.at("slice_id") != source->summary.at("slice_id"))
+            return HttpResponse::error(409, "slice_changed", "The slice has changed.");
+        if (!source->archive_ready)
+            return HttpResponse::error(404, "not_exported", "Export the sliced plate first.");
+        boost::nowide::ifstream in(source->gcode_path + ".3mf", std::ios::binary);
+        if (!in)
+            return HttpResponse::error(500, "io_error", "Cannot read the sliced plate.");
+        HttpResponse res{200, "model/3mf", std::string(std::istreambuf_iterator<char>(in), {}), {}};
+        res.headers.emplace_back("Content-Disposition", "attachment; filename=\"" + source->gcode_name + ".3mf\"");
+        res.headers.emplace_back("Cache-Control", "no-store");
+        return res;
     }));
 
     server.route("GET", "/api/v1/projects/{id}/plates/{plate}/gcode", plate_route([this](const std::string& project, int plate) {
