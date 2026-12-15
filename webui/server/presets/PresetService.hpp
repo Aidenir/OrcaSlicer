@@ -129,6 +129,7 @@ public:
 
     // The config to slice with: the selected presets merged.
     DynamicPrintConfig full_config() const;
+    void local_toggles(DynamicPrintConfig config, nlohmann::json& result) const;
     // Counts the changes of the selection and of the installed printers, so that a slice can tell
     // whether it was made with the presets selected now.
     uint64_t generation() const { return m_generation.load(); }

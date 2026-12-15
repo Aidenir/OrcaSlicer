@@ -57,7 +57,7 @@ export function ProcessPanel({
         <ModeSwitch value={mode} onChange={changeMode} />
       </header>
       {objects ? (
-        <ObjectList filaments={filaments} />
+        <ObjectList mode={mode} filaments={filaments} />
       ) : (
         <>
           <div className="preset-row">

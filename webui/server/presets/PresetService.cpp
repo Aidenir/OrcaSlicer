@@ -916,6 +916,12 @@ bool PresetService::set_installed_variants(const std::string&              vendo
     return true;
 }
 
+void PresetService::local_toggles(DynamicPrintConfig config, json& result) const
+{
+    std::lock_guard lock(m_mutex);
+    process_toggles(*m_bundle, config, result, false);
+}
+
 DynamicPrintConfig PresetService::full_config() const
 {
     std::lock_guard lock(m_mutex);

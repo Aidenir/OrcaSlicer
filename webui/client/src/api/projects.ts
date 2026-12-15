@@ -251,3 +251,30 @@ export function useToolpaths(id: string | undefined, plate: number, result: Slic
     staleTime: Infinity,
   });
 }
+
+type LocalRequest = components['schemas']['LocalSettingsRequest'];
+export type SettingsTarget = Omit<LocalRequest, 'revision' | 'key' | 'value'>;
+
+export function useLocalSettings(project: Project, target: SettingsTarget) {
+  const { id, revision } = project;
+  const params = { path: { id } };
+  const queryKey = ['local-settings', id, revision, target];
+  const read = useQuery({
+    queryKey,
+    queryFn: ({ signal }) =>
+      unwrap(api.POST('/api/v1/projects/{id}/settings', { signal, params, body: { revision, ...target } })),
+    retry: false,
+  });
+  const write = useMutation({
+    mutationFn: ({ key, value }: { key: string; value?: string }) =>
+      unwrap(
+        api.POST('/api/v1/projects/{id}/settings', { params, body: { revision, ...target, key, value } }),
+      ),
+    onSuccess: async (data) => {
+      queryClient.setQueryData(['local-settings', id, data.revision, target], data);
+      await queryClient.invalidateQueries({ queryKey: projectKey(id) });
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: projectKey(id) }),
+  });
+  return { read, write };
+}

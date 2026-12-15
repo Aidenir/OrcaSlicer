@@ -770,6 +770,45 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/settings:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: projectSettings
+      summary: Read local process settings or set one override. Omit value to reset a key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocalSettingsRequest"
+      responses:
+        "200":
+          description: Effective settings and locally overridden keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revision, values, modified]
+                properties:
+                  revision: { type: integer }
+                  values:
+                    type: object
+                    additionalProperties: { type: string }
+                  modified:
+                    type: array
+                    items: { type: string }
+                  disabled:
+                    type: object
+                    additionalProperties: { type: string }
+                  hidden:
+                    type: object
+                    additionalProperties: { type: string }
+                  labels:
+                    type: object
+                    additionalProperties: { type: string }
+        "422":
+          description: Invalid target, stale revision or invalid setting
   /api/v1/projects/{id}/plates/{plate}/custom_gcodes:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1071,6 +1110,13 @@ components:
         filament:
           description: The filament the object prints with, from 1 (the object list's Fila. column).
           type: integer
+        ranges:
+          type: array
+          items:
+            type: array
+            items: { type: number }
+            minItems: 2
+            maxItems: 2
         auto_drop:
           description: Whether the object drops to the bed by itself (the desktop's Auto Drop).
           type: boolean
@@ -1309,6 +1355,22 @@ components:
     PresetType:
       type: string
       enum: [printer, print, filament]
+    LocalSettingsRequest:
+      description: Choose a zero-based plate or an object ID with optional part ID or height range in mm.
+      type: object
+      required: [revision]
+      properties:
+        revision: { type: integer }
+        plate: { type: integer, minimum: 0 }
+        object: { type: integer }
+        part: { type: integer }
+        range:
+          type: array
+          items: { type: number }
+          minItems: 2
+          maxItems: 2
+        key: { type: string }
+        value: { type: string }
     PresetSummary:
       type: object
       required: [name, label, vendor, kind]

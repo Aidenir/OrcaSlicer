@@ -122,3 +122,53 @@ TEST_CASE("Layer codes are read in libslic3r's JSON shape, and malformed ones re
         CHECK_FALSE(error.empty());
     }
 }
+
+TEST_CASE("Local process overrides inherit, reset and follow project undo", "[ProjectService]")
+{
+    Server server;
+    const auto id = server.import("20mm_cube.obj");
+    const auto object = server.projects.scene(id)->at("objects").at(0);
+    const json target = {{"object", object["id"]}};
+    auto settings = [&](json body) {
+        body["revision"] = *server.projects.revision(id);
+        return server.projects.settings(id, body);
+    };
+    json edit = target;
+    edit["key"] = "wall_loops";
+    edit["value"] = "6";
+    const auto revision = *server.projects.revision(id);
+    CHECK(settings(edit)["values"]["wall_loops"] == "6");
+    edit["revision"] = revision;
+    CHECK_THROWS(server.projects.settings(id, edit));
+    edit["part"] = object["volumes"][0]["id"];
+    json part = target;
+    part["part"] = edit["part"];
+    CHECK(settings(part)["values"]["wall_loops"] == "6");
+    edit["value"] = "4";
+    CHECK(settings(edit)["values"]["wall_loops"] == "4");
+    edit.erase("value");
+    CHECK(settings(edit)["values"]["wall_loops"] == "6");
+    std::string error;
+    REQUIRE(server.projects.undo(id, false, error) == Web::ProjectService::OpStatus::Changed);
+    CHECK(settings(part)["values"]["wall_loops"] == "4");
+
+    edit.erase("part");
+    edit["range"] = {1., 5.};
+    edit["value"] = "3";
+    CHECK(settings(edit)["values"]["wall_loops"] == "3");
+    edit["range"] = {4., 7.};
+    CHECK_THROWS(settings(edit));
+    edit["range"] = {1., 5.};
+    edit.erase("value");
+    CHECK(settings(edit)["modified"].empty());
+    CHECK(server.projects.scene(id)->at("objects")[0]["ranges"].empty());
+    edit["key"] = "printer_settings_id";
+    edit["value"] = "other";
+    CHECK_THROWS(settings(edit));
+    CHECK(settings({{"plate", 0}, {"key", "skirt_start_angle"}, {"value", "45"}})["values"]["skirt_start_angle"] == "45");
+    Model model;
+    DynamicPrintConfig overrides;
+    uint64_t rev = 0;
+    REQUIRE(server.projects.plate_model(id, 0, model, rev, error, nullptr, &overrides));
+    CHECK(overrides.option("skirt_start_angle")->serialize() == "45");
+}

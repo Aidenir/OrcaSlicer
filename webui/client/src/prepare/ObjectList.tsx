@@ -7,6 +7,8 @@ import {
   type ModelObject,
   type ProjectOp,
 } from '../api/projects';
+import { LocalSettings } from './LocalSettings';
+import type { SettingMode } from '../settings/layout';
 import { useT } from '../i18n/store';
 import { ContextMenu, type MenuEntry } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
@@ -44,9 +46,10 @@ const plateOf = (object: ModelObject) => {
  * on each and, for an object of several volumes, its parts and modifiers, with each object's printable
  * check and filament. It selects what the 3D view selects, and its menus are the 3D view's.
  */
-export function ObjectList({ filaments }: { filaments: Filaments }) {
+export function ObjectList({ filaments, mode }: { filaments: Filaments; mode: SettingMode }) {
   const { t } = useT();
   const id = useCurrentProject((s) => s.id);
+  const plate = useCurrentProject((s) => s.plate);
   const setPlate = useCurrentProject((s) => s.setPlate);
   const project = useProject();
   const projectOp = useProjectOp();
@@ -77,6 +80,12 @@ export function ObjectList({ filaments }: { filaments: Filaments }) {
     part && selection.size === 1 && selection.has(part.object) && objects[part.object]?.volumes[part.volume]
       ? part
       : undefined;
+
+  const selectedObject = selection.size === 1 ? objects[[...selection][0]!] : undefined;
+  const volume = selectedPart && selectedObject?.volumes[selectedPart.volume];
+  const target = selectedObject
+    ? { object: selectedObject.id, ...(volume && hasFilament(volume) ? { part: volume.id } : {}) }
+    : { plate };
 
   const needle = query.trim().toLowerCase();
   const matches = (name: string) => needle === '' || name.toLowerCase().includes(needle);
@@ -388,6 +397,9 @@ export function ObjectList({ filaments }: { filaments: Filaments }) {
       >
         {rows}
       </div>
+      {project.data && selection.size <= 1 && (
+        <LocalSettings key={JSON.stringify(target)} initial={target} project={project.data} mode={mode} />
+      )}
       {projectOp.error && <p className="sidebar-error">{projectOp.error.message}</p>}
       {partMenu && (
         <ContextMenu

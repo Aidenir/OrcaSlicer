@@ -218,10 +218,12 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         Model       model;
         uint64_t    revision = 0, model_revision = 0;
         std::string error;
-        if (!m_projects.plate_model(project, plate, model, revision, error, &model_revision))
+        DynamicPrintConfig overrides;
+        if (!m_projects.plate_model(project, plate, model, revision, error, &model_revision, &overrides))
             throw std::runtime_error(error);
         const uint64_t     generation = m_presets.generation();
         DynamicPrintConfig config     = m_presets.full_config();
+        config.apply(overrides);
         complete_config(config);
 
         // Shared with the cancel hook, which may run after this function has returned.

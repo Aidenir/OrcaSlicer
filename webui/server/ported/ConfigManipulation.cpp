@@ -31,13 +31,12 @@ static bool supports_wrapping(PresetBundle& bundle)
            data["00.00.00.00"]["support_wrapping_detection"] == true;
 }
 
-void process_toggles(PresetBundle& bundle, DynamicPrintConfig& candidate, json& out)
+void process_toggles(PresetBundle& bundle, DynamicPrintConfig& candidate, json& out, bool is_global_config)
 {
     auto* config = &candidate;
     auto* preset_bundle = &bundle;
     const bool is_BBL_Printer = bundle.is_bbl_vendor();
     constexpr int variant_index = 0;
-    constexpr bool is_global_config = true;
     auto record = [](json& fields) {
         return [&fields](const std::string& key, bool on, int = -1, const std::string& reason = {}) {
             if (on)

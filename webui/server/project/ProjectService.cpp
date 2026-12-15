@@ -78,6 +78,7 @@ struct Snapshot
     std::string project_name;
     int         plates = 1;
     Model       model;
+    std::map<int, ModelConfig> plate_settings;
 };
 
 // The desktop keeps undo steps up to a memory limit; here a number of them.
@@ -91,12 +92,13 @@ struct ProjectService::Project
     uint64_t    model_revision = 1; // changed by all but the layer codes
     int         plates         = 1;
     Model       model;
+    std::map<int, ModelConfig> plate_settings;
     // The mesh blob of each mesh the model holds, by mesh; holding the mesh keeps its address unique.
     std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
     std::vector<Snapshot> undo, redo; // the oldest first
     std::mutex mutex; // all of the above but id
 
-    Snapshot snapshot(std::string step) const { return {std::move(step), name, plates, model}; }
+    Snapshot snapshot(std::string step) const { return {std::move(step), name, plates, model, plate_settings}; }
     // A change was made from `before`: it becomes an undo step, and what was undone can no longer be redone.
     void push_undo(Snapshot before)
     {
@@ -110,6 +112,7 @@ struct ProjectService::Project
         name   = to.project_name;
         plates = to.plates;
         model  = std::move(to.model);
+        plate_settings = std::move(to.plate_settings);
     }
 };
 
@@ -209,6 +212,124 @@ std::optional<CustomGCode::Info> ProjectService::custom_gcodes(const std::string
     std::lock_guard lock(project->mutex);
     const auto      it = project->model.plates_custom_gcodes.find(plate);
     return it == project->model.plates_custom_gcodes.end() ? CustomGCode::Info() : it->second;
+}
+
+// TabPrintObject, TabPrintPart and TabPrintLayer intersect the process keys with
+// the slicer's object and region options. Never accept arbitrary preset keys.
+static bool local_option(const std::string& key, bool plate, bool object, bool range)
+{
+    if (plate)
+        return key == "curr_bed_type" || key == "skirt_start_angle" || key == "print_sequence" || key == "spiral_mode";
+    static const PrintRegionConfig region;
+    static const PrintObjectConfig print_object;
+    const auto& keys = Preset::print_options();
+    return (region.has(key) || (object && print_object.has(key)) || (range && key == "layer_height")) &&
+           std::find(keys.begin(), keys.end(), key) != keys.end();
+}
+
+json ProjectService::settings(const std::string& id, const json& request)
+{
+    const auto project = find(id);
+    if (!project)
+        throw std::invalid_argument("No such project.");
+    auto config = m_presets.full_config();
+    std::lock_guard lock(project->mutex);
+    if (!request.is_object() || request.at("revision") != project->revision)
+        throw std::invalid_argument("Project changed. Refresh the settings and try again.");
+    const bool plate = request.contains("plate");
+    const bool part = request.contains("part");
+    const bool range = request.contains("range");
+    if (plate == request.contains("object") || (plate && (part || range)) || (part && range))
+        throw std::invalid_argument("Choose one settings target.");
+
+    ModelObject* obj = nullptr;
+    ModelConfig* local = nullptr;
+    int index = -1;
+    t_layer_height_range heights{};
+    if (plate) {
+        if (!request["plate"].is_number_integer() || request["plate"] < 0 || request["plate"] >= project->plates)
+            throw std::invalid_argument("Invalid plate.");
+        index = request["plate"].get<int>();
+        auto it = project->plate_settings.find(index);
+        if (it != project->plate_settings.end())
+            local = &it->second;
+    } else {
+        for (auto* candidate : project->model.objects)
+            if (candidate->id().id == request["object"])
+                obj = candidate;
+        if (!obj)
+            throw std::invalid_argument("No such object.");
+        if (part || range)
+            config.apply(obj->config.get());
+        if (part) {
+            for (auto* v : obj->volumes)
+                if (v->id().id == request["part"] && (v->is_model_part() || v->is_modifier()))
+                    local = &v->config;
+            if (!local)
+                throw std::invalid_argument("No such part.");
+        } else if (range) {
+            const auto& bounds = request["range"];
+            if (!bounds.is_array() || bounds.size() != 2 || !bounds[0].is_number() || !bounds[1].is_number())
+                throw std::invalid_argument("Expected two heights.");
+            heights = {bounds[0].get<double>(), bounds[1].get<double>()};
+            if (!(heights.first >= 0 && heights.second > heights.first && std::isfinite(heights.second)))
+                throw std::invalid_argument("Invalid height range.");
+            for (auto& [other, overrides] : obj->layer_config_ranges) {
+                if (other == heights)
+                    local = &overrides;
+                else if (other.first < heights.second && heights.first < other.second)
+                    throw std::invalid_argument("Height ranges cannot overlap.");
+            }
+        } else
+            local = &obj->config;
+    }
+
+    auto allowed = [&](const std::string& key) {
+        return config.has(key) && local_option(key, plate, !part && !range, range);
+    };
+    DynamicPrintConfig next;
+    if (local)
+        next = local->get();
+    if (request.contains("key")) {
+        const auto key = request.at("key").get<std::string>();
+        if (!allowed(key))
+            throw std::invalid_argument("Invalid local setting.");
+        if (request.contains("value")) {
+            ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::Disable);
+            next.set_deserialize(key, request.at("value").get<std::string>(), substitutions);
+            const auto* option = next.option(key);
+            const auto* def = config.def()->get(key);
+            if (option->type() == coFloat || option->type() == coInt || option->type() == coPercent || option->type() == coFloatOrPercent) {
+                const double val = option->type() == coInt ? option->getInt() : option->getFloat();
+                if (!std::isfinite(val) || val < def->min || val > def->max || (key == "layer_height" && val <= 0))
+                    throw std::invalid_argument("Value outside the allowed range.");
+            }
+        } else
+            next.erase(key);
+        if (local ? next != local->get() : !next.empty()) {
+            project->push_undo(project->snapshot("Change settings"));
+            if (range && next.empty())
+                obj->layer_config_ranges.erase(heights);
+            else if (plate && next.empty())
+                project->plate_settings.erase(index);
+            else if (local)
+                local->assign_config(next);
+            else if (plate)
+                project->plate_settings[index].assign_config(next);
+            else
+                obj->layer_config_ranges[heights].assign_config(next);
+            changed(*project);
+        }
+    }
+    config.apply(next);
+    json values = json::object();
+    for (const auto& key : config.keys())
+        if (allowed(key))
+            values[key] = config.option(key)->serialize();
+    json result = {{"values", values}, {"modified", next.keys()}, {"revision", project->revision}};
+    if (!plate)
+        m_presets.local_toggles(std::move(config), result);
+    return result;
 }
 
 ProjectService::OpStatus ProjectService::set_custom_gcodes(const std::string& id, int plate, const CustomGCode::Info& info, std::string& error)
@@ -313,7 +434,11 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                                  {"printable", instance->printable},
                                  {"bbox", {{"min", vec3(box.min)}, {"max", vec3(box.max)}}}});
         }
+        json ranges = json::array();
+        for (const auto& [bounds, settings] : object->layer_config_ranges)
+            ranges.push_back({bounds.first, bounds.second});
         objects.push_back({{"id", object->id().id},
+                           {"ranges", ranges},
                            {"name", object->name},
                            {"auto_drop", object->auto_drop},
                            {"filament", object_filament(*object)},
@@ -448,6 +573,13 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
     case OpResult::Changed: break;
     }
     project->push_undo(std::move(before));
+    if (const auto* deleted = std::get_if<DeletePlate>(&op)) {
+        std::map<int, ModelConfig> remapped;
+        for (auto& [index, settings] : project->plate_settings)
+            if (index != deleted->plate)
+                remapped.emplace(index > deleted->plate ? index - 1 : index, std::move(settings));
+        project->plate_settings = std::move(remapped);
+    }
     project->plates = plates;
     // A new revision: the slices of the project's plates are stale (SliceService::result()).
     changed(*project);
@@ -476,7 +608,7 @@ ProjectService::OpStatus ProjectService::undo(const std::string& id, bool redo, 
 }
 
 bool ProjectService::plate_model(const std::string& id, int plate, Model& out, uint64_t& revision, std::string& error,
-                                 uint64_t* model_revision) const
+                                 uint64_t* model_revision, DynamicPrintConfig* overrides) const
 {
     const auto project = find(id);
     if (!project) {
@@ -489,6 +621,10 @@ bool ProjectService::plate_model(const std::string& id, int plate, Model& out, u
     if (plate < 0 || plate >= layout.count) {
         error = "No plate " + std::to_string(plate + 1) + ".";
         return false;
+    }
+    if (overrides) {
+        const auto it = project->plate_settings.find(plate);
+        *overrides = it == project->plate_settings.end() ? DynamicPrintConfig() : it->second.get();
     }
     out      = project->model;
     revision = project->revision;
@@ -571,6 +707,14 @@ void ProjectService::add_routes(HttpServer& server)
             return HttpResponse::error(422, "import_failed", error);
         }
         return scene_response(req.params.at("id"));
+    });
+
+    server.route("POST", "/api/v1/projects/{id}/settings", [this](const HttpRequest& req) {
+        try {
+            return HttpResponse::json(200, settings(req.params.at("id"), json::parse(req.body)).dump());
+        } catch (const std::exception& e) {
+            return HttpResponse::error(422, "invalid_setting", e.what());
+        }
     });
 
     // A plate's layer codes, all of them (CustomGCodes.hpp); the reply is the project after the change.

@@ -648,3 +648,47 @@ test('sets up a printer and selects compatible process and filament presets', as
   await expect(combo(page, 'Filament 1')).toContainText('Generic PETG');
   await expect(combo(page, 'Process')).toContainText('0.16mm');
 });
+
+test('edits and resets local settings without changing the global process', async ({ page }) => {
+  await fakeServer(page);
+  const project = {
+    id: '1',
+    name: 'Test',
+    revision: 1,
+    plates: [{ index: 0, offset: [0, 0] }],
+    objects: [{ id: 7, name: 'Cube', instances: [], volumes: [] }],
+  };
+  let override: string | undefined;
+  await page.route('**/api/v1/projects', (route) => route.fulfill({ json: { projects: [project] } }));
+  await page.route('**/api/v1/projects/1', (route) => route.fulfill({ json: project }));
+  await page.route('**/api/v1/projects/1/settings', (route) => {
+    const body = route.request().postDataJSON() as { object: number; key?: string; value?: string };
+    if (body.object === undefined)
+      return route.fulfill({ json: { revision: project.revision, values: {}, modified: [] } });
+    expect(body.object).toBe(7);
+    if (body.key) {
+      override = body.value;
+      project.revision++;
+    }
+    return route.fulfill({
+      json: {
+        revision: project.revision,
+        values: { wall_loops: override ?? '2', layer_height: '0.2' },
+        modified: override ? ['wall_loops'] : [],
+      },
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('radio', { name: 'Objects' }).click();
+  await page.getByRole('treeitem', { name: /Cube/ }).click();
+  const walls = page.getByRole('textbox', { name: 'Wall loops' });
+  await walls.fill('5');
+  await walls.press('Enter');
+  const reset = page.getByRole('button', { name: 'Reset Wall loops' });
+  await expect(reset).toBeEnabled();
+  await page.screenshot({ path: 'test-results/local.png' });
+  await reset.click();
+  await expect(walls).toHaveValue('2');
+  await page.getByRole('radio', { name: 'Global' }).click();
+  await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper');
+});
