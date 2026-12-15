@@ -218,6 +218,14 @@
           "commit": "dd3fe34e00998851f92fe509aa32cbe6f9d5b3f9"
         }
       }
+    },
+    "server/ported/ConfigManipulation.cpp": {
+      "sources": {
+        "src/slic3r/GUI/ConfigManipulation.cpp": {
+          "sha256": "a4e499a91a439c14cff41e42a8502bb3ea508e469c4646da7fd496acdc446807",
+          "commit": "71212cc4212f1dd49167c2f5a6bb8d111db4ad4e"
+        }
+      }
     }
   }
 }

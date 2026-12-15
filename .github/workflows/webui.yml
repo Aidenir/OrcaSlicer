@@ -14,6 +14,7 @@ on:
       - '.github/workflows/webui.yml'
       # What the extractors read: an upstream change here must still extract cleanly.
       - 'src/slic3r/GUI/Tab.cpp'
+      - 'src/slic3r/GUI/ConfigManipulation.cpp'
       - 'src/libslic3r/PrintConfig.*'
       - 'src/libslic3r/Preset.cpp'
       - 'src/slic3r/GUI/Widgets/StateColor.cpp'
@@ -44,6 +45,7 @@ on:
       - '.github/workflows/webui.yml'
       # What the extractors read: an upstream change here must still extract cleanly.
       - 'src/slic3r/GUI/Tab.cpp'
+      - 'src/slic3r/GUI/ConfigManipulation.cpp'
       - 'src/libslic3r/PrintConfig.*'
       - 'src/libslic3r/Preset.cpp'
       - 'src/slic3r/GUI/Widgets/StateColor.cpp'
