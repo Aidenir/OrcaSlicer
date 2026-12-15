@@ -165,6 +165,7 @@ test('the view type switch shows the colours of each view type', async ({ page }
   await toolpathCanvas(page);
   const legend = page.locator('.preview-legend');
   const select = legend.getByRole('combobox', { name: 'View' });
+  await expect(select).toBeVisible();
   const options = await select.locator('option').allTextContents();
   expect(options).toEqual([
     'Summary',
@@ -230,6 +231,7 @@ test('the layer slider shows a range of layers, by keys, wheel and drag', async 
   await page.goto('/preview');
   await toolpathCanvas(page);
   const slider = page.locator('.layer-slider');
+  await expect(slider.getByRole('slider')).toHaveCount(2);
   const [lower, higher] = await slider.getByRole('slider').all();
   // All 100 layers, the higher handle selected.
   await expect(slider).toHaveAttribute('data-lower', '0');
@@ -541,4 +543,34 @@ test('renders complete layers while the final preview block is still in flight',
   await expect(canvas).toHaveAttribute('data-vertices', '31367');
   await expect(page.locator('.layer-slider')).toHaveAttribute('data-higher', '99');
   expect(server.state.codePuts).toEqual([]);
+});
+
+test('changing filament stores its colour and re-slices the selected layer', async ({ page }) => {
+  const server = await fakePreviewServer(page);
+  // Extend the cube's OVGC tool palette with a second filament.
+  const tools = Buffer.concat([
+    CUBE_TOOLPATHS.subarray(0, 36),
+    Buffer.from([255, 0, 0, 255]),
+    CUBE_TOOLPATHS.subarray(36),
+  ]);
+  tools.writeUInt32LE(2, 16);
+  server.state.result.toolpaths_size = tools.length;
+  await page.route('**/plates/1/toolpaths', (route) => route.fulfill({ body: tools }));
+  await page.goto('/preview');
+  const slider = page.locator('.layer-slider');
+  await expect(slider).toHaveAttribute('data-higher', '99');
+  await page.keyboard.press('Shift+ArrowDown');
+  await slider.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('menuitem', { name: 'Change Filament' }).hover();
+  await page.getByRole('menuitem', { name: 'Filament 2' }).click();
+  await expect.poll(() => server.state.sliceRequests).toBe(1);
+  expect(server.state.codePuts).toEqual([
+    {
+      mode: 'MultiAsSingle',
+      gcodes: [{ print_z: 19, type: 'ToolChange', extruder: 2, color: '#FF0000', extra: '' }],
+    },
+  ]);
+  server.state.result = { ...server.state.result, stale: false, revision: 2 };
+  await server.finish();
+  await expect(slider.locator('.layer-tick[data-tick="94"]')).toHaveAttribute('data-type', 'ToolChange');
 });
