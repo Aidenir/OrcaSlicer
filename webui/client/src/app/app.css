@@ -25,7 +25,14 @@ body {
   height: 100%;
 }
 
+.topbar-row {
+  display: flex;
+  background: var(--orca-topbar-bg);
+  color: var(--orca-topbar-text);
+}
 .topbar {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: stretch;
   height: 36px;

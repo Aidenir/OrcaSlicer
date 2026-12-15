@@ -44,6 +44,19 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
     setSection(preview ? 'Summary' : 'Process');
     setSheet(false);
   }
+  useEffect(() => {
+    if (!compact || !sheet) return;
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !document.querySelector('dialog[open], [role="menu"]')
+      )
+        setSheet(false);
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [compact, sheet]);
   const state = presets.data;
   const model = state?.printer.model;
   const bed = useMemo(
@@ -98,21 +111,29 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
         data-section={compact ? section : undefined}
       >
         {compact && (
-          <nav className="sheet-pages" aria-label={t('Settings')}>
-            {[...(preview ? ['Summary'] : []), 'Process', 'Filament', 'Printer'].map((name) => (
-              <button
-                type="button"
-                key={name}
-                aria-pressed={section === name}
-                onClick={(e) => {
-                  setSection(name);
-                  e.currentTarget.closest('aside')?.scrollTo(0, 0);
-                }}
-              >
-                {t(name)}
+          <div className="sheet-head">
+            <div className="sheet-heading">
+              <strong>{t('Settings')}</strong>
+              <button type="button" className="sheet-done" onClick={() => setSheet(false)}>
+                {t('Done')}
               </button>
-            ))}
-          </nav>
+            </div>
+            <nav className="sheet-pages" aria-label={t('Settings')}>
+              {[...(preview ? ['Summary'] : []), 'Process', 'Filament', 'Printer'].map((name) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-pressed={section === name}
+                  onClick={(e) => {
+                    setSection(name);
+                    e.currentTarget.closest('aside')?.scrollTo(0, 0);
+                  }}
+                >
+                  {t(name)}
+                </button>
+              ))}
+            </nav>
+          </div>
         )}
         <section className="sidebar-section printer-section">
           <header className="sidebar-title">

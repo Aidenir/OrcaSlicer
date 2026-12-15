@@ -9,100 +9,195 @@
 @media (max-width: 760px), (max-width: 1180px) and (any-pointer: coarse) {
   .shell {
     height: 100dvh;
-    --dock: calc(58px + env(safe-area-inset-bottom));
+    --dock: calc(52px + env(safe-area-inset-bottom));
+    --actions: 46px;
     padding-bottom: var(--dock);
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
   .shell .topbar {
-    height: 44px;
+    position: fixed;
+    inset: auto 0 0;
+    height: var(--dock);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--orca-separator);
+    z-index: 5;
   }
-  .shell .topbar-logo,
-  .shell .topbar-icon-button {
-    width: 36px;
-    flex-shrink: 0;
-    height: 100%;
-  }
-  .shell .topbar-tools,
-  .shell .topbar-undo-redo {
-    padding: 0;
-    gap: 0;
-    margin: 0;
+  .shell .topbar-tools {
+    display: contents;
   }
   .shell .topbar-tabs {
     flex: 1;
   }
   .shell .topbar-tab {
-    font-size: 0;
-    gap: 0;
-    padding: 0;
     flex: 1;
-  }
-  .shell .topbar-tab:is([data-tab='prepare'], [data-tab='preview']) {
-    font-size: 13px;
-    flex: 2;
-  }
-  .shell .topbar-tab:is([data-tab='prepare'], [data-tab='preview']) img {
-    display: none;
-  }
-  .shell .statusbar {
-    gap: 6px;
-    justify-content: space-between;
+    flex-direction: column;
+    padding: 0 2px;
+    gap: 2px;
     font-size: 11px;
   }
+  .shell .topbar-tab span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shell .statusbar {
+    height: 44px;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    gap: 0;
+    font-size: 11px;
+    color: var(--orca-topbar-text);
+    background: var(--orca-topbar-bg);
+    border: 0;
+  }
+  .shell .statusbar .topbar-icon-button,
+  .shell .statusbar .topbar-logo,
+  .shell .job-notifications summary {
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+  .shell .topbar-undo-redo {
+    gap: 0;
+    padding: 0;
+  }
+  .shell .statusbar-connection,
+  .shell .statusbar-job {
+    margin-left: auto;
+  }
+  .shell .save-status {
+    max-width: 25%;
+    padding: 0 4px;
+    height: 44px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shell .save-status:not(.failed) {
+    color: inherit;
+  }
   .shell .statusbar-version,
-  .shell .statusbar:has(.statusbar-job) .statusbar-connection {
+  .shell .statusbar:has(.statusbar-job) .statusbar-connection,
+  .shell .statusbar:has(.save-status) .statusbar-connection span:last-child,
+  .shell .statusbar-job progress,
+  .shell .statusbar-job-message {
     display: none;
   }
+  .shell .statusbar-job {
+    gap: 4px;
+  }
+  .shell .statusbar-job-cancel {
+    min-height: 36px;
+    padding: 0 4px;
+  }
+  .shell .job-notifications {
+    margin-left: auto;
+  }
+  .shell .job-notifications summary {
+    display: grid;
+    place-items: center;
+    position: relative;
+    list-style: none;
+  }
+  .shell .job-notifications summary::-webkit-details-marker {
+    display: none;
+  }
+  .shell .job-notifications b {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    background: var(--orca-accent);
+    padding: 0 4px;
+    border-radius: 10px;
+  }
+  .shell .job-notifications section {
+    bottom: calc(var(--dock) + 46px);
+    color: var(--orca-text);
+    width: min(340px, calc(90vw / var(--phone-scale, 1)));
+    max-height: calc(60dvh / var(--phone-scale, 1));
+  }
   .shell .plate-actions {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: var(--dock);
     display: flex;
-    gap: 6px;
-    background: var(--orca-panel-bg);
-    padding: 7px 6px;
-    border-top: 1px solid var(--orca-separator);
-    z-index: 5;
-  }
-  .shell:has(.prepare) .plate-actions {
-    padding-left: 82px;
-  }
-  .shell .split-button {
     flex: 1;
+    justify-content: flex-end;
+    height: var(--actions);
+    padding: 4px max(6px, env(safe-area-inset-right)) 4px calc(88px + env(safe-area-inset-left));
+    gap: 6px;
+    background: var(--orca-topbar-bg);
+    font-size: var(--orca-font-13);
     min-width: 0;
-    height: 44px;
-    margin: 0;
   }
   .shell .split-button-main {
-    min-width: 0;
-    flex: 1;
-    padding: 2px;
-    line-height: 1.15;
-    border-radius: 0 7px 7px 0;
+    min-width: 72px;
+    max-width: 48%;
+    padding: 0 12px;
+    border-radius: 7px;
+    line-height: 1.1;
     overflow-wrap: anywhere;
-    overflow: auto;
   }
-  .shell .split-button-arrow {
-    width: 34px;
-    border-radius: 7px 0 0 7px;
+  .shell .action-sheet[open] {
+    position: fixed;
+    inset: auto 0 0;
+    margin: 0 auto;
+    border: 0;
+    border-radius: 16px 16px 0 0;
+    padding: 0 0 env(safe-area-inset-bottom);
+    width: min(100%, 520px);
+    max-width: 100%;
+    max-height: calc(90dvh / var(--phone-scale, 1));
+    background: var(--orca-window-bg);
+    color: var(--orca-text);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .action-sheet::backdrop {
+    background: #0007;
   }
   .shell .split-button-menu {
-    top: auto;
-    bottom: calc(100% + 6px);
-    left: auto;
-    right: 0;
-    width: max-content;
-    max-height: 60dvh;
-    overflow: auto;
-  }
-  .shell .split-button:first-child .split-button-menu {
-    right: auto;
-    left: 0;
+    position: static;
+    padding: 6px 12px 12px;
+    gap: 3px;
+    background: transparent;
+    box-shadow: none;
   }
   .shell .split-button-item {
-    min-height: 44px;
+    min-height: 46px;
+    border-radius: 8px;
+    color: var(--orca-text);
+    background: var(--orca-panel-bg);
+    white-space: normal;
+    font-size: 14px;
+  }
+  .shell .split-button-item:disabled {
+    color: var(--orca-text-dim);
+    opacity: 0.65;
+  }
+  .sheet-head,
+  .action-sheet .sheet-heading {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--orca-window-bg);
+  }
+  .sheet-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 12px 0 16px;
+    font-size: 16px;
+  }
+  .sheet-heading button {
+    background: none;
+    color: var(--orca-accent);
+    border: 0;
+    font: inherit;
+    font-size: 14px;
+    min-height: 40px;
+    min-width: 48px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .prepare .sidebar:not([hidden]),
+    .action-sheet[open] {
+      animation: slide-up 180ms ease-out;
+    }
   }
   .mobile-settings,
   .mobile-camera button,
@@ -116,10 +211,11 @@
   }
   .mobile-settings {
     position: fixed;
-    bottom: calc(env(safe-area-inset-bottom) + 6px);
-    height: 44px;
-    left: 6px;
-    width: 70px;
+    top: 4px;
+    min-height: 0;
+    height: calc(var(--actions) - 8px);
+    left: calc(6px + env(safe-area-inset-left));
+    width: 76px;
     z-index: 6;
     padding: 0 2px;
   }
@@ -130,19 +226,23 @@
     position: relative;
   }
   .sheet-backdrop {
-    position: absolute;
-    inset: 0;
-    background: #0005;
+    position: fixed;
+    inset: var(--actions) 0 0;
+    background: #0007;
     border: none;
-    z-index: 3;
+    z-index: 21;
   }
   .prepare .sidebar {
-    position: absolute;
+    position: fixed;
     inset: auto 0 0;
-    max-height: 84%;
-    z-index: 4;
-    border-radius: 14px 14px 0 0;
+    width: min(100%, 600px);
+    margin-inline: auto;
+    height: min(84%, calc(100% - var(--actions)));
+    padding-bottom: env(safe-area-inset-bottom);
+    z-index: 22;
+    border-radius: 16px 16px 0 0;
     overscroll-behavior: contain;
+    scroll-padding-top: 100px;
   }
   .prepare .sidebar-title {
     min-height: 40px;
@@ -345,12 +445,6 @@
     margin: 0;
     touch-action: pan-y;
   }
-  .shell .job-notifications section {
-    bottom: calc(var(--dock) + 26px);
-  }
-  .shell .statusbar-job progress {
-    width: 14vw;
-  }
   .prepare .gizmo-tooltip {
     font-size: 16px;
     transform: translate(-50%, -74px);
@@ -437,10 +531,6 @@
   .sidebar .settings-note {
     padding: 10px;
   }
-  .prepare .sidebar {
-    height: 84%;
-    scroll-padding-top: 54px;
-  }
   .printer-dialog .dialog-header,
   .printer-dialog .preset-dialog-buttons {
     flex-wrap: wrap;
@@ -460,26 +550,11 @@
   .print-review .print-review-plate {
     min-width: 0;
   }
-  .shell .plate-actions {
-    padding-right: max(6px, env(safe-area-inset-right));
-  }
   .shell .topbar {
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
-  .shell .split-button-arrow {
-    width: 40px;
-  }
-  .shell .split-button-menu {
-    max-width: calc(100vw - 90px);
-  }
-  .shell .split-button-item {
-    white-space: normal;
-  }
   .prepare .canvas-toolbar:not([data-selection]) .canvas-tool[aria-pressed] {
     order: 0;
-  }
-  .shell:has(.device-page) {
-    --dock: env(safe-area-inset-bottom);
   }
   .shell:has(.device-page) .plate-actions {
     display: none;
@@ -537,40 +612,27 @@
     .plate-view {
       zoom: calc(1 / var(--phone-scale));
     }
-    .shell dialog[open] {
+    .shell dialog[open]:not(.action-sheet) {
       max-width: calc(96vw / var(--phone-scale));
       max-height: calc(94dvh / var(--phone-scale));
     }
   }
   @media (min-width: 600px) and ((aspect-ratio > 3/5) or (not (any-pointer: coarse))) {
     .shell .topbar-tab {
+      flex-direction: row;
       font-size: 13px;
-      flex: 1;
       gap: 5px;
     }
-    .shell .topbar-tab:is([data-tab='prepare'], [data-tab='preview']) {
-      flex: 1;
-    }
-    .shell .topbar-tab:is([data-tab='prepare'], [data-tab='preview']) img {
+    .shell .statusbar-job progress,
+    .shell .statusbar-job-message,
+    .shell .statusbar:has(.save-status) .statusbar-connection span:last-child {
       display: block;
     }
-    .shell .topbar-logo,
-    .shell .topbar-icon-button {
-      width: 44px;
+    .shell .statusbar-job progress {
+      width: 14vw;
     }
-    .shell:has(.prepare) .plate-actions {
-      padding-left: calc(128px + env(safe-area-inset-left));
-    }
-    .mobile-settings {
-      left: calc(6px + env(safe-area-inset-left));
-      width: 116px;
-    }
-    .prepare .sidebar {
-      right: auto;
-      width: min(440px, 80vw);
-      height: 100%;
-      max-height: 100%;
-      border-radius: 0 12px 12px 0;
+    .shell .save-status {
+      margin-left: 12px;
     }
     .prepare :is(.manipulation-panel, .edit-panel) {
       inset: 60px 0 0 auto;
@@ -679,8 +741,7 @@
       max-height: 100%;
     }
     .prepare .sidebar {
-      max-height: 100%;
-      height: 100%;
+      height: calc(100% - var(--actions));
     }
     .printer-dialog[open] {
       max-height: 96dvh;
@@ -693,14 +754,16 @@
   }
 }
 @media (max-width: 365px) {
-  .shell .topbar-logo,
-  .shell .topbar-icon-button {
-    width: 30px;
-  }
-  .shell .topbar-tab:is([data-tab='prepare'], [data-tab='preview']) {
-    font-size: 12px;
-  }
   .shell .split-button-main {
     font-size: 12px;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
   }
 }

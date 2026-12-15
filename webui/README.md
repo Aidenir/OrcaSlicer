@@ -261,6 +261,13 @@ to fit a 390px layout. In landscape on a phone, swipe vertically
 through the toolbar at the left. The active tool's numeric panel sits to the right.
 In portrait, the numeric controls sit below the model.
 
+The bottom row contains Home, Prepare, Preview, Device and Project. Just above
+it are the OrcaSlicer menu, Undo, Redo, notifications and the theme switch.
+In Prepare and Preview, tap **Settings** at the top to slide up the settings
+form. Tap **Slice** or **Export** to open a bottom sheet. Choose **Slice plate**
+or **Slice all** to start slicing. The Export sheet offers file downloads and
+print actions. Choosing a print action opens the print review.
+
 Use **Open** for a 3MF project or **Add** for a model. Select the plate from the
 thumbnails. Tap a model to bring Move, Rotate, Scale, Lay flat and Cut to the front
 of the scrolling toolbar. Drag the colored handles or use the numeric panel. Rotation

@@ -588,7 +588,9 @@ test.describe('Tablet preview', () => {
     const server = await fakePreviewServer(page);
     await page.goto('/prepare');
     // Wait for the slice metadata before mounting Preview, as after a finished job.
+    await page.getByRole('button', { name: 'Export', exact: true }).tap();
     await expect(page.getByRole('button', { name: 'Export G-code file' })).toBeEnabled();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
     await page.getByRole('link', { name: 'Preview' }).tap();
     const canvas = await toolpathCanvas(page);
     await expect(canvas).toHaveAttribute('data-vertices', '31367');

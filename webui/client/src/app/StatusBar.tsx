@@ -1,3 +1,6 @@
+import { AppMenu, DarkModeToggle } from './TopBar';
+import { UndoRedo } from './UndoRedo';
+import { useCompact } from './useCompact';
 import { useSaveState, useDrafts } from '../api/recovery';
 import { useCurrentProject } from '../api/projects';
 import { navigate } from './routes';
@@ -9,6 +12,7 @@ import { useT } from '../i18n/store';
 export function StatusBar() {
   const { t } = useT();
   const health = useHealth();
+  const compact = useCompact();
   const id = useCurrentProject((s) => s.id);
   const saved = useSaveState((s) => (id ? s[id] : undefined));
   const drafts = useDrafts();
@@ -24,9 +28,15 @@ export function StatusBar() {
 
   return (
     <footer className="statusbar">
+      {compact && (
+        <>
+          <AppMenu above />
+          <UndoRedo />
+        </>
+      )}
       <span className="statusbar-connection" data-state={state} role="status">
         <span className="statusbar-dot" aria-hidden="true" />
-        {text}
+        <span>{text}</span>
       </span>
       {job && (
         <span className="statusbar-job">
@@ -55,8 +65,29 @@ export function StatusBar() {
         </button>
       )}
       <details className="job-notifications">
-        <summary>
-          {t('Notifications')} ({Object.keys(jobs).length})
+        <summary aria-label={t('Notifications') + ' (' + Object.keys(jobs).length + ')'}>
+          {compact ? (
+            <>
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 10a7 7 0 0 1 14 0c0 4 2 6 2 7H3c0-1 2-3 2-7M10 20a2.5 2.5 0 0 0 4 0" />
+              </svg>
+              {Object.keys(jobs).length > 0 && <b>{Object.keys(jobs).length}</b>}
+            </>
+          ) : (
+            <>
+              {t('Notifications')} ({Object.keys(jobs).length})
+            </>
+          )}
         </summary>
         <section aria-label={t('Notifications')}>
           {Object.keys(jobs).length === 0 && <p>{t('No notifications')}</p>}
@@ -76,6 +107,7 @@ export function StatusBar() {
             ))}
         </section>
       </details>
+      {compact && <DarkModeToggle />}
       {health.data && (
         <span className="statusbar-version">
           {health.data.app} {health.data.version}

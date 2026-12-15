@@ -202,12 +202,14 @@ function MenuList({
  * shortcuts, separators and submenus. It closes on a choice, Escape, or a press outside it.
  */
 export function ContextMenu({
+  above = false,
   x,
   y,
   label,
   entries,
   onClose,
 }: {
+  above?: boolean;
   x: number;
   y: number;
   label: string;
@@ -225,9 +227,9 @@ export function ContextMenu({
     const scale = root.current?.currentCSSZoom || 1;
     setAt({
       x: Math.max(0, Math.min(x, window.innerWidth - box.width)) / scale,
-      y: Math.max(0, Math.min(y, window.innerHeight - box.height)) / scale,
+      y: Math.max(0, Math.min(above ? y - box.height : y, window.innerHeight - box.height)) / scale,
     });
-  }, [x, y]);
+  }, [x, y, above]);
 
   useEffect(() => {
     const away = (e: Event) => {

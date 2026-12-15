@@ -52,24 +52,24 @@ export function SliceButtons() {
   // Paths beyond the plate keep the desktop from printing or exporting the plate.
   const printable = sliced && result.printable !== false;
 
-  const runSlice = async () => {
+  const runSlice = async (mode: SliceMode) => {
     if (id === undefined) return;
     // Plater::priv::on_action_slice_plate(): the desktop shows the Preview while it slices.
     navigate('preview');
     // The server slices one plate at a time; it queues the others.
-    for (const index of sliceMode === 'all' ? plates : [plate]) await slice.mutateAsync({ id, plate: index });
+    for (const index of mode === 'all' ? plates : [plate]) await slice.mutateAsync({ id, plate: index });
   };
-  const runPrint = () => {
+  const runPrint = (mode: PrintMode) => {
     if (id === undefined) return;
-    if (printMode === 'print_plate' || printMode === 'print_all') {
-      setReview(printMode === 'print_all' ? null : plate);
+    if (mode === 'print_plate' || mode === 'print_all') {
+      setReview(mode === 'print_all' ? null : plate);
       return;
     }
-    if (printMode === 'export_sliced' && result?.slice_id) {
+    if (mode === 'export_sliced' && result?.slice_id) {
       archive.mutate({ id, plate, slice: result.slice_id });
       return;
     }
-    if (printMode !== 'export_gcode') return;
+    if (mode !== 'export_gcode') return;
     const a = document.createElement('a');
     a.href = gcodeUrl(id, plate);
     a.download = result?.gcode_name ?? '';
@@ -79,6 +79,7 @@ export function SliceButtons() {
   return (
     <>
       <SplitButton<SliceMode>
+        compactLabel={t('Slice')}
         menuLabel={t('Slice plate')}
         arrowLabel={t('Options')}
         options={[
@@ -87,16 +88,17 @@ export function SliceButtons() {
         ]}
         mode={sliceMode}
         onMode={setSliceMode}
-        onRun={() => void runSlice().catch(() => undefined)}
+        onRun={(mode) => void runSlice(mode).catch(() => undefined)}
         label={running ? `${t('Slicing')} ${job.percent}%` : undefined}
-        disabled={
+        isDisabled={(mode) =>
           id === undefined ||
           running ||
           slice.isPending ||
-          (sliceMode === 'all' ? plates.length === 0 : !filled(plate))
+          (mode === 'all' ? plates.length === 0 : !filled(plate))
         }
       />
       <SplitButton<PrintMode>
+        compactLabel={t('Export')}
         menuLabel={t('Print plate')}
         arrowLabel={t('Options')}
         options={[
@@ -112,11 +114,11 @@ export function SliceButtons() {
         onMode={setPrintMode}
         onRun={runPrint}
         label={archive.isPending ? t('Exporting sliced file…') : undefined}
-        disabled={
+        isDisabled={(mode) =>
           archive.isPending ||
-          (printMode === 'print_all'
+          (mode === 'print_all'
             ? !plates.length || running
-            : !printable || (printMode === 'export_sliced' && !result?.slice_id))
+            : !printable || (mode === 'export_sliced' && !result?.slice_id))
         }
       />
       {archive.error && (

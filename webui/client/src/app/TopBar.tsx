@@ -1,3 +1,4 @@
+import { useCompact } from './useCompact';
 import { useState, type MouseEvent } from 'react';
 
 import { useI18n, useT } from '../i18n/store';
@@ -20,7 +21,7 @@ const TAB_ICONS: Record<TabId, IconName> = {
 };
 
 /** The logo opens the app's menu, which holds the language, as the desktop's main menu holds it. */
-function AppMenu() {
+export function AppMenu({ above = false }: { above?: boolean }) {
   const { t } = useT();
   const languages = useI18n((s) => s.languages);
   const language = useI18n((s) => s.language);
@@ -36,7 +37,7 @@ function AppMenu() {
         aria-expanded={at !== undefined}
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
-          setAt(at ? undefined : { x: box.left, y: box.bottom });
+          setAt(at ? undefined : { x: box.left, y: above ? box.top : box.bottom });
         }}
       >
         <Icon name="OrcaSlicer" size={24} />
@@ -45,6 +46,7 @@ function AppMenu() {
         <ContextMenu
           x={at.x}
           y={at.y}
+          above={above}
           label="OrcaSlicer"
           entries={[
             {
@@ -64,7 +66,7 @@ function AppMenu() {
   );
 }
 
-function DarkModeToggle() {
+export function DarkModeToggle() {
   const { t } = useT();
   const dark = useDarkMode();
   const setDark = useThemePreference((s) => s.setDark);
@@ -99,6 +101,7 @@ function DarkModeToggle() {
 
 export function TopBar() {
   const current = useTab();
+  const compact = useCompact();
   const label = useTabLabel();
 
   const follow = (tab: TabId) => (e: MouseEvent<HTMLAnchorElement>) => {
@@ -109,31 +112,33 @@ export function TopBar() {
   };
 
   return (
-    <header className="topbar">
-      <AppMenu />
-      <UndoRedo />
-      <nav className="topbar-tabs">
-        {TABS.map((tab) => (
-          <a
-            key={tab}
-            href={tabPath(tab)}
-            className="topbar-tab"
-            aria-label={label(tab)}
-            data-tab={tab}
-            aria-current={tab === current ? 'page' : undefined}
-            onClick={follow(tab)}
-          >
-            <Icon name={TAB_ICONS[tab]} size={20} />
-            {label(tab)}
-          </a>
-        ))}
-      </nav>
+    <div className="topbar-row">
+      <header className="topbar">
+        {!compact && <AppMenu />}
+        {!compact && <UndoRedo />}
+        <nav className="topbar-tabs">
+          {TABS.map((tab) => (
+            <a
+              key={tab}
+              href={tabPath(tab)}
+              className="topbar-tab"
+              aria-label={label(tab)}
+              data-tab={tab}
+              aria-current={tab === current ? 'page' : undefined}
+              onClick={follow(tab)}
+            >
+              <Icon name={TAB_ICONS[tab]} size={20} />
+              <span>{label(tab)}</span>
+            </a>
+          ))}
+        </nav>
+      </header>
       <div className="topbar-tools">
         <div className="plate-actions">
           <SliceButtons />
         </div>
-        <DarkModeToggle />
+        {!compact && <DarkModeToggle />}
       </div>
-    </header>
+    </div>
   );
 }

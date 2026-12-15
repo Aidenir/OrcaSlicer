@@ -1744,6 +1744,52 @@ test('Save Project uploads the rendered plate before downloading editable 3MF', 
 test.describe('Phone workspace', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 
+  test('places tabs at the bottom and compact actions at the top', async ({ page }) => {
+    const { project } = await fakeServer(page);
+    project.undo = 'Move';
+    await page.goto('/prepare');
+    const header = page.getByRole('banner');
+    const footer = page.getByRole('contentinfo');
+    await expect(header.getByRole('link')).toHaveCount(5);
+    await expect(header.locator('button')).toHaveCount(0);
+    expect((await header.boundingBox())!.y).toBeGreaterThan(780);
+    const actions = page.locator('.plate-actions');
+    await expect(actions.getByRole('button')).toHaveText(['Slice', 'Export']);
+    const slice = actions.getByRole('button', { name: 'Slice' });
+    expect((await slice.boundingBox())!.y).toBeLessThan(10);
+    expect((await slice.boundingBox())!.width).toBeLessThan(100);
+    await slice.tap();
+    const sheet = page.getByRole('dialog', { name: 'Slice' });
+    await expect(sheet).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await expect(footer.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await footer.getByRole('button', { name: 'Undo' }).tap();
+    await expect(footer.getByRole('button', { name: 'Redo' })).toBeEnabled();
+    await footer.getByRole('button', { name: 'Redo' }).tap();
+    await footer.getByRole('switch').tap();
+    for (const [width, height] of [
+      [320, 568],
+      [844, 390],
+      [768, 1024],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      for (const control of [
+        '.topbar-logo',
+        '.topbar-undo-redo',
+        '.job-notifications summary',
+        '[role=switch]',
+        '.plate-actions',
+        '.mobile-settings',
+      ]) {
+        await expect(page.locator(control)).toBeInViewport({ ratio: 1 });
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await footer.locator('summary').tap();
+    await expect(page.getByText('No notifications')).toBeVisible();
+  });
+
   test('uses the live project and preset APIs from a narrow screen', async ({ page }) => {
     const server = await fakeServer(page);
     const configs = fakeConfigs();
@@ -1753,7 +1799,7 @@ test.describe('Phone workspace', () => {
     const chooser = page.waitForEvent('filechooser');
     await button('Add').tap();
     await (await chooser).setFiles({ name: 'cube.stl', mimeType: 'model/stl', buffer: Buffer.from('solid') });
-    await expect(button('Slice plate')).toBeEnabled();
+    await expect(button('Slice')).toBeEnabled();
     await button('Settings').tap();
     const height = page.getByRole('slider', { name: 'Layer height slider', exact: true });
     await expect(height).toHaveAttribute('max', '0.4');
@@ -1767,18 +1813,19 @@ test.describe('Phone workspace', () => {
     await exact.fill('65%');
     await exact.blur();
     await expect.poll(() => configs.print.values.sparse_infill_density).toBe('65%');
-    await page.locator('.mobile-settings').tap();
+    await page.locator('.sheet-done').tap();
     for (const width of [320, 390, 430]) {
       await page.setViewportSize({ width, height: 720 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-      await expect(button('Slice plate')).toBeInViewport({ ratio: 1 });
-      await expect(button('Export G-code file')).toBeInViewport({ ratio: 1 });
+      await expect(button('Slice')).toBeInViewport({ ratio: 1 });
+      await expect(button('Export')).toBeInViewport({ ratio: 1 });
     }
-    await button('Slice plate').tap();
+    await button('Slice').tap();
+    await button('Slice all').tap();
     await expect.poll(() => server.sliceRequests()).toBe(1);
     await expect(page.locator('.preview-area')).toBeVisible();
-    await page.getByRole('group', { name: 'Print plate' }).getByRole('button', { name: 'Options' }).tap();
-    await expect(page.getByRole('menuitemradio', { name: 'Print plate', exact: true })).toBeInViewport({
+    await button('Export').tap();
+    await expect(page.getByRole('button', { name: 'Print plate', exact: true })).toBeInViewport({
       ratio: 1,
     });
   });
@@ -1891,6 +1938,7 @@ test.describe('Phone workspace', () => {
     await expect(page.getByRole('searchbox')).toHaveValue('Layer height');
     await slider.press('End');
     await expect.poll(() => configs.print.values.layer_height).toBe('0.28');
+    await page.getByRole('button', { name: 'Slice', exact: true }).tap();
     await page.getByRole('button', { name: 'Slice plate', exact: true }).tap();
     await expect(page.locator('.sidebar')).toBeHidden();
     await expect.poll(() => server.sliceRequests()).toBe(1);
@@ -2070,7 +2118,11 @@ test.describe('Wide mobile viewport', () => {
     const menu = page.getByRole('menu', { name: 'OrcaSlicer' });
     await expect(menu).toBeInViewport({ ratio: 1 });
     expect(
-      Math.abs((await menu.boundingBox())!.y - (await page.locator('.topbar').boundingBox())!.height),
+      Math.abs(
+        (await menu.boundingBox())!.y +
+          (await menu.boundingBox())!.height -
+          (await page.locator('.statusbar').boundingBox())!.y,
+      ),
     ).toBeLessThan(5);
     const language = menu.getByRole('menuitem', { name: 'Language', exact: true });
     await language.tap();

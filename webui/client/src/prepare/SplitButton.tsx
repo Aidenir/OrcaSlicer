@@ -1,3 +1,5 @@
+import { useCompact } from '../app/useCompact';
+import { useT } from '../i18n/store';
 import { useEffect, useId, useRef, useState } from 'react';
 
 export interface SplitOption<T extends string> {
@@ -11,10 +13,11 @@ interface SplitButtonProps<T extends string> {
   /** The option the main part runs, and whose label it shows. */
   mode: T;
   onMode: (mode: T) => void;
-  onRun: () => void;
+  onRun: (mode: T) => void;
   /** Shown instead of the option's label, as "Slicing 40%". */
   label?: string;
-  disabled?: boolean;
+  isDisabled: (mode: T) => boolean;
+  compactLabel: string;
   /** Names the pair, as "Slice plate". */
   menuLabel: string;
   /** Names the arrow, as "Options". */
@@ -31,10 +34,14 @@ export function SplitButton<T extends string>({
   onMode,
   onRun,
   label,
-  disabled,
+  isDisabled,
+  compactLabel,
   menuLabel,
   arrowLabel,
 }: SplitButtonProps<T>) {
+  const compact = useCompact();
+  const { t } = useT();
+  const sheet = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -42,6 +49,11 @@ export function SplitButton<T extends string>({
 
   useEffect(() => {
     if (!open) return;
+    if (compact) {
+      const dialog = sheet.current!;
+      dialog.showModal();
+      return () => dialog.close();
+    }
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent ? e.key === 'Escape' : !root.current?.contains(e.target as Node))
         setOpen(false);
@@ -52,8 +64,82 @@ export function SplitButton<T extends string>({
       window.removeEventListener('pointerdown', close);
       window.removeEventListener('keydown', close);
     };
-  }, [open]);
+  }, [open, compact]);
 
+  // On touch layouts the sheet runs the chosen action directly, independent of desktop defaults.
+  if (compact) {
+    return (
+      <>
+        <button
+          type="button"
+          className="split-button-main"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          disabled={!!label}
+          onClick={() => setOpen(true)}
+        >
+          {label ?? compactLabel}
+        </button>
+        {open && (
+          <dialog
+            className="action-sheet"
+            ref={sheet}
+            aria-label={compactLabel}
+            onCancel={() => setOpen(false)}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setOpen(false);
+            }}
+          >
+            <div className="sheet-heading">
+              <strong>{compactLabel}</strong>
+              <button type="button" onClick={() => setOpen(false)}>
+                {t('Close')}
+              </button>
+            </div>
+            <div className="split-button-menu">
+              {options
+                .filter((o) => !o.disabled)
+                .map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    className="split-button-item"
+                    disabled={isDisabled(o.value)}
+                    onClick={() => {
+                      setOpen(false);
+                      onRun(o.value);
+                    }}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+            </div>
+          </dialog>
+        )}
+      </>
+    );
+  }
+
+  const menu = (
+    <div className="split-button-menu" role="menu" aria-label={menuLabel} id={menuId}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="menuitemradio"
+          aria-checked={o.value === mode}
+          className="split-button-item"
+          disabled={o.disabled}
+          onClick={() => {
+            onMode(o.value);
+            setOpen(false);
+          }}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <div className="split-button" role="group" aria-label={menuLabel} ref={root}>
       <button
@@ -72,31 +158,13 @@ export function SplitButton<T extends string>({
       <button
         type="button"
         className="split-button-main"
-        disabled={disabled || current.disabled}
-        onClick={onRun}
+        aria-label={label ?? current.label}
+        disabled={isDisabled(mode) || current.disabled}
+        onClick={() => onRun(mode)}
       >
         {label ?? current.label}
       </button>
-      {open && (
-        <div className="split-button-menu" role="menu" aria-label={menuLabel} id={menuId}>
-          {options.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              role="menuitemradio"
-              aria-checked={o.value === mode}
-              className="split-button-item"
-              disabled={o.disabled}
-              onClick={() => {
-                onMode(o.value);
-                setOpen(false);
-              }}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {open && menu}
     </div>
   );
 }
