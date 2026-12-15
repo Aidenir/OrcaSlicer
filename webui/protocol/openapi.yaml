@@ -622,6 +622,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "409":
+          description: >
+            The op asks a question first, its message (code `op_question`), as Split to objects asks whether
+            to keep the height of pieces that float; send it again with the answer. Nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/projects/{id}/plates/{plate}/custom_gcodes:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -908,12 +916,21 @@ components:
                 type: string
     ModelObject:
       type: object
-      required: [id, name, volumes, instances]
+      required: [id, name, auto_drop, cut, splittable, volumes, instances]
       properties:
         id:
           type: integer
         name:
           type: string
+        auto_drop:
+          description: Whether the object drops to the bed by itself (the desktop's Auto Drop).
+          type: boolean
+        cut:
+          description: Whether the object is a part of a cut.
+          type: boolean
+        splittable:
+          description: Whether Split to objects applies, as the object has several parts or shells.
+          type: boolean
         volumes:
           type: array
           items:
@@ -1381,6 +1398,15 @@ components:
         - $ref: "#/components/schemas/TransformInstanceOp"
         - $ref: "#/components/schemas/ArrangeOp"
         - $ref: "#/components/schemas/MoveToPlateOp"
+        - $ref: "#/components/schemas/OrientObjectsOp"
+        - $ref: "#/components/schemas/OrientPlateOp"
+        - $ref: "#/components/schemas/SetInstancesOp"
+        - $ref: "#/components/schemas/SplitObjectOp"
+        - $ref: "#/components/schemas/SetPrintableOp"
+        - $ref: "#/components/schemas/SetAutoDropOp"
+        - $ref: "#/components/schemas/RenameObjectOp"
+        - $ref: "#/components/schemas/AddPlateOp"
+        - $ref: "#/components/schemas/DeletePlateOp"
       discriminator:
         propertyName: op
         mapping:
@@ -1392,6 +1418,15 @@ components:
           instance.transform: "#/components/schemas/TransformInstanceOp"
           plate.arrange: "#/components/schemas/ArrangeOp"
           object.move_to_plate: "#/components/schemas/MoveToPlateOp"
+          object.orient: "#/components/schemas/OrientObjectsOp"
+          plate.orient: "#/components/schemas/OrientPlateOp"
+          object.set_instances: "#/components/schemas/SetInstancesOp"
+          object.split: "#/components/schemas/SplitObjectOp"
+          object.printable: "#/components/schemas/SetPrintableOp"
+          object.auto_drop: "#/components/schemas/SetAutoDropOp"
+          object.rename: "#/components/schemas/RenameObjectOp"
+          plate.add: "#/components/schemas/AddPlateOp"
+          plate.delete: "#/components/schemas/DeletePlateOp"
     DeleteObjectsOp:
       description: Delete.
       type: object
@@ -1514,6 +1549,118 @@ components:
         objects:
           $ref: "#/components/schemas/ObjectIndices"
         to:
+          type: integer
+          minimum: 0
+    OrientObjectsOp:
+      description: Auto Orient, each printable instance of the objects to the orientation needing the least support.
+      type: object
+      required: [op, objects]
+      properties:
+        op:
+          type: string
+          enum: [object.orient]
+        objects:
+          $ref: "#/components/schemas/ObjectIndices"
+    OrientPlateOp:
+      description: A plate's Auto Rotate, the objects on plate `plate`; with no plate, every object.
+      type: object
+      required: [op]
+      properties:
+        op:
+          type: string
+          enum: [plate.orient]
+        plate:
+          type: integer
+          minimum: 0
+    SetInstancesOp:
+      description: >
+        Instances > Set number of instances. New instances are copies of the last one, each a step further along X
+        and Y; the last ones go first; none deletes the object. Adding needs every instance to be printable.
+      type: object
+      required: [op, object, count]
+      properties:
+        op:
+          type: string
+          enum: [object.set_instances]
+        object:
+          type: integer
+          minimum: 0
+        count:
+          type: integer
+          minimum: 0
+          maximum: 1000
+    SplitObjectOp:
+      description: >
+        Split to objects: one object per part or shell, added last in place of the object. When a piece floats
+        and the object drops to the bed by itself, the op asks (409) whether to keep the pieces' height;
+        `keep_z` answers, and true also turns Auto Drop off for the pieces.
+      type: object
+      required: [op, object]
+      properties:
+        op:
+          type: string
+          enum: [object.split]
+        object:
+          type: integer
+          minimum: 0
+        keep_z:
+          type: boolean
+    SetPrintableOp:
+      description: The Printable check of every instance of the objects.
+      type: object
+      required: [op, objects, printable]
+      properties:
+        op:
+          type: string
+          enum: [object.printable]
+        objects:
+          $ref: "#/components/schemas/ObjectIndices"
+        printable:
+          type: boolean
+    SetAutoDropOp:
+      description: The Auto Drop check of the objects; turned on, it drops them onto the bed.
+      type: object
+      required: [op, objects, auto_drop]
+      properties:
+        op:
+          type: string
+          enum: [object.auto_drop]
+        objects:
+          $ref: "#/components/schemas/ObjectIndices"
+        auto_drop:
+          type: boolean
+    RenameObjectOp:
+      description: Rename. The name is not empty and holds none of <>:/\|?*".
+      type: object
+      required: [op, object, name]
+      properties:
+        op:
+          type: string
+          enum: [object.rename]
+        object:
+          type: integer
+          minimum: 0
+        name:
+          type: string
+    AddPlateOp:
+      description: Add plate, after the last (at most 36).
+      type: object
+      required: [op]
+      properties:
+        op:
+          type: string
+          enum: [plate.add]
+    DeletePlateOp:
+      description: >
+        A plate's Remove icon: the plates after it move up one with their objects, and its own objects go off the
+        plates, past the last. The last plate stays.
+      type: object
+      required: [op, plate]
+      properties:
+        op:
+          type: string
+          enum: [plate.delete]
+        plate:
           type: integer
           minimum: 0
     PrinterCatalog:

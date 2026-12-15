@@ -38,6 +38,51 @@ const ICON_GAP_LEFT = 3;
 const TEXT_OFFSET_X2 = 1;
 const TEXT_OFFSET_Y = 1;
 const PLATE_GAP = 1 / 5;
+const ICON_GAP_TOP = 3;
+const ICON_GAP_Y = 5;
+
+/** The buttons the desktop draws beside each plate, by their slot from its back right corner. */
+export type PlateAction = 'delete' | 'orient' | 'arrange';
+export const PLATE_ICONS: readonly { action: PlateAction; slot: number; icon: string }[] = [
+  // PartPlate::render_icons(): slot 3 is the lock, 4 the plate's settings, 5 "move to front".
+  { action: 'delete', slot: 0, icon: 'plate_close' },
+  { action: 'orient', slot: 1, icon: 'plate_orient' },
+  { action: 'arrange', slot: 2, icon: 'plate_arrange' },
+];
+
+const iconTextures = new Map<string, THREE.Texture>();
+
+/**
+ * A plate icon as a texture, rasterized from its SVG as the desktop's PartPlateList::generate_icon_textures()
+ * loads it; `onLoad` is called once it is drawn, to render again.
+ */
+export function plateIconTexture(name: string, onLoad: () => void): THREE.Texture {
+  let texture = iconTextures.get(name);
+  if (!texture) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const created = new THREE.CanvasTexture(canvas);
+    created.colorSpace = THREE.SRGBColorSpace;
+    created.anisotropy = 8;
+    texture = created;
+    iconTextures.set(name, created);
+    const image = new Image();
+    image.onload = () => {
+      canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
+      created.needsUpdate = true;
+      created.userData.loaded = true;
+      created.dispatchEvent({ type: 'loaded' } as never);
+    };
+    image.src = `${import.meta.env.BASE_URL}icons/${encodeURIComponent(name)}.svg`;
+  }
+  if (texture.userData.loaded) return texture;
+  const listener = () => {
+    texture.removeEventListener('loaded' as never, listener);
+    onLoad();
+  };
+  texture.addEventListener('loaded' as never, listener);
+  return texture;
+}
 
 /** Removes a group's children and frees what they own. */
 export function disposeChildren(group: THREE.Group) {
@@ -49,7 +94,8 @@ export function disposeChildren(group: THREE.Group) {
       if (node.userData.ownGeometry) n.geometry?.dispose();
       const materials = Array.isArray(n.material) ? n.material : n.material ? [n.material] : [];
       for (const m of materials) {
-        (m as THREE.MeshBasicMaterial).map?.dispose();
+        // The plate icons' textures are shared, kept for the next build.
+        if (!node.userData.plateAction) (m as THREE.MeshBasicMaterial).map?.dispose();
         m.dispose();
       }
     });
@@ -102,6 +148,8 @@ export function buildPlates(
   current: number,
   name: string,
   dark: boolean,
+  /** Draw the buttons beside each plate (the Prepare view); `onIcon` renders again once one loads. */
+  icons?: { hovered?: { plate: number; action: PlateAction }; onIcon: () => void },
 ): PlatesFrame | undefined {
   const colors = dark ? SCENE_COLORS.dark : SCENE_COLORS.light;
   disposeChildren(target);
@@ -119,6 +167,7 @@ export function buildPlates(
     const [ox, oy] = plate.offset as [number, number];
     const group = new THREE.Group();
     group.position.set(ox, oy, 0);
+    group.userData.plate = plate.index;
 
     const surface = new THREE.Mesh(
       new THREE.ShapeGeometry(shape),
@@ -130,6 +179,7 @@ export function buildPlates(
       }),
     );
     surface.userData.ownGeometry = true;
+    surface.userData.plate = plate.index;
     surface.position.z = -0.02;
     group.add(surface);
 
@@ -158,6 +208,26 @@ export function buildPlates(
         size - 2 * inset,
       ),
     );
+    // PartPlate::calc_vertex_for_icons(): the buttons in a column right of the back right corner
+    if (icons)
+      for (const { action, slot, icon } of PLATE_ICONS) {
+        const hover = icons.hovered?.plate === plate.index && icons.hovered.action === action;
+        const file = `${icon}${hover ? '_hover' : ''}${dark ? '_dark' : ''}`;
+        const button = new THREE.Mesh(
+          new THREE.PlaneGeometry(size, size),
+          new THREE.MeshBasicMaterial({
+            map: plateIconTexture(file, icons.onIcon),
+            transparent: true,
+            depthWrite: false,
+          }),
+        );
+        button.userData.ownGeometry = true;
+        button.userData.plateAction = action;
+        button.userData.plate = plate.index;
+        const top = maxY - (slot * (size + ICON_GAP_Y * factor) + ICON_GAP_TOP * factor);
+        button.position.set(maxX + ICON_GAP_LEFT * factor + size / 2, top - size / 2, 0.02);
+        group.add(button);
+      }
     // PartPlate::generate_plate_name_texture(): the name along the back left edge
     if (selected) group.add(bedText(name, minX, maxY + TEXT_OFFSET_Y * factor, NAME_SIZE * factor));
     const outline = new THREE.LineLoop(

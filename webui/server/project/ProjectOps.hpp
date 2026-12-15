@@ -77,8 +77,59 @@ struct MoveToPlate
     int                 to = 0;
 };
 
+// "object.orient": Auto Orient of the objects; "plate.orient": the plate's Auto Rotate, of the objects
+// on plate `plate`, or of every object with no plate. Objects that are not printable stay as they are.
+struct OrientObjects
+{
+    std::vector<size_t> objects;
+    std::optional<int>  plate;
+    bool                all = false; // "plate.orient" with no plate
+};
+// "object.set_instances": Instances > Set number of instances (the toolbar's + and − change it by one).
+// None deletes the object.
+struct SetInstances
+{
+    size_t object = 0;
+    int    count  = 1;
+};
+// "object.split": Split to objects. `keep_z` answers the desktop's question "Disable Auto-Drop to
+// preserve Z positioning?", which the op asks (OpResult::Ask) when a piece floats.
+struct SplitObject
+{
+    size_t              object = 0;
+    std::optional<bool> keep_z;
+};
+// "object.printable": the Printable check of each instance of the objects.
+struct SetPrintable
+{
+    std::vector<size_t> objects;
+    bool                printable = true;
+};
+// "object.auto_drop": the Auto Drop check of the objects.
+struct SetAutoDrop
+{
+    std::vector<size_t> objects;
+    bool                auto_drop = true;
+};
+// "object.rename": Rename.
+struct RenameObject
+{
+    size_t      object = 0;
+    std::string name;
+};
+// "plate.add": Add plate, after the last.
+struct AddPlate
+{};
+// "plate.delete": the plate's Remove icon. The objects on it go off the plates, past the last, and
+// the plates after it move up one with their objects.
+struct DeletePlate
+{
+    int plate = 0;
+};
+
 using ProjectOp = std::variant<DeleteObjects, CloneObjects, CenterObjects, DropObjects, MirrorObjects, TransformInstance,
-                               ArrangeObjects, MoveToPlate>;
+                               ArrangeObjects, MoveToPlate, OrientObjects, SetInstances, SplitObject, SetPrintable, SetAutoDrop,
+                               RenameObject, AddPlate, DeletePlate>;
 
 // The op of a request body (webui/protocol/openapi.yaml, ProjectOp), or nothing with the reason.
 std::optional<ProjectOp> parse_op(const nlohmann::json& body, std::string& error);
@@ -87,6 +138,7 @@ enum class OpResult {
     Changed,
     Unchanged, // nothing to do, as a menu item the desktop would have disabled
     Refused,   // the op does not apply to this model; nothing changed
+    Ask,       // the op needs an answer to the question in `error` first; nothing changed
 };
 
 // Applies an op to a model whose objects lie on `plates` plates of the printer `config` sets up;

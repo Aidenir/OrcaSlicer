@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 
+import { ApiError } from '../api/client';
 import {
   useCurrentProject,
   useImportFiles,
@@ -13,10 +14,12 @@ import { useDarkMode } from '../app/theme';
 import { useT } from '../i18n/store';
 import { ContextMenu, type MenuEntry } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
+import type { IconName } from '../ui/icons.gen';
 import { CloneDialog } from './CloneDialog';
+import { InstancesDialog, KeepZDialog, RenameDialog } from './ObjectDialogs';
 import { PlateList } from './PlateList';
 import { PlateView } from './PlateView';
-import type { Bed, Pick } from './sceneView';
+import type { Bed, Pick, PlateAction } from './sceneView';
 
 // What the desktop's "Add" dialog offers (Plater::priv::load_files and its file filters).
 const MODEL_FILES = '.3mf,.stl,.obj,.step,.stp,.amf,.drc,.ply,.svg';
@@ -104,12 +107,17 @@ export function PlateArea({
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [menu, setMenu] = useState<Menu>();
   const [cloning, setCloning] = useState<number[]>();
+  // The object whose number of instances, or name, a dialog asks for, and the one whose split asks
+  // whether to keep the pieces' height.
+  const [instancesOf, setInstancesOf] = useState<number>();
+  const [renaming, setRenaming] = useState<number>();
+  const [splitting, setSplitting] = useState<number>();
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   // The desktop's canvas toolbar has its own icons for the dark theme (GLCanvas3D::_init_main_toolbar).
   const dark = useDarkMode();
 
-  const objects = project.data?.objects ?? [];
+  const objects = useMemo(() => project.data?.objects ?? [], [project.data]);
   const plates = project.data?.plates ?? [{ index: 0, offset: [0, 0] }];
   const busy = importFiles.isPending || projectOp.isPending;
   // Objects the server no longer has drop out of the selection.
@@ -117,11 +125,47 @@ export function PlateArea({
   const selectedSet = new Set(selected);
 
   const run = useCallback(
-    (op: ProjectOp, after?: () => void) => {
+    (op: ProjectOp, after?: () => void, onQuestion?: () => void) => {
       if (id === undefined) return;
-      projectOp.mutate({ id, op }, { onSuccess: after });
+      projectOp.mutate(
+        { id, op },
+        {
+          onSuccess: after,
+          // 409: the op asks a question first (Split to objects' "keep Z?").
+          onError: (e) => {
+            if (onQuestion && e instanceof ApiError && e.status === 409) {
+              projectOp.reset();
+              onQuestion();
+            }
+          },
+        },
+      );
     },
     [id, projectOp],
+  );
+
+  const split = useCallback(
+    (object: number, keepZ?: boolean) =>
+      run(
+        { op: 'object.split', object, ...(keepZ === undefined ? {} : { keep_z: keepZ }) },
+        () => setSelection(new Set()),
+        () => setSplitting(object),
+      ),
+    [run],
+  );
+
+  // Plater::priv::can_increase_instances() and can_decrease_instances(): one object, not cut, and
+  // to add, every instance printable.
+  const canAdd = (object: ModelObject | undefined) =>
+    !!object && !object.cut && object.instances.every((i) => i.printable);
+  const canRemove = (object: ModelObject | undefined) =>
+    !!object && !object.cut && object.instances.length > 1;
+  const single = selected.length === 1 ? objects[selected[0]!] : undefined;
+  const canAddInstance = canAdd(single);
+  const canRemoveInstance = canRemove(single);
+  const setInstances = useCallback(
+    (object: number, count: number) => run({ op: 'object.set_instances', object, count }),
+    [run],
   );
 
   const remove = useCallback(
@@ -132,17 +176,35 @@ export function PlateArea({
     [run],
   );
 
-  const onPick = useCallback(({ object, additive }: Pick) => {
-    setMenu(undefined);
-    setSelection((current) => {
-      if (object === undefined) return additive ? current : new Set();
-      if (!additive) return new Set([object]);
-      const next = new Set(current);
-      if (next.has(object)) next.delete(object);
-      else next.add(object);
-      return next;
-    });
-  }, []);
+  const onPick = useCallback(
+    ({ object, plate: picked, additive }: Pick) => {
+      setMenu(undefined);
+      // A click on a plate makes it the one the user works on, as on the desktop.
+      if (object === undefined && picked !== undefined) setPlate(picked);
+      setSelection((current) => {
+        if (object === undefined) return additive ? current : new Set();
+        if (!additive) return new Set([object]);
+        const next = new Set(current);
+        if (next.has(object)) next.delete(object);
+        else next.add(object);
+        return next;
+      });
+    },
+    [setPlate],
+  );
+
+  // PartPlate::render_icons()'s buttons, each of which first makes its plate the current one.
+  const onPlateAction = useCallback(
+    (index: number, action: PlateAction) => {
+      setPlate(index);
+      if (action === 'delete') {
+        if (plates.length > 1)
+          run({ op: 'plate.delete', plate: index }, () => setPlate(Math.max(0, index - 1)));
+      } else if (action === 'orient') run({ op: 'plate.orient', plate: index });
+      else run({ op: 'plate.arrange', plate: index });
+    },
+    [plates.length, run, setPlate],
+  );
 
   const onContextMenu = ({ object }: Pick, x: number, y: number) => {
     if (object === undefined) return setMenu({ x, y, objects: [] });
@@ -158,6 +220,11 @@ export function PlateArea({
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, select, textarea, [contenteditable], dialog, [role="menu"]')) return;
       if (e.key === 'Delete' || e.key === 'Backspace') remove(selected);
+      // GLCanvas3D::on_char(): + and − add and remove an instance of the selected object.
+      else if (e.key === '+' && canAddInstance)
+        setInstances(selected[0]!, objects[selected[0]!]!.instances.length + 1);
+      else if (e.key === '-' && canRemoveInstance)
+        setInstances(selected[0]!, objects[selected[0]!]!.instances.length - 1);
       else if (e.key === 'Escape') setSelection(new Set());
       else if (e.key.toLowerCase() === 'k' && (MAC ? e.metaKey : e.ctrlKey) && selected.length > 0) {
         e.preventDefault();
@@ -166,7 +233,7 @@ export function PlateArea({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [remove, selected]);
+  }, [remove, selected, objects, canAddInstance, canRemoveInstance, setInstances]);
 
   const load = (files: FileList | null) => {
     if (files && files.length > 0) importFiles.mutate(Array.from(files));
@@ -180,6 +247,9 @@ export function PlateArea({
 
   const objectMenu = (targets: number[]): MenuEntry[] => {
     const single = targets.length === 1;
+    const object = single ? objects[targets[0]!] : undefined;
+    const printable = targets.every((o) => objects[o]?.instances.every((i) => i.printable));
+    const autoDrop = targets.every((o) => objects[o]?.auto_drop);
     const onPlates = new Set(targets.map((o) => plateOf(objects[o]!, plate)));
     const mirror = (axis: 'x' | 'y' | 'z', label: string, help: string): MenuEntry => ({
       label,
@@ -192,6 +262,32 @@ export function PlateArea({
       ...(single
         ? [
             { label: t('Clone'), shortcut: MAC ? '⌘K' : 'Ctrl+K', onSelect: () => setCloning(targets) },
+            // MenuFactory::append_menu_items_instance_manipulation()
+            {
+              label: t('Instances'),
+              submenu: [
+                {
+                  label: t('Add instance'),
+                  help: t('Add one more instance of the selected object'),
+                  shortcut: '+',
+                  disabled: !canAdd(object),
+                  onSelect: () => setInstances(targets[0]!, object!.instances.length + 1),
+                },
+                {
+                  label: t('Remove instance'),
+                  help: t('Remove one instance of the selected object'),
+                  shortcut: '-',
+                  disabled: !canRemove(object),
+                  onSelect: () => setInstances(targets[0]!, object!.instances.length - 1),
+                },
+                {
+                  label: `${t('Set number of instances')}...`,
+                  help: t('Change the number of instances of the selected object'),
+                  disabled: !canAdd(object),
+                  onSelect: () => setInstancesOf(targets[0]!),
+                },
+              ],
+            },
             'separator' as const,
           ]
         : []),
@@ -216,6 +312,20 @@ export function PlateArea({
                 mirror('z', t('Along Z Axis'), t('Mirror along the Z axis')),
               ],
             },
+            {
+              label: t('Modify'),
+              submenu: [
+                { label: `${t('Split')}:`, heading: true },
+                {
+                  label: t('To Objects'),
+                  help: t('Split the selected object into multiple objects'),
+                  icon: 'menu_split_objects' as const,
+                  disabled: !object?.splittable,
+                  onSelect: () => split(targets[0]!),
+                },
+              ],
+            },
+            { label: t('Rename'), onSelect: () => setRenaming(targets[0]!) },
           ]
         : []),
       {
@@ -242,6 +352,20 @@ export function PlateArea({
         shortcut: MAC ? '⌫' : 'Del',
         onSelect: () => remove(targets),
       },
+      'separator',
+      // MenuFactory::append_menu_item_printable() and append_menu_item_auto_drop()
+      {
+        label: t('Printable'),
+        shortcut: 'V',
+        checked: printable,
+        onSelect: () => run({ op: 'object.printable', objects: targets, printable: !printable }),
+      },
+      {
+        label: t('Auto Drop'),
+        help: t('Automatically drops the selected object to the build plate.'),
+        checked: autoDrop,
+        onSelect: () => run({ op: 'object.auto_drop', objects: targets, auto_drop: !autoDrop }),
+      },
     ];
   };
 
@@ -254,6 +378,12 @@ export function PlateArea({
         help: t('Select all objects on the current plate'),
         disabled: onPlate.length === 0,
         onSelect: () => setSelection(new Set(onPlate)),
+      },
+      {
+        label: t('Select All Plates'),
+        help: t('Select all objects on all plates'),
+        disabled: objects.length === 0 || plates.length < 2,
+        onSelect: () => setSelection(new Set(objects.map((_, o) => o))),
       },
       'separator',
       {
@@ -268,6 +398,12 @@ export function PlateArea({
         help: t('Arrange current plate'),
         disabled: onPlate.length === 0,
         onSelect: () => run({ op: 'plate.arrange', plate }),
+      },
+      {
+        label: t('Auto Rotate'),
+        help: t('Auto rotate current plate'),
+        disabled: onPlate.length === 0,
+        onSelect: () => run({ op: 'plate.orient', plate }),
       },
     ];
   };
@@ -295,6 +431,7 @@ export function PlateArea({
         selected={selectedSet}
         onPick={onPick}
         onContextMenu={onContextMenu}
+        onPlateAction={onPlateAction}
       />
       <div className="canvas-left">
         <button
@@ -316,37 +453,61 @@ export function PlateArea({
           onSelect={setPlate}
         />
       </div>
+      {/* GLCanvas3D::_init_main_toolbar(), in the desktop's order */}
       <div className="canvas-toolbar" role="toolbar" aria-label={t('Plate')}>
-        <button
-          type="button"
-          className="canvas-tool"
-          title={t('Add')}
-          aria-label={t('Add')}
+        <Tool
+          icon={dark ? 'toolbar_open_dark' : 'toolbar_open'}
+          label={t('Add')}
           disabled={busy}
           onClick={() => input.current?.click()}
-        >
-          <Icon name={dark ? 'toolbar_open_dark' : 'toolbar_open'} size={24} />
-        </button>
-        <button
-          type="button"
-          className="canvas-tool"
-          title={t('Arrange all objects')}
-          aria-label={t('Arrange all objects')}
+        />
+        <Tool
+          icon={dark ? 'toolbar_add_plate_dark' : 'toolbar_add_plate'}
+          label={t('Add plate')}
+          disabled={busy || id === undefined || plates.length >= MAX_PLATES}
+          onClick={() => run({ op: 'plate.add' }, () => setPlate(plates.length))}
+        />
+        <Tool
+          icon={dark ? 'toolbar_orient_dark' : 'toolbar_orient'}
+          label={t('Auto orient all/selected objects')}
+          disabled={busy || id === undefined || objects.length === 0}
+          onClick={() =>
+            run(selected.length > 0 ? { op: 'object.orient', objects: selected } : { op: 'plate.orient' })
+          }
+        />
+        <Tool
+          icon={dark ? 'toolbar_arrange_dark' : 'toolbar_arrange'}
+          label={t('Arrange all objects')}
           disabled={busy || id === undefined || objects.length === 0}
           onClick={() => run({ op: 'plate.arrange' })}
-        >
-          <Icon name={dark ? 'toolbar_arrange_dark' : 'toolbar_arrange'} size={24} />
-        </button>
-        <button
-          type="button"
-          className="canvas-tool"
-          title={t('Delete the selected object')}
-          aria-label={t('Delete the selected object')}
+        />
+        <span className="canvas-tool-separator" aria-hidden="true" />
+        <Tool
+          icon={dark ? 'instance_add_dark' : 'instance_add'}
+          label={`${t('Add instance')} [+]`}
+          disabled={busy || !canAddInstance}
+          onClick={() => setInstances(selected[0]!, single!.instances.length + 1)}
+        />
+        <Tool
+          icon={dark ? 'instance_remove_dark' : 'instance_remove'}
+          label={`${t('Remove instance')} [-]`}
+          disabled={busy || !canRemoveInstance}
+          onClick={() => setInstances(selected[0]!, single!.instances.length - 1)}
+        />
+        <span className="canvas-tool-separator" aria-hidden="true" />
+        <Tool
+          icon={dark ? 'split_objects_dark' : 'split_objects'}
+          label={t('Split to objects')}
+          disabled={busy || !single?.splittable}
+          onClick={() => split(selected[0]!)}
+        />
+        <span className="canvas-tool-separator" aria-hidden="true" />
+        <Tool
+          icon="delete"
+          label={t('Delete the selected object')}
           disabled={busy || selected.length === 0}
           onClick={() => remove(selected)}
-        >
-          <Icon name="delete" size={24} />
-        </button>
+        />
       </div>
       <input
         ref={input}
@@ -369,6 +530,23 @@ export function PlateArea({
           onClose={() => setMenu(undefined)}
         />
       )}
+      {instancesOf !== undefined && objects[instancesOf] && (
+        <InstancesDialog
+          count={objects[instancesOf].instances.length}
+          onSet={(count) => setInstances(instancesOf, count)}
+          onClose={() => setInstancesOf(undefined)}
+        />
+      )}
+      {renaming !== undefined && objects[renaming] && (
+        <RenameDialog
+          name={objects[renaming].name}
+          onRename={(name) => run({ op: 'object.rename', object: renaming, name })}
+          onClose={() => setRenaming(undefined)}
+        />
+      )}
+      {splitting !== undefined && (
+        <KeepZDialog onAnswer={(keep) => split(splitting, keep)} onClose={() => setSplitting(undefined)} />
+      )}
       <CloneDialog
         open={cloning !== undefined}
         onClone={(count, arrange) =>
@@ -387,5 +565,31 @@ export function PlateArea({
         </div>
       )}
     </div>
+  );
+}
+
+/** A button of the canvas toolbar: the desktop's icon, its tooltip as its name. */
+function Tool({
+  icon,
+  label,
+  disabled,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  disabled?: boolean;
+  onClick(): void;
+}) {
+  return (
+    <button
+      type="button"
+      className="canvas-tool"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon name={icon} size={24} />
+    </button>
   );
 }

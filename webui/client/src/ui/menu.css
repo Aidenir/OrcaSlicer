@@ -101,3 +101,20 @@
   right: 100%;
   left: auto;
 }
+
+/* The desktop's check items: a box, ticked in the accent colour. */
+.context-menu-check rect {
+  fill: var(--orca-window-bg);
+  stroke: var(--orca-input-border);
+}
+
+.context-menu-item[aria-checked='true'] .context-menu-check rect {
+  fill: var(--orca-accent);
+  stroke: var(--orca-accent);
+}
+
+.context-menu-check path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.8;
+}

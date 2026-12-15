@@ -276,7 +276,14 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                                  {"printable", instance->printable},
                                  {"bbox", {{"min", vec3(box.min)}, {"max", vec3(box.max)}}}});
         }
-        objects.push_back({{"id", object->id().id}, {"name", object->name}, {"volumes", volumes}, {"instances", instances}});
+        objects.push_back({{"id", object->id().id},
+                           {"name", object->name},
+                           {"auto_drop", object->auto_drop},
+                           {"cut", object->is_cut()},
+                           // ObjectList::is_splittable(true): Split to objects applies
+                           {"splittable", object->volumes.size() > 1 || (!object->volumes.empty() && object->volumes.front()->is_splittable())},
+                           {"volumes", volumes},
+                           {"instances", instances}});
     }
 
     json plates = json::array();
@@ -393,6 +400,7 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
     int                      plates = project->plates;
     switch (apply_op(op, project->model, plates, config, error)) {
     case OpResult::Refused: return OpStatus::Refused;
+    case OpResult::Ask: return OpStatus::Ask;
     case OpResult::Unchanged: return OpStatus::Unchanged;
     case OpResult::Changed: break;
     }
@@ -513,6 +521,7 @@ void ProjectService::add_routes(HttpServer& server)
         switch (set_custom_gcodes(req.params.at("id"), plate - 1, *info, error)) {
         case OpStatus::NotFound: return HttpResponse::error(404, "not_found", error);
         case OpStatus::Refused: return HttpResponse::error(422, "op_refused", error);
+        case OpStatus::Ask: return HttpResponse::error(409, "op_question", error);
         case OpStatus::Changed:
         case OpStatus::Unchanged: break;
         }
@@ -529,6 +538,7 @@ void ProjectService::add_routes(HttpServer& server)
         switch (apply(req.params.at("id"), *op, error)) {
         case OpStatus::NotFound: return HttpResponse::error(404, "not_found", error);
         case OpStatus::Refused: return HttpResponse::error(422, "op_refused", error);
+        case OpStatus::Ask: return HttpResponse::error(409, "op_question", error);
         case OpStatus::Changed:
         case OpStatus::Unchanged: break;
         }

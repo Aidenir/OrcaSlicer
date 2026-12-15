@@ -19,6 +19,8 @@ export interface MenuItem {
   submenu?: readonly MenuEntry[];
   /** A label over the items after it, as the desktop's "Mirror:", which does nothing. */
   heading?: boolean;
+  /** A check item, as the desktop's Printable: whether it is ticked. */
+  checked?: boolean;
 }
 
 export type MenuEntry = MenuItem | 'separator';
@@ -39,7 +41,11 @@ function SubMenu({ children }: { children: React.ReactNode }) {
 }
 
 const items = (root: HTMLElement) =>
-  Array.from(root.querySelectorAll<HTMLButtonElement>(':scope > li > [role="menuitem"]:not(:disabled)'));
+  Array.from(
+    root.querySelectorAll<HTMLButtonElement>(
+      ':scope > li > [role="menuitem"]:not(:disabled), :scope > li > [role="menuitemcheckbox"]:not(:disabled)',
+    ),
+  );
 
 function MenuList({
   entries,
@@ -104,7 +110,8 @@ function MenuList({
           >
             <button
               type="button"
-              role="menuitem"
+              role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+              aria-checked={entry.checked}
               className="context-menu-item"
               data-index={index}
               title={entry.help}
@@ -119,6 +126,18 @@ function MenuList({
             >
               <span className="context-menu-icon">
                 {entry.icon && <Icon name={entry.icon} size={16} />}
+                {entry.checked !== undefined && (
+                  <svg
+                    className="context-menu-check"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 14 14"
+                    aria-hidden="true"
+                  >
+                    <rect x="0.5" y="0.5" width="13" height="13" rx="2" />
+                    {entry.checked && <path d="M3 7.2l2.6 2.6L11 4.4" />}
+                  </svg>
+                )}
                 {entry.swatch && (
                   <span className="context-menu-swatch" style={{ background: entry.swatch }} />
                 )}

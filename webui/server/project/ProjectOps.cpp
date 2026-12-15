@@ -278,6 +278,183 @@ OpResult arrange_objects(const ArrangeObjects& op, Model& model, int& plates, co
     return OpResult::Changed;
 }
 
+OpResult orient_objects(const OrientObjects& op, Model& model, int plates, const DynamicPrintConfig& config, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    if (op.plate && !check_plate(*op.plate, plates, error))
+        return OpResult::Refused;
+    const PlateLayout layout = plate_layout(config, plates);
+    std::set<size_t>  chosen(op.objects.begin(), op.objects.end());
+    for (size_t o = 0; o < model.objects.size(); ++o)
+        if (op.all || (op.plate && object_plate(*model.objects[o], layout, -1) == *op.plate))
+            chosen.insert(o);
+    // OrientJob::prepare_selection(): the printable instances of the chosen objects turn, the others'
+    // are excluded.
+    std::vector<std::pair<size_t, size_t>> selected, unselected;
+    for (size_t o = 0; o < model.objects.size(); ++o) {
+        const ModelObject& object = *model.objects[o];
+        if (!object.printable)
+            continue;
+        for (size_t i = 0; i < object.instances.size(); ++i)
+            (chosen.count(o) ? selected : unselected).emplace_back(o, i);
+    }
+    if (selected.empty()) {
+        error = op.plate ? "Plate " + std::to_string(*op.plate + 1) + " has no objects to orient." : "There are no objects to orient.";
+        return op.objects.empty() ? OpResult::Unchanged : OpResult::Refused;
+    }
+    orient_instances(model, selected, unselected, config);
+    return OpResult::Changed;
+}
+
+OpResult set_instances(const SetInstances& op, Model& model, const DynamicPrintConfig& config, std::string& error)
+{
+    if (op.object >= model.objects.size()) {
+        error = "No object " + std::to_string(op.object) + ".";
+        return OpResult::Refused;
+    }
+    // The desktop's "Number of copies" dialog takes 0 to 1000.
+    if (op.count < 0 || op.count > MAX_COPIES) {
+        error = "The number of instances is from 0 to " + std::to_string(MAX_COPIES) + ".";
+        return OpResult::Refused;
+    }
+    ModelObject& object = *model.objects[op.object];
+    const int    diff   = op.count - int(object.instances.size());
+    if (diff == 0 || object.instances.empty())
+        return OpResult::Unchanged;
+    if (object.is_cut()) {
+        error = "A cut object's instances can't be changed.";
+        return OpResult::Refused;
+    }
+    if (diff > 0) {
+        // Plater::priv::can_increase_instances()
+        if (!std::all_of(object.instances.begin(), object.instances.end(), [](const ModelInstance* i) { return i->printable; })) {
+            error = "Instances can be added only when every instance of the object is printable.";
+            return OpResult::Refused;
+        }
+        // GLCanvas3D::get_size_proportional_to_max_bed_size(0.05)
+        const PlateLayout layout = plate_layout(config, 1);
+        add_instances(model, object, size_t(diff), 0.05 * std::max(layout.width(), layout.depth()));
+    } else if (op.count == 0) {
+        model.delete_object(op.object);
+    } else {
+        for (int i = 0; i < -diff; ++i)
+            object.delete_last_instance();
+    }
+    return OpResult::Changed;
+}
+
+OpResult split_to_objects(const SplitObject& op, Model& model, std::string& error)
+{
+    if (op.object >= model.objects.size()) {
+        error = "No object " + std::to_string(op.object) + ".";
+        return OpResult::Refused;
+    }
+    switch (split_object(model, op.object, op.keep_z)) {
+    case SplitResult::OnePiece: error = "The selected object couldn't be split."; return OpResult::Refused;
+    case SplitResult::Unanswered: error = "Disable Auto-Drop to preserve Z positioning?"; return OpResult::Ask;
+    case SplitResult::Split: break;
+    }
+    return OpResult::Changed;
+}
+
+OpResult set_printable(const SetPrintable& op, Model& model, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    OpResult result = OpResult::Unchanged;
+    for (size_t o : op.objects)
+        for (ModelInstance* instance : model.objects[o]->instances)
+            if (instance->printable != op.printable) {
+                instance->printable = op.printable;
+                result              = OpResult::Changed;
+            }
+    return result;
+}
+
+OpResult set_auto_drop(const SetAutoDrop& op, Model& model, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    OpResult result = OpResult::Unchanged;
+    for (size_t o : op.objects) {
+        ModelObject& object = *model.objects[o];
+        if (object.auto_drop == op.auto_drop)
+            continue;
+        object.auto_drop = op.auto_drop;
+        // The 3D view's Auto Drop drops the object when it is turned on.
+        if (op.auto_drop)
+            for (size_t i = 0; i < object.instances.size(); ++i)
+                if (can_drop(object, i))
+                    drop_instance(object, i);
+        result = OpResult::Changed;
+    }
+    return result;
+}
+
+OpResult rename_object(const RenameObject& op, Model& model, std::string& error)
+{
+    if (op.object >= model.objects.size()) {
+        error = "No object " + std::to_string(op.object) + ".";
+        return OpResult::Refused;
+    }
+    // Operations/ObjectOps.cpp, rename_refusal()
+    if (op.name.empty()) {
+        error = "The name cannot be empty.";
+        return OpResult::Refused;
+    }
+    if (op.name.find_first_of("<>:/\\|?*\"") != std::string::npos) {
+        error = "Invalid name, the following characters are not allowed: <>:/\\|?*\"";
+        return OpResult::Refused;
+    }
+    if (model.objects[op.object]->name == op.name)
+        return OpResult::Unchanged;
+    model.objects[op.object]->name = op.name;
+    return OpResult::Changed;
+}
+
+OpResult add_plate(Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+{
+    if (plates >= MAX_PLATES) {
+        error = "There are " + std::to_string(MAX_PLATES) + " plates, as many as a project can have.";
+        return OpResult::Refused;
+    }
+    plates = set_plate_count(model, plate_layout(config, plates), plates + 1).count;
+    return OpResult::Changed;
+}
+
+OpResult delete_plate(const DeletePlate& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+{
+    if (!check_plate(op.plate, plates, error))
+        return OpResult::Refused;
+    if (plates <= 1) {
+        error = "The last plate can't be deleted.";
+        return OpResult::Refused;
+    }
+    const PlateLayout before = plate_layout(config, plates);
+    const PlateLayout after  = before.with_count(plates - 1);
+    // PartPlateList::delete_plate(): the plates after it move up one, the plate's own instances go to
+    // where the plates end (compute_origin_for_unprintable()).
+    for (ModelObject* object : model.objects)
+        for (size_t i = 0; i < object->instances.size(); ++i) {
+            const int from = plate_of(*object->instances[i], before);
+            if (from < 0)
+                continue;
+            // A grid of fewer columns moves the plates before it too.
+            const int   to   = from < op.plate ? from : from == op.plate ? after.count : from - 1;
+            const Vec2d move = after.offset(to) - before.offset(from);
+            object->translate_instance(i, to_3d(move, 0.));
+        }
+    // Custom G-codes are keyed by plate (PartPlateList::remap_custom_gcodes()).
+    std::map<int, CustomGCode::Info> codes;
+    for (auto& [plate, info] : model.plates_custom_gcodes)
+        if (plate != op.plate)
+            codes.emplace(plate > op.plate ? plate - 1 : plate, std::move(info));
+    model.plates_custom_gcodes = std::move(codes);
+    plates                     = after.count;
+    return OpResult::Changed;
+}
+
 OpResult move_to_plate(const MoveToPlate& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
 {
     if (!check_objects(model, op.objects, error))
@@ -377,6 +554,76 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
         MoveToPlate op;
         if (read_objects(body, op.objects, error) && read_int(body, "to", op.to, true, error))
             return op;
+    } else if (name == "object.orient") {
+        OrientObjects op;
+        if (read_objects(body, op.objects, error))
+            return op;
+    } else if (name == "plate.orient") {
+        OrientObjects op;
+        int           plate = 0;
+        if (read_int(body, "plate", plate, false, error)) {
+            if (body.contains("plate"))
+                op.plate = plate;
+            else
+                op.all = true;
+            return op;
+        }
+    } else if (name == "object.set_instances") {
+        SetInstances op;
+        int          object = -1;
+        if (read_int(body, "object", object, true, error) && read_int(body, "count", op.count, true, error)) {
+            if (object < 0)
+                error = "Objects are numbered from 0.";
+            else {
+                op.object = size_t(object);
+                return op;
+            }
+        }
+    } else if (name == "object.split") {
+        SplitObject op;
+        int         object = -1;
+        if (read_int(body, "object", object, true, error)) {
+            if (object < 0)
+                error = "Objects are numbered from 0.";
+            else if (body.contains("keep_z") && !body["keep_z"].is_boolean())
+                error = "\"keep_z\" is true or false.";
+            else {
+                op.object = size_t(object);
+                if (body.contains("keep_z"))
+                    op.keep_z = body["keep_z"].get<bool>();
+                return op;
+            }
+        }
+    } else if (name == "object.printable" || name == "object.auto_drop") {
+        const char* key = name == "object.printable" ? "printable" : "auto_drop";
+        std::vector<size_t> objects;
+        if (!body.contains(key) || !body[key].is_boolean())
+            error = std::string("\"") + key + "\" is true or false.";
+        else if (read_objects(body, objects, error)) {
+            if (name == "object.printable")
+                return SetPrintable{objects, body[key].get<bool>()};
+            return SetAutoDrop{objects, body[key].get<bool>()};
+        }
+    } else if (name == "object.rename") {
+        RenameObject op;
+        int          object = -1;
+        if (read_int(body, "object", object, true, error)) {
+            if (object < 0)
+                error = "Objects are numbered from 0.";
+            else if (!body.contains("name") || !body["name"].is_string())
+                error = "\"name\" is the object's new name.";
+            else {
+                op.object = size_t(object);
+                op.name   = body["name"].get<std::string>();
+                return op;
+            }
+        }
+    } else if (name == "plate.add") {
+        return AddPlate{};
+    } else if (name == "plate.delete") {
+        DeletePlate op;
+        if (read_int(body, "plate", op.plate, true, error))
+            return op;
     } else {
         error = "Unknown op \"" + name + "\".";
     }
@@ -400,6 +647,14 @@ OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicP
         OpResult operator()(const TransformInstance& op) { return transform_instance(op, model, error); }
         OpResult operator()(const ArrangeObjects& op) { return arrange_objects(op, model, plates, config, error); }
         OpResult operator()(const MoveToPlate& op) { return move_to_plate(op, model, plates, config, error); }
+        OpResult operator()(const OrientObjects& op) { return orient_objects(op, model, plates, config, error); }
+        OpResult operator()(const SetInstances& op) { return set_instances(op, model, config, error); }
+        OpResult operator()(const SplitObject& op) { return split_to_objects(op, model, error); }
+        OpResult operator()(const SetPrintable& op) { return set_printable(op, model, error); }
+        OpResult operator()(const SetAutoDrop& op) { return set_auto_drop(op, model, error); }
+        OpResult operator()(const RenameObject& op) { return rename_object(op, model, error); }
+        OpResult operator()(const AddPlate&) { return add_plate(model, plates, config, error); }
+        OpResult operator()(const DeletePlate& op) { return delete_plate(op, model, plates, config, error); }
     };
     return std::visit(Visitor{model, plates, config, error}, op);
 }

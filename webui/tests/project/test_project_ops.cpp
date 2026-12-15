@@ -265,3 +265,147 @@ TEST_CASE("Arranging one plate leaves the objects of the others where they are",
     CHECK(apply(server, id, {{"op", "plate.arrange"}}) == OpStatus::Changed);
     CHECK(scene(server, id)["plates"].size() == 2);
 }
+
+TEST_CASE("New ops are parsed, and malformed ones refused", "[ProjectOps]")
+{
+    std::string error;
+    CHECK(std::get<Web::OrientObjects>(*Web::parse_op(json{{"op", "plate.orient"}}, error)).all);
+    CHECK(*std::get<Web::OrientObjects>(*Web::parse_op(json{{"op", "plate.orient"}, {"plate", 1}}, error)).plate == 1);
+    CHECK(std::get<Web::SetInstances>(*Web::parse_op(json{{"op", "object.set_instances"}, {"object", 0}, {"count", 3}}, error)).count == 3);
+    CHECK(*std::get<Web::SplitObject>(*Web::parse_op(json{{"op", "object.split"}, {"object", 0}, {"keep_z", true}}, error)).keep_z);
+    CHECK_FALSE(std::get<Web::SetPrintable>(*Web::parse_op(json{{"op", "object.printable"}, {"objects", {0}}, {"printable", false}}, error)).printable);
+    CHECK(std::get<Web::RenameObject>(*Web::parse_op(json{{"op", "object.rename"}, {"object", 0}, {"name", "A"}}, error)).name == "A");
+    CHECK(Web::parse_op(json{{"op", "plate.add"}}, error));
+    for (const json& bad : {json{{"op", "object.set_instances"}, {"object", 0}}, json{{"op", "object.split"}, {"object", 0}, {"keep_z", 1}},
+                            json{{"op", "object.printable"}, {"objects", {0}}}, json{{"op", "object.auto_drop"}, {"objects", {0}}, {"auto_drop", "yes"}},
+                            json{{"op", "object.rename"}, {"object", 0}}, json{{"op", "plate.delete"}}}) {
+        error.clear();
+        INFO(bad.dump());
+        CHECK_FALSE(Web::parse_op(bad, error));
+        CHECK_FALSE(error.empty());
+    }
+}
+
+TEST_CASE("Setting the number of instances adds copies beside the last one, removes the last, or the object at none", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    CHECK(apply(server, id, {{"op", "object.set_instances"}, {"object", 0}, {"count", 3}}) == OpStatus::Changed);
+    json after = scene(server, id);
+    REQUIRE(after["objects"][0]["instances"].size() == 3);
+    // Each copy steps along X and Y from the one before.
+    CHECK(centre(bbox(after, 0, 1), 0) > centre(bbox(after, 0, 0), 0));
+    CHECK(centre(bbox(after, 0, 2), 1) > centre(bbox(after, 0, 1), 1));
+    CHECK(apply(server, id, {{"op", "object.set_instances"}, {"object", 0}, {"count", 3}}) == OpStatus::Unchanged);
+    CHECK(apply(server, id, {{"op", "object.set_instances"}, {"object", 0}, {"count", 1001}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.set_instances"}, {"object", 0}, {"count", 1}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["instances"].size() == 1);
+
+    // Copies are added only while every instance is printable.
+    CHECK(apply(server, id, {{"op", "object.printable"}, {"objects", {0}}, {"printable", false}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["instances"][0]["printable"] == false);
+    CHECK(apply(server, id, {{"op", "object.set_instances"}, {"object", 0}, {"count", 2}}) == OpStatus::Refused);
+
+    CHECK(apply(server, id, {{"op", "object.set_instances"}, {"object", 0}, {"count", 0}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"].empty());
+}
+
+TEST_CASE("Split to objects makes one object per shell; a single shell is refused", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("two_hollow_squares.obj");
+    std::string       error;
+    REQUIRE(server.projects.import_file(id, "20mm_cube.obj", test_model("20mm_cube.obj"), error));
+    json before = scene(server, id);
+    REQUIRE(before["objects"].size() == 2);
+    CHECK(before["objects"][0]["splittable"] == true);
+    CHECK(before["objects"][1]["splittable"] == false);
+
+    CHECK(apply(server, id, {{"op", "object.split"}, {"object", 1}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.split"}, {"object", 0}}) == OpStatus::Changed);
+    const json after = scene(server, id);
+    // The object goes, its pieces come last.
+    REQUIRE(after["objects"].size() == 3);
+    CHECK(after["objects"][0]["name"] == before["objects"][1]["name"]);
+    CHECK(apart(bbox(after, 1), bbox(after, 2)));
+    for (size_t o : {size_t(1), size_t(2)})
+        CHECK(bbox(after, o)["min"][2].get<double>() == Approx(0.).margin(1e-6));
+}
+
+TEST_CASE("A split whose pieces float asks whether to keep their height", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("two_hollow_squares.obj");
+    // The two squares lie side by side along X; turned about Y, one stands above the other.
+    REQUIRE(apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"rotation", {0., 90., 0.}}}) == OpStatus::Changed);
+    std::string error;
+    const auto  op = Web::parse_op(json{{"op", "object.split"}, {"object", 0}}, error);
+    REQUIRE(server.projects.apply(id, *op, error) == OpStatus::Ask);
+    CHECK(error == "Disable Auto-Drop to preserve Z positioning?");
+    CHECK(scene(server, id)["objects"].size() == 1);
+
+    CHECK(apply(server, id, {{"op", "object.split"}, {"object", 0}, {"keep_z", true}}) == OpStatus::Changed);
+    const json after = scene(server, id);
+    REQUIRE(after["objects"].size() == 2);
+    CHECK(after["objects"][0]["auto_drop"] == false);
+    CHECK(std::max(bbox(after, 0)["min"][2].get<double>(), bbox(after, 1)["min"][2].get<double>()) > 1.);
+}
+
+TEST_CASE("Auto orient turns an upside-down model onto its broad face", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id     = server.import("A_upsidedown.obj");
+    const json        before = scene(server, id);
+    CHECK(apply(server, id, {{"op", "object.orient"}, {"objects", {0}}}) == OpStatus::Changed);
+    const json after = scene(server, id);
+    CHECK(after["objects"][0]["instances"][0]["transform"] != before["objects"][0]["instances"][0]["transform"]);
+    CHECK(bbox(after, 0)["min"][2].get<double>() == Approx(0.).margin(1e-6));
+    CHECK(apply(server, id, {{"op", "plate.orient"}, {"plate", 1}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "plate.orient"}, {"plate", 0}}) == OpStatus::Changed);
+}
+
+TEST_CASE("Rename and Auto Drop change the object; a bad name is refused", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    CHECK(apply(server, id, {{"op", "object.rename"}, {"object", 0}, {"name", "Box"}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["name"] == "Box");
+    CHECK(apply(server, id, {{"op", "object.rename"}, {"object", 0}, {"name", "a/b"}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.rename"}, {"object", 0}, {"name", ""}}) == OpStatus::Refused);
+
+    CHECK(apply(server, id, {{"op", "object.auto_drop"}, {"objects", {0}}, {"auto_drop", false}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["auto_drop"] == false);
+    // Lifted, it stays up; Auto Drop back on drops it.
+    const json box = bbox(scene(server, id), 0);
+    apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"position", {centre(box, 0), centre(box, 1), 30.}}});
+    CHECK(apply(server, id, {{"op", "object.auto_drop"}, {"objects", {0}}, {"auto_drop", true}}) == OpStatus::Changed);
+    CHECK(bbox(scene(server, id), 0)["min"][2].get<double>() == Approx(0.).margin(1e-6));
+}
+
+TEST_CASE("Deleting a plate moves the plates after it up and its objects off the plates", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    std::string       error;
+    REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
+    CHECK(apply(server, id, {{"op", "plate.add"}}) == OpStatus::Changed);
+    REQUIRE(scene(server, id)["plates"].size() == 2);
+    REQUIRE(apply(server, id, {{"op", "object.move_to_plate"}, {"objects", {1}}, {"to", 2}}) == OpStatus::Changed);
+    REQUIRE(scene(server, id)["objects"][1]["instances"][0]["plate"] == 2);
+
+    CHECK(apply(server, id, {{"op", "plate.delete"}, {"plate", 3}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "plate.delete"}, {"plate", 1}}) == OpStatus::Changed);
+    json after = scene(server, id);
+    REQUIRE(after["plates"].size() == 2);
+    CHECK(after["objects"][0]["instances"][0]["plate"] == 0);
+    CHECK(after["objects"][1]["instances"][0]["plate"] == 1);
+    CHECK(after["objects"][1]["instances"][0]["inside"] == true);
+
+    CHECK(apply(server, id, {{"op", "plate.delete"}, {"plate", 0}}) == OpStatus::Changed);
+    after = scene(server, id);
+    REQUIRE(after["plates"].size() == 1);
+    // The cube, on the deleted plate, is now off the plates; the pyramid is on plate 1.
+    CHECK(after["objects"][0]["instances"][0]["plate"] == -1);
+    CHECK(after["objects"][1]["instances"][0]["plate"] == 0);
+    CHECK(apply(server, id, {{"op", "plate.delete"}, {"plate", 0}}) == OpStatus::Refused);
+}

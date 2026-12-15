@@ -35,6 +35,8 @@ on:
       - 'src/slic3r/GUI/Selection.cpp'
       - 'src/slic3r/GUI/GLCanvas3D.cpp'
       - 'src/slic3r/GUI/Operations/ObjectOps.cpp'
+      - 'src/slic3r/GUI/Jobs/OrientJob.cpp'
+      - 'src/slic3r/GUI/Plater.cpp'
       - 'src/slic3r/GUI/SavePresetDialog.cpp'
   pull_request:
     paths:
@@ -63,6 +65,8 @@ on:
       - 'src/slic3r/GUI/Selection.cpp'
       - 'src/slic3r/GUI/GLCanvas3D.cpp'
       - 'src/slic3r/GUI/Operations/ObjectOps.cpp'
+      - 'src/slic3r/GUI/Jobs/OrientJob.cpp'
+      - 'src/slic3r/GUI/Plater.cpp'
       - 'src/slic3r/GUI/SavePresetDialog.cpp'
   workflow_dispatch:
 

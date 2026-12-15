@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { ModelObject, Project } from '../api/projects';
 import { useDarkMode } from '../app/theme';
 import { useT } from '../i18n/store';
-import { SceneView, type Bed, type Pick } from './sceneView';
+import { SceneView, type Bed, type Pick, type PlateAction } from './sceneView';
 
 interface PlateViewProps {
   bed: Bed;
@@ -18,7 +18,16 @@ interface PlateViewProps {
   onPick(pick: Pick): void;
   /** A right click or a long press, at (x, y) in the page. */
   onContextMenu(pick: Pick, x: number, y: number): void;
+  /** A click of one of the buttons beside a plate. */
+  onPlateAction(plate: number, action: PlateAction): void;
 }
+
+// PartPlate::render_icons(): the buttons' tooltips
+const PLATE_TIPS: Record<PlateAction, string> = {
+  delete: 'Remove current plate (if not last one)',
+  orient: 'Auto orient objects on current plate',
+  arrange: 'Arrange objects on current plate',
+};
 
 /** The plates and objects in 3D (sceneView.ts). */
 export function PlateView({
@@ -30,7 +39,9 @@ export function PlateView({
   selected,
   onPick,
   onContextMenu,
+  onPlateAction,
 }: PlateViewProps) {
+  const [hovered, setHovered] = useState<PlateAction>();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<SceneView | null>(null);
   const dark = useDarkMode();
@@ -60,7 +71,9 @@ export function PlateView({
     if (!view.current) return;
     view.current.onPick = onPick;
     view.current.onContextMenu = onContextMenu;
-  }, [onPick, onContextMenu]);
+    view.current.onPlateAction = onPlateAction;
+    view.current.onPlateHover = (h) => setHovered(h?.action);
+  }, [onPick, onContextMenu, onPlateAction]);
 
   const xs = bed.area.map((p) => p[0]!);
   const ys = bed.area.map((p) => p[1]!);
@@ -73,6 +86,7 @@ export function PlateView({
       aria-label={`${t('Plate')} ${current + 1}: ${size}`}
       data-objects={objects.length}
       data-selected={[...selected].join(',')}
+      title={hovered ? t(PLATE_TIPS[hovered]) : undefined}
     />
   );
 }

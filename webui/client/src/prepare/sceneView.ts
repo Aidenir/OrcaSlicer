@@ -2,10 +2,10 @@ import * as THREE from 'three';
 
 import type { ModelObject, Project } from '../api/projects';
 import { CameraRig } from '../scene/camera';
-import { buildPlates, disposeChildren, SCENE_COLORS, type Bed } from '../scene/plates';
+import { buildPlates, disposeChildren, SCENE_COLORS, type Bed, type PlateAction } from '../scene/plates';
 import { decodeMesh } from './meshBlob';
 
-export type { Bed };
+export type { Bed, PlateAction };
 
 const DRAG_THRESHOLD = 4; // px a pointer may move and still pick
 const LONG_PRESS = 500; // ms a touch rests to open the context menu
@@ -103,6 +103,8 @@ class SelectionOutline {
 /** Where the pointer picked: an object's index, or undefined for empty space. */
 export interface Pick {
   object: number | undefined;
+  /** The plate under the pointer, when no object is. */
+  plate?: number;
   /** Ctrl, Shift or Cmd was held: the pick adds to the selection or takes from it. */
   additive: boolean;
 }
@@ -146,6 +148,10 @@ export class SceneView {
   onPick: (pick: Pick) => void = () => {};
   /** Called on a right click, or a long press of a finger, with where it happened in the page. */
   onContextMenu: (pick: Pick, x: number, y: number) => void = () => {};
+  /** Called on a click of one of the buttons beside a plate. */
+  onPlateAction: (plate: number, action: PlateAction) => void = () => {};
+  /** Called as the pointer comes over a plate's button or leaves it, for its tooltip. */
+  onPlateHover: (hovered: { plate: number; action: PlateAction } | undefined) => void = () => {};
 
   private readonly host: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -160,6 +166,8 @@ export class SceneView {
   private selected = false;
   private down: { x: number; y: number; button: number } | undefined;
   private longPress = 0;
+  private platesArgs: [Bed, Project['plates'], number, string, boolean] | undefined;
+  private hovered: { plate: number; action: PlateAction } | undefined;
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -181,6 +189,7 @@ export class SceneView {
     canvas.addEventListener('pointerup', this.pointerUp);
     canvas.addEventListener('pointermove', this.pointerMove);
     canvas.addEventListener('pointercancel', this.cancelLongPress);
+    canvas.addEventListener('pointerleave', this.pointerLeave);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.resize = new ResizeObserver(() => this.layout());
     this.resize.observe(host);
@@ -204,10 +213,29 @@ export class SceneView {
    * its front right and, over the current one, the plate's name.
    */
   setPlates(bed: Bed, plates: Project['plates'], current: number, name: string, dark: boolean): void {
+    this.platesArgs = [bed, plates, current, name, dark];
     this.scene.background = new THREE.Color((dark ? SCENE_COLORS.dark : SCENE_COLORS.light).background);
-    const frame = buildPlates(this.plates, bed, plates, current, name, dark);
+    const frame = this.buildPlates();
     if (frame) this.rig.frame(frame.key, frame.box);
     this.render();
+  }
+
+  private buildPlates() {
+    if (!this.platesArgs) return undefined;
+    return buildPlates(this.plates, ...this.platesArgs, {
+      hovered: this.hovered,
+      onIcon: () => this.render(),
+    });
+  }
+
+  /** The button beside a plate under the pointer. */
+  private plateButton(e: { clientX: number; clientY: number }) {
+    const hit = this.raycaster(e)
+      .intersectObjects(this.plates.children, true)
+      .find((h) => h.object.userData.plateAction);
+    return hit
+      ? { plate: hit.object.userData.plate as number, action: hit.object.userData.plateAction as PlateAction }
+      : undefined;
   }
 
   /**
@@ -292,6 +320,22 @@ export class SceneView {
     shiftKey: boolean;
     metaKey: boolean;
   }): Pick {
+    const raycaster = this.raycaster(e);
+    this.objects.updateMatrixWorld(true);
+    const hit = raycaster.intersectObjects(this.objects.children, true)[0];
+    const plate = hit
+      ? undefined
+      : raycaster
+          .intersectObjects(this.plates.children, true)
+          .find((h) => h.object.userData.plate !== undefined);
+    return {
+      object: hit ? (hit.object.userData.object as number) : undefined,
+      plate: plate ? (plate.object.userData.plate as number) : undefined,
+      additive: e.ctrlKey || e.shiftKey || e.metaKey,
+    };
+  }
+
+  private raycaster(e: { clientX: number; clientY: number }): THREE.Raycaster {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const pointer = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -299,12 +343,8 @@ export class SceneView {
     );
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, this.rig.camera);
-    this.objects.updateMatrixWorld(true);
-    const hit = raycaster.intersectObjects(this.objects.children, true)[0];
-    return {
-      object: hit ? (hit.object.userData.object as number) : undefined,
-      additive: e.ctrlKey || e.shiftKey || e.metaKey,
-    };
+    this.plates.updateMatrixWorld(true);
+    return raycaster;
   }
 
   private readonly cancelLongPress = () => {
@@ -330,6 +370,24 @@ export class SceneView {
   private readonly pointerMove = (e: PointerEvent) => {
     const down = this.down;
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD) this.cancelLongPress();
+    // A plate's button lights up under a mouse that is not dragging, as on the desktop.
+    if (e.pointerType !== 'mouse' || e.buttons !== 0) return;
+    const hovered = this.plateButton(e);
+    if (hovered?.plate === this.hovered?.plate && hovered?.action === this.hovered?.action) return;
+    this.hovered = hovered;
+    this.renderer.domElement.style.cursor = hovered ? 'pointer' : '';
+    this.buildPlates();
+    this.render();
+    this.onPlateHover(hovered);
+  };
+
+  private readonly pointerLeave = () => {
+    if (!this.hovered) return;
+    this.hovered = undefined;
+    this.renderer.domElement.style.cursor = '';
+    this.buildPlates();
+    this.render();
+    this.onPlateHover(undefined);
   };
 
   private readonly pointerUp = (e: PointerEvent) => {
@@ -343,7 +401,9 @@ export class SceneView {
       Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD
     )
       return;
-    if (e.button === 2) this.onContextMenu(this.pick(e), e.clientX, e.clientY);
+    if (e.button === 2) return this.onContextMenu(this.pick(e), e.clientX, e.clientY);
+    const button = this.plateButton(e);
+    if (button) this.onPlateAction(button.plate, button.action);
     else this.onPick(this.pick(e));
   };
 }

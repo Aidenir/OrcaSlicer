@@ -57,6 +57,9 @@ const at = (x: number, y: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, 
 const object = (name: string, x: number, y: number, id: number) => ({
   id,
   name,
+  auto_drop: true,
+  cut: false,
+  splittable: true,
   volumes: [{ id: id + 1, name, type: 'part', mesh: 'cube', transform: IDENTITY, extruder: 1 }],
   instances: [
     {
@@ -127,8 +130,14 @@ async function fakeServer(page: Page) {
     return route.fulfill({ json: project });
   });
   await page.route('**/api/v1/projects/1/ops', (route) => {
-    const op = route.request().postDataJSON() as { op: string; objects?: number[] };
+    const op = route.request().postDataJSON() as { op: string; objects?: number[]; keep_z?: boolean };
     ops.push(op);
+    // Split asks whether to keep the pieces' height until it is told.
+    if (op.op === 'object.split' && op.keep_z === undefined)
+      return route.fulfill({
+        status: 409,
+        json: { error: 'op_question', message: 'Disable Auto-Drop to preserve Z positioning?' },
+      });
     if (op.op === 'object.delete')
       project.objects = project.objects.filter((_, i) => !op.objects!.includes(i));
     project.revision += 1;
@@ -311,12 +320,20 @@ test("right-clicking an object opens the desktop's object menu", async ({ page }
   await expect(plate).toHaveAttribute('data-selected', '0');
   await expect(menu.getByRole('menuitem')).toHaveText([
     /^Clone/,
+    'Instances',
     'Center',
     'Drop',
     'Transform',
+    'Modify',
+    'Rename',
     'Plate',
     /^Delete/,
   ]);
+  await expect(menu.getByRole('menuitemcheckbox')).toHaveText([/^Printable/, 'Auto Drop']);
+  await expect(menu.getByRole('menuitemcheckbox', { name: /^Printable/ })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
   // The cube stands centred on the bed: Center and Drop have nothing to do.
   await expect(menu.getByRole('menuitem', { name: 'Center' })).toBeDisabled();
   await expect(menu.getByRole('menuitem', { name: 'Drop' })).toBeDisabled();
@@ -380,7 +397,13 @@ test("the plate's menu arranges it, and the toolbar arranges all plates", async 
       return menu.isVisible();
     })
     .toBe(true);
-  await expect(menu.getByRole('menuitem')).toHaveText(['Select All', 'Delete All', 'Arrange']);
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Select All',
+    'Select All Plates',
+    'Delete All',
+    'Arrange',
+    'Auto Rotate',
+  ]);
   await menu.getByRole('menuitem', { name: 'Arrange' }).click();
   await expect.poll(() => server.ops).toEqual([{ op: 'plate.arrange', plate: 0 }]);
 
@@ -389,10 +412,75 @@ test("the plate's menu arranges it, and the toolbar arranges all plates", async 
 
   // Select All selects the plate's objects, and Delete removes them.
   await page.mouse.click(empty.x, empty.y, { button: 'right' });
-  await menu.getByRole('menuitem', { name: 'Select All' }).click();
+  await menu.getByRole('menuitem', { name: 'Select All', exact: true }).click();
   await expect(plate).toHaveAttribute('data-selected', '0');
   await page.keyboard.press('Delete');
   await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.delete', objects: [0] });
+});
+
+test("the object menu's instances, split, rename and printable send their ops", async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: 'Instances' }).click();
+  const instances = page.getByRole('menu', { name: 'Instances' });
+  // One instance: none to remove.
+  await expect(instances.getByRole('menuitem', { name: /^Remove instance/ })).toBeDisabled();
+  await instances.getByRole('menuitem', { name: /^Add instance/ }).click();
+  await expect.poll(() => server.ops).toEqual([{ op: 'object.set_instances', object: 0, count: 2 }]);
+
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: 'Instances' }).click();
+  await page.getByRole('menuitem', { name: /^Set number of instances/ }).click();
+  const copies = page.getByRole('dialog', { name: 'Copies of the selected object' });
+  await copies.getByLabel('Number of copies:').fill('5');
+  await copies.getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.set_instances', object: 0, count: 5 });
+
+  // Split asks whether to keep the floating pieces' height, then splits with the answer.
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: 'Modify' }).click();
+  await page.getByRole('menuitem', { name: 'To Objects' }).click();
+  const question = page.getByRole('dialog', { name: 'Object with floating parts was detected' });
+  await expect(question).toBeVisible();
+  await question.getByRole('button', { name: 'Yes' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.split', object: 0, keep_z: true });
+
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const rename = page.getByRole('dialog', { name: 'Rename' });
+  await rename.getByLabel('Name').fill('a/b');
+  await expect(rename.getByRole('button', { name: 'OK' })).toBeDisabled();
+  await rename.getByLabel('Name').fill('Box');
+  await rename.getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.rename', object: 0, name: 'Box' });
+
+  await openMenuOnCube(page);
+  await page.getByRole('menuitemcheckbox', { name: /^Printable/ }).click();
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'object.printable', objects: [0], printable: false });
+});
+
+test("the canvas toolbar's tools act on the selection or the plates", async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  // Nothing selected: the tools for one object are off, Auto orient turns them all.
+  await expect(page.getByRole('button', { name: /^Add instance/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Split to objects' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Auto orient all/selected objects' }).click();
+  await expect.poll(() => server.ops).toEqual([{ op: 'plate.orient' }]);
+  await page.getByRole('button', { name: 'Add plate' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'plate.add' });
+
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Add instance/ }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.set_instances', object: 0, count: 2 });
+  await page.getByRole('button', { name: 'Auto orient all/selected objects' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.orient', objects: [0] });
 });
 
 test('a long press of a finger opens the object menu', async ({ page }) => {

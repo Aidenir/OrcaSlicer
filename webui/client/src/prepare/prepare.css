@@ -953,3 +953,31 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.rename-dialog-body input[type='text'] {
+  width: 240px;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+}
+
+.rename-dialog-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--orca-error);
+}
+
+.question-dialog-text {
+  margin: 0;
+  padding: 16px 14px;
+}
+
+.canvas-tool-separator {
+  width: 1px;
+  margin: 4px 3px;
+  background: var(--orca-separator);
+}

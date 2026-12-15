@@ -58,6 +58,7 @@ public:
         Changed,   // the project has a new revision, and project.changed was published
         Unchanged, // the op had nothing to do
         Refused,   // the op does not apply to the project (`error` says why); nothing changed
+        Ask,       // the op asks the question in `error` first; nothing changed
         NotFound,  // no such project
     };
     // Applies one op to a project's model (ProjectOps.hpp). Each change is a new revision, which makes

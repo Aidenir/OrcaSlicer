@@ -2,11 +2,16 @@
 // Ported from src/slic3r/GUI/GLCanvas3D.cpp
 // Ported from src/slic3r/GUI/PartPlate.cpp
 // Ported from src/slic3r/GUI/Operations/ObjectOps.cpp
+// Ported from src/slic3r/GUI/Jobs/OrientJob.cpp
+// Ported from src/slic3r/GUI/Plater.cpp
 #include "project/ObjectOps.hpp"
 
+#include "libslic3r/Config.hpp"
 #include "libslic3r/Geometry.hpp"
 #include "libslic3r/Model.hpp"
+#include "libslic3r/Orient.hpp"
 #include "libslic3r/Polygon.hpp"
+#include "libslic3r/PrintConfig.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -127,6 +132,165 @@ int bed_index_for_current_plate(int bed_idx, int current, int plates)
         return bed_idx + current;
     else
         return plates;
+}
+
+namespace {
+
+// OrientJob.cpp's setMinimalSupportAreaPrams(): Auto Orient's default, "minimal support area".
+void set_minimal_support_area_params(orientation::OrientParams& out)
+{
+    out.TAR_A                          = 0.015f;
+    out.TAR_B                          = 0.177f;
+    out.RELATIVE_F                     = 20;
+    out.CONTOUR_F                      = 0.5f;
+    out.BOTTOM_F                       = 2.5f;
+    out.BOTTOM_HULL_F                  = 0.1f;
+    out.TAR_C                          = 0.1f;
+    out.TAR_D                          = 1;
+    out.TAR_E                          = 0.0115f;
+    out.FIRST_LAY_H                    = 0.2f;
+    out.VECTOR_TOL                     = -0.00083f;
+    out.NEGL_FACE_SIZE                 = 0.01f;
+    out.ASCENT                         = -0.5f;
+    out.PLAFOND_ADV                    = 0.0599f;
+    out.CONTOUR_AMOUNT                 = 0.0182427f;
+    out.OV_H                           = 2.574f;
+    out.height_offset                  = 2.3728f;
+    out.height_log                     = 0.041375f;
+    out.height_log_k                   = 1.9325457f;
+    out.LAF_MAX                        = 0.999f;
+    out.LAF_MIN                        = 0.97f;
+    out.TAR_LAF                        = 0.001f;
+    out.TAR_PROJ_AREA                  = 0.1f;
+    out.BOTTOM_MIN                     = 0.1f;
+    out.BOTTOM_MAX                     = 2000;
+    out.height_to_bottom_hull_ratio_MIN = 1;
+    out.BOTTOM_HULL_MAX                = 2000;
+    out.APPERANCE_FACE_SUPP            = 3;
+    out.overhang_angle                 = 60.f;
+    out.use_low_angle_face             = true;
+    out.min_volume                     = false;
+    out.fun_dir                        = {};
+    out.parallel                       = true;
+    out.progressind                    = {};
+    out.stopcondition                  = {};
+}
+
+// OrientJob::get_orient_mesh()
+orientation::OrientMesh get_orient_mesh(ModelInstance* instance, const DynamicPrintConfig& config)
+{
+    using OrientMesh = orientation::OrientMesh;
+    OrientMesh om;
+    auto       obj = instance->get_object();
+    om.name        = obj->name;
+    om.mesh        = obj->mesh();
+    if (obj->config.has("support_threshold_angle"))
+        om.overhang_angle = obj->config.opt_int("support_threshold_angle");
+    else if (config.has("support_threshold_angle"))
+        om.overhang_angle = config.opt_int("support_threshold_angle");
+
+    if (config.has("fan_direction") && config.has("auxiliary_fan")) {
+        FanDirection config_dir = config.option<ConfigOptionEnum<FanDirection>>("fan_direction")->value;
+        if (config_dir == FanDirection::fdUndefine || !config.opt_bool("auxiliary_fan")) {
+            // no part cooling airflow to face, keep the orientation around the z axis unchanged
+            om.cooling_direction = {0, 0, 0};
+        } else if (config_dir == FanDirection::fdRight) {
+            om.cooling_direction = {1, 0, 0};
+            om.has_cooling_fan   = true;
+        } else {
+            om.cooling_direction = {-1, 0, 0};
+            om.has_cooling_fan   = true;
+        }
+    }
+
+    om.setter = [instance](const OrientMesh& p) {
+        instance->rotate(p.rotation_matrix);
+        instance->rotate(p.rotation_matrix_vertical);
+        instance->get_object()->invalidate_bounding_box();
+        instance->get_object()->ensure_on_bed();
+    };
+    return om;
+}
+
+} // namespace
+
+// OrientJob::process() with the canvas's default OrientSettings (min_area), then finalize().
+void orient_instances(Model& model, const std::vector<std::pair<size_t, size_t>>& selected,
+                      const std::vector<std::pair<size_t, size_t>>& unselected, const DynamicPrintConfig& config)
+{
+    orientation::OrientMeshs chosen, others;
+    for (const auto& [o, i] : selected)
+        chosen.emplace_back(get_orient_mesh(model.objects[o]->instances[i], config));
+    for (const auto& [o, i] : unselected)
+        others.emplace_back(get_orient_mesh(model.objects[o]->instances[i], config));
+    orientation::OrientParams params;
+    set_minimal_support_area_params(params);
+    params.min_volume = false;
+    // The job reports progress and can be cancelled; here it runs to the end.
+    params.stopcondition = []() { return false; };
+    params.progressind   = [](unsigned, std::string) {};
+    orientation::orient(chosen, others, params);
+    for (const orientation::OrientMesh& mesh : chosen)
+        mesh.apply();
+}
+
+// Plater::increase_instances()
+void add_instances(Model& model, ModelObject& object, size_t num, double offset_base)
+{
+    ModelInstance* model_instance = object.instances.back();
+    double         offset         = offset_base;
+    for (size_t i = 0; i < num; i++, offset += offset_base) {
+        Vec3d offset_vec = model_instance->get_offset() + Vec3d(offset, offset, 0.0);
+        // ORCA: Copy the whole transformation. Rebuilt from scale, rotation and mirror it loses a skew.
+        Geometry::Transformation transformation = model_instance->get_transformation();
+        transformation.set_offset(offset_vec);
+        object.add_instance()->set_transformation(transformation);
+    }
+    // ORCA: Place the copies of the last instance in the assembly view, otherwise they overlap.
+    const size_t first_copy = object.instances.size() - num;
+    model.set_assembly_pos_of_copies(&object, first_copy - 1, first_copy);
+}
+
+// Plater::priv::split_object(), and load_model_objects() for the pieces it adds.
+SplitResult split_object(Model& model, size_t obj_idx, std::optional<bool> keep_z)
+{
+    // Split in a copy, which split() adds the pieces to.
+    Model        new_model            = model;
+    ModelObject* current_model_object = new_model.objects[obj_idx];
+    ModelObjectPtrs new_objects;
+    // Preferences' "keep_painting", off unless set.
+    current_model_object->split(&new_objects, false);
+    if (new_objects.size() == 1)
+        return SplitResult::OnePiece;
+
+    const auto is_atleast_one_floating = [&new_objects]() {
+        for (ModelObject* new_object : new_objects)
+            if (new_object->get_instance_min_z(0) >= SINKING_MIN_Z_THRESHOLD)
+                return true;
+        return false;
+    };
+    bool split_auto_drop = true;
+    if (current_model_object->auto_drop && is_atleast_one_floating()) {
+        if (!keep_z)
+            return SplitResult::Unanswered;
+        if (*keep_z)
+            split_auto_drop = false;
+    }
+
+    model.delete_object(obj_idx);
+    for (ModelObject* model_object : new_objects) {
+        ModelObject* object = model.add_object(*model_object);
+        object->sort_volumes(true);
+        if (!split_auto_drop) {
+            object->auto_drop = false;
+            // if under the bed, move over the bed
+            double dist_to_bed = std::min(object->min_z(), double(0));
+            object->translate_instances(Vec3d(0, 0, -dist_to_bed));
+        } else {
+            object->ensure_on_bed(false);
+        }
+    }
+    return SplitResult::Split;
 }
 
 }} // namespace Slic3r::Web

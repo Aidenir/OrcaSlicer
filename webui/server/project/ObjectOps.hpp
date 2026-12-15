@@ -7,11 +7,13 @@
 
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace Slic3r {
 
+class DynamicPrintConfig;
 class Model;
 class ModelObject;
 
@@ -43,5 +45,25 @@ Vec2d nearest_empty_cell(const Model& model, const BoundingBoxf& plate, const Ve
 // postprocess_bed_index_for_current_plate()): bed 0 is that plate, what did not fit goes to a new
 // plate after the `plates` there are, and an item that could not be placed keeps its place (-1).
 int bed_index_for_current_plate(int bed_idx, int current, int plates);
+
+// Turns each of `selected` (object, instance) to the orientation that needs the least support, as Auto
+// Orient does with its default settings (OrientJob::process(), get_orient_mesh()); `unselected` are
+// the other printable instances, which the orientation takes as excluded.
+void orient_instances(Model& model, const std::vector<std::pair<size_t, size_t>>& selected,
+                      const std::vector<std::pair<size_t, size_t>>& unselected, const DynamicPrintConfig& config);
+
+// Adds `num` copies of the object's last instance, each one step of `offset_base` further along X and
+// Y than the one before (Plater::increase_instances()).
+void add_instances(Model& model, ModelObject& object, size_t num, double offset_base);
+
+enum class SplitResult {
+    Split,
+    OnePiece,   // "The selected object couldn't be split."
+    Unanswered, // a piece floats and the object drops to the bed: whether to keep Z is to be asked
+};
+// Splits an object into one object per shell (Plater::priv::split_object()). The object is removed
+// and its pieces are added last. `keep_z` answers "Disable Auto-Drop to preserve Z positioning?",
+// asked when a piece floats and the object drops to the bed by itself.
+SplitResult split_object(Model& model, size_t object, std::optional<bool> keep_z);
 
 }} // namespace Slic3r::Web
