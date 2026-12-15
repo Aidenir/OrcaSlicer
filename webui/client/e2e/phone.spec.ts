@@ -47,3 +47,51 @@ for (const layout of ['Canvas', 'Guided', 'Batch']) {
     expect(calls).toEqual([]);
   });
 }
+
+test('Canvas keeps model and slicing choices through print review', async ({ page }) => {
+  await page.goto('/phone.html?canvas');
+  const phone = page.locator('section.active');
+  const tap = (name: string | RegExp) =>
+    phone.getByRole('button', { name, exact: typeof name === 'string' }).tap();
+  await tap('Twist vase');
+  await phone.getByLabel('Uniform scale').fill('80');
+  await phone.getByLabel('Rotation Z').fill('45');
+  await tap('Done');
+  await expect(phone.getByText('Ø 75 × 117 mm')).toBeVisible();
+  await tap(/Standard/);
+  await tap('Fine');
+  await tap('25%');
+  await tap('More walls');
+  await phone.getByLabel('Generate supports').check();
+  await tap('Done');
+  await tap(/Apricot PLA/);
+  await tap(/Jade/);
+  await tap('Done');
+  await tap('Slice plate');
+  await tap('Speed');
+  await phone.getByLabel('Visible layers').fill('200');
+  await expect(phone.locator('[data-count]')).toHaveText('200 / 975');
+  await tap('Review print');
+  await expect(phone.getByText('Jade PLA')).toBeVisible();
+  await expect(phone.getByText(/0.12 mm/)).toBeVisible();
+  await phone.getByLabel('Filament source').selectOption({ label: 'AMS 3' });
+  await tap('Simulate print');
+  await expect(phone.getByText(/AMS 3/)).toBeVisible();
+  await expect(phone.getByText('No print was started.')).toBeVisible();
+});
+test('Canvas gallery fits narrow screens', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/phone.html?canvas');
+  for (const [i, name] of ['prepare', 'object', 'process', 'material', 'review', 'confirm'].entries()) {
+    await page.getByLabel('Explore Canvas screens').selectOption(String(i));
+    await expect(page.locator('section.active .phone')).toHaveAttribute('data-screen', name);
+    await expect(page.locator('section.active footer button')).toBeInViewport();
+    expect(
+      await page
+        .locator('section.active *')
+        .evaluateAll((nodes) =>
+          nodes.filter((n) => n.getBoundingClientRect().right > 321).map((n) => n.className),
+        ),
+    ).toEqual([]);
+  }
+});

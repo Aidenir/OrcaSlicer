@@ -342,7 +342,7 @@ print-review APIs and keep the final print action explicit.
 
 | WP | Status | Task |
 |---|---|---|
-| **M10-4** | 🟡 Partial. Canvas, Guided and Batch prototypes available. Connect the chosen layout to real projects, slicing, preview and print submission. | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
+| **M10-4** | 🟡 Partial. Canvas now has six interactive views at `/phone.html?canvas` from plate setup through print review. Guided and Batch remain available for comparison. Connect Canvas to real projects, slicing, preview and print submission. | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
 | **M10-1** | ⬜ Open | Phone layout of the Device tab after the slice and print workflow. Show status, camera, pause/stop, AMS and notifications. |
 | **M10-2** | ⬜ Open | Tablet layout of Prepare/Preview: collapsible sidebar as a bottom sheet, larger touch targets, touch camera gestures (one-finger orbit, two-finger pan/pinch zoom, double-tap to fit). |
 | **M10-3** | ⬜ Open | Touch gizmos: bigger handles, explicit mode switch instead of keyboard modifiers, numeric entry sheet. |

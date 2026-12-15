@@ -247,6 +247,12 @@ On a phone, switch concepts using the top bar. Each keeps its own choices until 
 - **Guided** (`/phone.html#guided`) walks through plate selection, settings and preview.
 - **Batch** (`/phone.html#batch`) applies shared settings to selected plates. Review each plate with the plate picker.
 
+Open **Explore Canvas** (`/phone.html?canvas`) for six independent starting points. On a
+phone the top menu switches examples. To carry settings through a single example, start in
+Prepare, tap the model name for scale and rotation, then use the filament and process rows.
+Tap **Slice plate** to scrub layers, switch between filament and speed, and review the print.
+The speed colors and cost ($20/kg) are illustrative.
+
 Tap the project name to switch sample files. Try changing the layer height, scrubbing the preview
 and selecting an AMS slot before confirming. The models, layer views, estimates and print actions
 are simulated. The prototype never uploads a file, requests a slice or contacts a printer.

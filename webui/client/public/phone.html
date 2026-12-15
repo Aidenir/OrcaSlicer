@@ -751,6 +751,306 @@
           height: 220px;
         }
       }
+      .canvas-nav {
+        display: none;
+      }
+      .gallery .title p {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .title a {
+        color: #00695e;
+        font-weight: 650;
+        text-decoration: none;
+      }
+      .gallery .caption b {
+        background: #087868;
+      }
+      .a {
+        color-scheme: dark;
+      }
+      .a .tray .edit-name {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 17px;
+        font-weight: 650;
+      }
+      .edit-name svg {
+        color: var(--accent);
+        width: 17px;
+      }
+      .a .panel {
+        background: var(--bg);
+        border-radius: 23px 23px 0 0;
+        padding: 16px 18px 4px;
+        position: relative;
+        margin-top: -5px;
+        max-height: 53%;
+        overflow: auto;
+        scrollbar-width: thin;
+      }
+      .panel .line {
+        margin: 0 0 8px;
+      }
+      .a .panel .tag,
+      .a .live {
+        color: var(--accent);
+      }
+      .a .panel .segmented {
+        display: flex;
+        gap: 5px;
+        background: #0e1418;
+        border-radius: 14px;
+        padding: 4px;
+        margin: 6px 0 13px;
+      }
+      .segmented button {
+        flex: 1;
+        font-size: 13px;
+        border-radius: 10px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .segmented button[aria-pressed='true'] {
+        background: var(--soft);
+        color: var(--accent);
+        box-shadow: 0 1px 5px #0005;
+      }
+      .a .panel strong {
+        font-variant-numeric: tabular-nums;
+      }
+      .a .pick-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin: 14px 0 8px;
+      }
+      .a .tile {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-align: left;
+        border-radius: 14px;
+        border: 1.5px solid var(--border);
+        padding: 13px 10px;
+        background: var(--soft);
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .a .tile small {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 3px;
+      }
+      .a .tile[aria-pressed='true'] {
+        border-color: var(--accent);
+        background: #193631;
+      }
+      .spool {
+        display: block;
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background:
+          radial-gradient(circle, #111a1d 0 18%, #697276 19% 23%, transparent 24%),
+          repeating-radial-gradient(circle, #0002 0 1px, transparent 1px 2px),
+          conic-gradient(from 25deg, #0001, #fff6, #0002, #fff3, #0001), var(--spool);
+        border: 2px solid #848e90;
+        box-shadow: 0 2px 6px #0004;
+      }
+      .a .panel input[type='range'] {
+        accent-color: var(--accent);
+      }
+      .a .modebar {
+        padding: 10px 0;
+        border-top: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .a .preview-controls {
+        padding: 14px 18px 4px;
+      }
+      .a .preview-controls .line {
+        margin-bottom: 0;
+      }
+      .a .statline {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .statline div {
+        flex: 1;
+        border-left: 1px solid var(--border);
+        padding-left: 12px;
+      }
+      .statline div:first-child {
+        border: 0;
+        padding: 0;
+      }
+      .statline strong {
+        font-size: 18px;
+        display: block;
+        margin-top: 3px;
+      }
+      .a .stage .pill[aria-pressed='true'] {
+        background: #15302d;
+        color: var(--accent);
+        border-color: #369c89;
+      }
+      .scale-key {
+        position: absolute;
+        bottom: 15px;
+        left: 20px;
+        right: 20px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+      }
+      .scale-key i {
+        height: 5px;
+        flex: 1;
+        background: linear-gradient(to right, #4684ff, #46e5cc, #ffe960, #ff6525);
+        border-radius: 10px;
+      }
+      .a .send-summary {
+        display: flex;
+        gap: 13px;
+        align-items: center;
+        background: var(--soft);
+        border-radius: 16px;
+        margin: 3px 0 18px;
+        padding: 12px;
+      }
+      .a .send-summary .thumb {
+        width: 26%;
+        height: 90px;
+      }
+      .send-summary h3 {
+        margin: 3px 0 5px;
+      }
+      .send-summary .tag {
+        color: var(--accent);
+      }
+      .a .source {
+        background: var(--soft);
+        padding: 14px;
+        border-radius: 14px;
+        margin: 10px 0;
+      }
+      .a .source select {
+        background: #151b20;
+        border: 1px solid #49545a;
+      }
+      .a .source .line {
+        margin-top: 8px;
+      }
+      .a .switches {
+        display: block;
+      }
+      .a .switches label {
+        justify-content: space-between;
+        flex-direction: row-reverse;
+        border-bottom: 1px solid var(--border);
+        min-height: 52px;
+        font-size: 14px;
+      }
+      .a .switches input {
+        appearance: none;
+        display: grid;
+        align-items: center;
+        width: 44px;
+        height: 26px;
+        padding: 3px;
+        background: #495357;
+        border-radius: 20px;
+        cursor: pointer;
+      }
+      .a .switches input:before {
+        content: '';
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: white;
+      }
+      .a .switches input:checked {
+        background: var(--accent);
+      }
+      .a .switches input:checked:before {
+        justify-self: end;
+        background: var(--bg);
+      }
+      .a .notice {
+        color: var(--muted);
+        background: none;
+        padding: 0;
+      }
+      @media (max-width: 1020px) {
+        .gallery nav {
+          justify-content: space-between;
+          padding-inline: 14px;
+        }
+        .gallery .canvas-nav {
+          display: flex;
+          gap: 8px;
+          align-items: center;
+        }
+        .canvas-nav select {
+          background: #2b363b;
+          border-radius: 8px;
+          padding: 0 8px;
+        }
+        .gallery nav a {
+          color: #b4ccc9;
+          font-size: 12px;
+          text-decoration: none;
+          min-height: 44px;
+          display: grid;
+          align-items: center;
+        }
+      }
+      @media (max-width: 360px) {
+        .a .panel {
+          padding-inline: 13px;
+        }
+        .spool {
+          width: 28px;
+          height: 28px;
+        }
+        .a .tile {
+          gap: 7px;
+        }
+        .a .statline strong {
+          font-size: 16px;
+        }
+      }
+      @media (max-height: 500px) {
+        .a .panel {
+          max-height: none;
+          flex: none;
+        }
+      }
+      .a .panel input[type='range'] {
+        width: 100%;
+        height: 44px;
+        margin: 0 0 10px;
+      }
+      .a header a {
+        color: var(--accent);
+        font-size: 13px;
+        text-decoration: none;
+      }
+      .a .source .info {
+        border: none;
+        padding-bottom: 0;
+      }
     </style>
   </head>
   <body>
@@ -841,7 +1141,10 @@
           cx = w / 2,
           cy = h / 2;
         const layer = state.screen === 'review' && !mini ? state.layer / 100 : 1;
-        const scale = (mini ? 0.98 : bed ? 0.69 : 0.83) * size * (mini ? 1 : state.zoom);
+        const scale =
+          (mini ? 0.98 : bed ? 0.69 : 0.83) *
+          size *
+          (mini ? 1 : (state.zoom * state.scalePct[state.plate]) / 100);
         const W = scale * [0.64, 1, 0.96, 0.49, 1, 0.71][id],
           H = scale * [0.89, 0.38, 0.76, 0.9, 0.29, 0.86][id];
         const bottom = cy + H * 0.47;
@@ -894,7 +1197,8 @@
               0.83 + 0.17 * t,
               0.99,
             ][id];
-          const phase = t * [1.2, 0.3, 0.04, -1.15, -0.5, 0.07][id] + angle;
+          const phase =
+            t * [1.2, 0.3, 0.04, -1.15, -0.5, 0.07][id] + angle + (state.turn[id % 3] * Math.PI) / 180;
           const flutes = [16, 24, 28, 12, 26, 20][id];
           const path = [];
           for (let i = 0; i < points; i++) {
@@ -916,7 +1220,14 @@
               q = p[(i + 1) % points];
             const normal = a + Math.atan(0.86 * Math.sin(wave));
             const light = 39 + 25 * Math.cos(normal - 2.25) + 7 * Math.cos(wave) + 6 * t;
-            ctx.strokeStyle = palette[Math.round(light)];
+            ctx.strokeStyle =
+              state.speed && state.screen === 'review' && !mini
+                ? 'hsl(' +
+                  Math.round(115 + 92 * Math.cos(13 * t) + 13 * Math.cos(wave)) +
+                  ' 85% ' +
+                  Math.max(24, light) +
+                  '%)'
+                : palette[Math.round(light)];
             ctx.beginPath();
             ctx.moveTo(x, y);
             ctx.lineTo(q[0], q[1]);
@@ -952,24 +1263,65 @@
           source: 0,
           screen: 'prepare',
           sheet: '',
+          scalePct: [100, 100, 100],
+          turn: [0, 0, 0],
+          walls: 2,
+          supports: false,
+          speed: false,
           angle: 0,
           zoom: 1,
           layer: 100,
         };
       }
-      const states = concepts.map((title, i) => {
+      const gallery = new URLSearchParams(location.search).has('canvas');
+      const panels = ['prepare', 'object', 'process', 'material', 'review', 'confirm'];
+      const panelNames = [
+        'Prepare',
+        'Adjust model',
+        'Process settings',
+        'Filament',
+        'Layer preview',
+        'Print review',
+      ];
+      if (gallery) {
+        document.body.classList.add('gallery');
+        $('.title h1').innerHTML = 'OrcaSlicer <span style="font-weight:400"> / Canvas</span>';
+        $('.title p').innerHTML =
+          'Interactive samples · No printer connected ' + '<a href="phone.html">Compare A / B / C</a>';
+        $('nav').innerHTML =
+          '<label class="canvas-nav"><span class="tag">Demo</span><select aria-label="Explore Canvas screens">' +
+          panelNames.map((name, i) => '<option value="' + i + '">' + name + '</option>').join('') +
+          '</select></label><a href="phone.html">All concepts</a>';
+        $('nav select').onchange = (e) => {
+          location.hash = panels[Number(e.target.value)];
+        };
+      } else {
+        $('.title p').innerHTML = 'Interactive demos · <a href="phone.html?canvas">Explore Canvas →</a>';
+      }
+      const states = (gallery ? panelNames : concepts).map((title, i) => {
         const section = document.createElement('section');
         section.innerHTML =
           '<div class="caption"><b>' +
-          String.fromCharCode(65 + i) +
+          (gallery ? num(i) : String.fromCharCode(65 + i)) +
           '</b>' +
-          captions[i] +
+          (gallery ? title : captions[i]) +
           '</div><div class="phone ' +
-          ['a', 'b', 'c'][i] +
+          (gallery ? 'a' : ['a', 'b', 'c'][i]) +
           '"></div>';
         $('main').append(section);
-        $('nav').insertAdjacentHTML('beforeend', button(i, title));
-        return initial(i);
+        if (!gallery) $('nav').insertAdjacentHTML('beforeend', button(i, title));
+        const state = initial(gallery ? 0 : i);
+        if (gallery) {
+          state.screen = panels[i];
+          if (i === 1) state.plate = 2;
+          if (i === 2) state.plate = 1;
+          if (i === 3) state.filament = 1;
+          if (i === 4) {
+            state.layer = 78;
+            state.speed = true;
+          }
+        }
+        return state;
       });
       function activate(index) {
         document.querySelectorAll('section').forEach((el, i) => el.classList.toggle('active', i === index));
@@ -978,7 +1330,10 @@
           .forEach((el, i) => el.setAttribute('aria-pressed', String(i === index)));
       }
       function changeTab() {
-        const index = concepts.findIndex((name) => location.hash === '#' + name.toLowerCase());
+        const index = (gallery ? panels : concepts).findIndex(
+          (name) => location.hash === '#' + name.toLowerCase(),
+        );
+        if (gallery) $('nav select').value = Math.max(0, index);
         activate(Math.max(0, index));
       }
       $('nav').onclick = (e) => {
@@ -994,12 +1349,17 @@
           guided = kind === 1;
         const ids = () => (batch ? s.selected : [s.plate]);
         const index = (n) => s.project * 3 + n;
-        const model = (n) => models[index(n)];
+        const model = (n) => {
+          const [name, w, h, g, m] = models[index(n)],
+            k = s.scalePct[n] / 100;
+          return [name, Math.round(w * k), Math.round(h * k), g * k ** 3, m * k ** 3];
+        };
         const summary = () =>
           ids().reduce(
             (v, n) => {
               const m = model(n),
-                density = [0.91, 1, 1.14, 1.34][s.infill];
+                density =
+                  [0.91, 1, 1.14, 1.34][s.infill] * (1 + (s.walls - 2) * 0.08 + (s.supports ? 0.12 : 0));
               return [
                 v[0] + Math.round(m[3] * density),
                 v[1] +
@@ -1093,13 +1453,183 @@
             'aria-pressed="' + active + '"',
           );
         }
+        const layerSlider = (layers) =>
+          '<input aria-label="Visible layers" type="range" min="1" max="' +
+          layers +
+          '" value="' +
+          Math.max(1, Math.round((s.layer * layers) / 100)) +
+          '">';
+        const printOptions = () =>
+          (gallery ? '<div class="source"><strong>Filament mapping</strong>' : '') +
+          '<label class="line info"><span class="flex">' +
+          swatch(s.filament) +
+          options.filament[s.filament] +
+          '</span><select class="pill" aria-label="Filament source" data-setting="source">' +
+          ['AMS 1', 'AMS 2', 'AMS 3', 'AMS 4', 'External']
+            .map(
+              (name, i) =>
+                '<option value="' + i + '" ' + (i === s.source ? 'selected' : '') + '>' + name + '</option>',
+            )
+            .join('') +
+          '</select></label>' +
+          (gallery ? '</div>' : '') +
+          '<div class="switches"><label><input data-setting="level" type="checkbox" ' +
+          (s.level ? 'checked' : '') +
+          '>Bed leveling</label><label><input type="checkbox" data-setting="timelapse" ' +
+          (s.timelapse ? 'checked' : '') +
+          '>Timelapse</label></div>';
+        const stage = (extras = '') => '<div class="stage">' + canvas(s.plate) + extras + '</div>';
+        const pressed = (on) => 'aria-pressed="' + on + '"';
+        const segments = (key, names) =>
+          '<div class="segmented">' +
+          names.map((label, i) => button(key + ':' + i, label, '', pressed(s[key] === i))).join('') +
+          '</div>';
+        const dimensions = () => {
+          const [, w, h] = model(s.plate);
+          return 'Ø ' + w + ' × ' + h + ' mm';
+        };
+        const range = (key, label, min, max, step, suffix) =>
+          '<div class="line"><strong>' +
+          label +
+          '</strong><strong class="live" data-value="' +
+          key +
+          '">' +
+          s[key][s.plate] +
+          suffix +
+          '</strong></div><input type="range" aria-label="' +
+          label +
+          '" min="' +
+          min +
+          '" max="' +
+          max +
+          '" step="' +
+          step +
+          '" value="' +
+          s[key][s.plate] +
+          '" data-transform="' +
+          key +
+          '" data-unit="' +
+          suffix +
+          '">';
+        function objectView() {
+          return (
+            title('prepare', 'Adjust model') +
+            stage('<span class="size">' + dimensions() + '</span>') +
+            '<div class="panel"><div class="line"><h3>' +
+            model(s.plate)[0] +
+            '</h3>' +
+            button('resetModel', 'Reset', 'link') +
+            '</div>' +
+            range('scalePct', 'Uniform scale', 50, 108, 1, '%') +
+            range('turn', 'Rotation Z', -180, 180, 1, '°') +
+            '</div>' +
+            bar('prepare', 'Done', 'check')
+          );
+        }
+        function processView() {
+          return (
+            title('prepare', 'Process settings') +
+            stage() +
+            '<div class="panel"><div class="line"><strong>Layer height</strong><strong class="live">' +
+            options.profile[s.profile].split(' · ')[0] +
+            '</strong></div>' +
+            segments('profile', ['Fine', 'Standard', 'Draft']) +
+            '<strong>Infill density</strong>' +
+            segments('infill', options.infill) +
+            '<div class="modebar"><strong>Wall loops</strong><div class="flex">' +
+            tool('walls:-1', 'minus', 'Fewer walls') +
+            '<b>' +
+            s.walls +
+            '</b>' +
+            tool('walls:1', 'plus', 'More walls') +
+            '</div></div>' +
+            '<div class="switches"><label><input type="checkbox" data-setting="supports" ' +
+            (s.supports ? 'checked' : '') +
+            '>Generate supports</label></div></div>' +
+            bar('prepare', 'Done', 'check')
+          );
+        }
+        function materialView() {
+          return (
+            title('prepare', 'Filament') +
+            stage() +
+            '<div class="panel"><div class="line"><h3>Choose filament</h3><span class="tag">Slot 1</span></div><div class="pick-grid">' +
+            options.filament
+              .map((name, i) => {
+                const [color, type] = name.split(' ');
+                return button(
+                  'filament:' + i,
+                  '<span class="spool" style="--spool:hsl(' +
+                    hues[i] +
+                    ' 76% 57%)"></span><span>' +
+                    color +
+                    '<small>' +
+                    type +
+                    '</small></span>',
+                  'tile',
+                  pressed(s.filament === i),
+                );
+              })
+              .join('') +
+            '</div>' +
+            info('Nozzle / bed', s.filament === 2 ? '255°C / 70°C' : '220°C / 55°C') +
+            '</div>' +
+            bar('prepare', 'Done', 'check')
+          );
+        }
+        function previewView(layers) {
+          const [grams, minutes] = summary();
+          return (
+            title('prepare', 'Layer preview') +
+            stage(
+              '<div class="line">' +
+                button('speed:0', swatch(s.filament) + 'Filament', 'pill', pressed(!s.speed)) +
+                button('speed:1', 'Speed', 'pill', pressed(s.speed)) +
+                '</div>' +
+                (s.speed ? '<div class="scale-key">20<i></i>200 mm/s</div>' : ''),
+            ) +
+            '<div class="panel preview-controls"><div class="line"><strong>Layer</strong><strong class="live" data-count></strong></div>' +
+            layerSlider(layers) +
+            '<div class="statline"><div><small>Print time</small><strong>' +
+            time(minutes) +
+            '</strong></div><div><small>Filament</small><strong>' +
+            grams +
+            ' g</strong></div><div><small>Est. cost</small><strong>$' +
+            (grams * 0.02).toFixed(2) +
+            '</strong></div></div></div>' +
+            bar('confirm', 'Review print', 'printer')
+          );
+        }
+        function sendView() {
+          const [grams, minutes] = summary();
+          return (
+            title('review', 'Print review') +
+            '<div class="scroll"><div class="send-summary"><div class="thumb">' +
+            canvas(s.plate, true) +
+            '</div><div><span class="tag">Plate ' +
+            num(s.plate) +
+            '</span><h3>' +
+            model(s.plate)[0] +
+            '</h3><small>' +
+            time(minutes) +
+            ' · ' +
+            grams +
+            ' g</small></div></div>' +
+            info('Printer', options.printer[s.printer]) +
+            info('Process', options.profile[s.profile]) +
+            printOptions() +
+            '<p class="notice">Simulation only. Nothing will be sent to a printer.</p></div>' +
+            bar('done', 'Simulate print', 'printer')
+          );
+        }
         function prepare() {
           const [name, w, h] = model(s.plate);
           if (kind === 0)
             return (
               '<header>' +
               project() +
-              '<span class="tag">Prepare</span></header>' +
+              (gallery ? '<span class="tag">Prepare</span>' : '<a href="?canvas">Explore Canvas →</a>') +
+              '</header>' +
               '<div class="stage">' +
               canvas(s.plate) +
               '<div class="line">' +
@@ -1115,9 +1645,10 @@
               ' × ' +
               h +
               ' mm</span></div>' +
-              '<div class="tray"><div class="line"><h3>' +
-              name +
-              '</h3>' +
+              '<div class="tray"><div class="line">' +
+              (gallery
+                ? button('object', icon('cube') + name + icon('right'), 'edit-name')
+                : '<h3>' + name + '</h3>') +
               button('settings', icon('tune') + 'Settings', 'pill') +
               '</div>' +
               row('printer', true) +
@@ -1206,6 +1737,7 @@
         const edit = guided ? 'setup' : 'prepare';
         function review() {
           const layers = Math.ceil(model(s.plate)[2] / [0.12, 0.2, 0.28][s.profile]);
+          if (gallery) return previewView(layers);
           return (
             title(edit, 'Slice preview') +
             '<div class="scroll review">' +
@@ -1218,11 +1750,9 @@
             '<div class="stage">' +
             canvas(s.plate) +
             '</div>' +
-            '<div><div class="line"><strong>Layers</strong><small data-count></small></div><input aria-label="Visible layers" type="range" min="1" max="' +
-            layers +
-            '" value="' +
-            Math.max(1, Math.round((s.layer * layers) / 100)) +
-            '"></div>' +
+            '<div><div class="line"><strong>Layers</strong><small data-count></small></div>' +
+            layerSlider(layers) +
+            '</div>' +
             (batch ? '<strong>Total for ' + ids().length + ' selected</strong>' : '') +
             stats() +
             '<div class="flex">' +
@@ -1236,6 +1766,7 @@
           );
         }
         function confirm() {
+          if (gallery) return sendView();
           return (
             title('review', 'Print review') +
             '<div class="scroll"><h2>' +
@@ -1253,28 +1784,7 @@
                   '</h3></div></div>',
               )
               .join('') +
-            '<label class="line info"><span class="flex">' +
-            swatch(s.filament) +
-            options.filament[s.filament] +
-            '</span><select class="pill" aria-label="Filament source" data-setting="source">' +
-            ['AMS 1', 'AMS 2', 'AMS 3', 'AMS 4', 'External']
-              .map(
-                (name, i) =>
-                  '<option value="' +
-                  i +
-                  '" ' +
-                  (i === s.source ? 'selected' : '') +
-                  '>' +
-                  name +
-                  '</option>',
-              )
-              .join('') +
-            '</select></label>' +
-            '<div class="switches"><label><input data-setting="level" type="checkbox" ' +
-            (s.level ? 'checked' : '') +
-            '>Bed leveling</label><label><input type="checkbox" data-setting="timelapse" ' +
-            (s.timelapse ? 'checked' : '') +
-            '>Timelapse</label></div>' +
+            printOptions() +
             info('Process', options.profile[s.profile]) +
             info('Infill', options.infill[s.infill]) +
             '<div style="margin-top:14px">' +
@@ -1348,7 +1858,7 @@
           frame = requestAnimationFrame(() => draw(el, s));
         }
         function layerLabel() {
-          const slider = root.querySelector('input[type=range]');
+          const slider = root.querySelector('[aria-label="Visible layers"]');
           if (slider) root.querySelector('[data-count]').textContent = slider.value + ' / ' + slider.max;
         }
         const observer = new ResizeObserver((entries) => {
@@ -1360,7 +1870,17 @@
           const old = root.querySelector('.scroll')?.scrollTop || 0;
           const prevScreen = root.dataset.screen;
           root.dataset.screen = s.screen;
-          root.innerHTML = { prepare, setup, review, confirm, done }[s.screen]() + sheet();
+          root.innerHTML =
+            {
+              prepare,
+              setup,
+              review,
+              confirm,
+              done,
+              object: objectView,
+              process: processView,
+              material: materialView,
+            }[s.screen]() + sheet();
           const body = root.querySelector('.scroll');
           if (body && prevScreen === s.screen) body.scrollTop = old;
           if (prevScreen !== s.screen) root.scrollTop = 0;
@@ -1373,6 +1893,14 @@
         }
         root.oninput = (e) => {
           const slider = e.target;
+          if (slider.dataset.transform) {
+            const key = slider.dataset.transform;
+            s[key][s.plate] = Number(slider.value);
+            root.querySelector('[data-value="' + key + '"]').textContent = slider.value + slider.dataset.unit;
+            root.querySelector('.size').textContent = dimensions();
+            paint(root.querySelector('.stage canvas'));
+            return;
+          }
           if (slider.dataset.setting) {
             s[slider.dataset.setting] = slider.type === 'checkbox' ? slider.checked : Number(slider.value);
             return;
@@ -1430,7 +1958,27 @@
             case 'close':
               s.sheet = '';
               break;
+            case 'resetModel':
+              s.scalePct[s.plate] = 100;
+              s.turn[s.plate] = 0;
+              break;
+            case 'profile':
+            case 'infill':
+            case 'filament':
+              s[act] = n;
+              break;
+            case 'walls':
+              s.walls = Math.max(1, Math.min(8, s.walls + n));
+              break;
+            case 'speed':
+              s.speed = Boolean(n);
+              break;
             case 'set':
+              if (gallery && arg !== 'printer') {
+                s.sheet = '';
+                s.screen = arg === 'filament' ? 'material' : 'process';
+                break;
+              }
               s.fromSettings = s.sheet === 'settings';
               s.sheet = arg;
               break;
