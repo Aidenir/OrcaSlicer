@@ -28,7 +28,7 @@ class HttpServer;
 // wizard does; its vendor's profiles are then copied from the resources into data_dir()/system and
 // loaded. A data directory that has no printer yet gets the generic printers of the default bundle.
 //
-// The process and printer presets can be edited, then saved, saved as user presets, or discarded, as
+// The process, filament and printer presets can be edited, then saved, saved as user presets, or discarded, as
 // in the desktop's settings tabs; user presets can be deleted.
 //
 // Every method may be called from any thread.
@@ -82,7 +82,7 @@ public:
                         Unsaved                   unsaved  = Unsaved::Refuse,
                         std::vector<std::string>* modified = nullptr);
 
-    // The settings of the edited preset of `type` ("print" or "printer"): {"type", "preset", "values":
+    // The settings of the edited preset of `type` ("print", "filament" or "printer"): {"type", "preset", "values":
     // {key: serialized value}, "modified": [keys that differ from the saved preset]}.
     bool edited_config(const std::string& type, nlohmann::json& out, std::string& error) const;
     // Changes settings of the edited preset, as the desktop's settings tabs do: [{"key", "value", "index"?}],
@@ -91,7 +91,7 @@ public:
     bool edit_config(const std::string& type, const nlohmann::json& changes, std::string& error,
                      const nlohmann::json& request = nlohmann::json::object(), nlohmann::json* question = nullptr);
 
-    // Whether `name` may be given to the edited preset of `type` ("print" or "printer") when it is
+    // Whether `name` may be given to the edited preset of `type` ("print", "filament" or "printer") when it is
     // saved, as the desktop's save dialog tells: {"status": "valid"|"warning"|"invalid", "reason",
     // "message"} (see PresetNameCheck).
     bool check_name(const std::string& type, const std::string& name, nlohmann::json& out, std::string& error) const;
@@ -144,9 +144,11 @@ private:
     const PresetBundle& catalog_bundle() const;
     nlohmann::json state_locked() const;
     nlohmann::json printer_card() const;
+    void           sync_filament_slot();
     void           changed();
 
     EventBus*                             m_events;
+    size_t m_filament_slot = 0;
     std::atomic<uint64_t>                 m_generation{0};
     mutable std::mutex                    m_mutex;
     std::unique_ptr<AppConfig>            m_app_config;

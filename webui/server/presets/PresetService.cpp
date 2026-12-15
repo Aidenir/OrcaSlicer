@@ -168,12 +168,14 @@ std::string diameter_string(double diameter)
     return s;
 }
 
-const char* const EDITABLE_TYPES = "\"print\" or \"printer\"";
+const char* const EDITABLE_TYPES = "\"print\", \"filament\" or \"printer\"";
 
 PresetCollection* editable_collection(PresetBundle& bundle, const std::string& type)
 {
     if (type == "print")
         return &bundle.prints;
+    if (type == "filament")
+        return &bundle.filaments;
     if (type == "printer")
         return &bundle.printers;
     return nullptr;
@@ -289,6 +291,9 @@ bool PresetService::reload(std::string& error)
     }
     bundle->update_multi_material_filament_presets();
     m_bundle = std::move(bundle);
+    m_filament_slot = 0;
+    if (!m_bundle->filament_presets.empty())
+        m_bundle->filaments.select_preset_by_name(m_bundle->filament_presets.front(), false);
     save_selections();
     return true;
 }
@@ -301,6 +306,16 @@ void PresetService::save_selections()
     } catch (const std::exception& ex) {
         BOOST_LOG_TRIVIAL(error) << "Cannot save " << m_app_config->config_path() << ": " << ex.what();
     }
+}
+
+// A printer switch can replace incompatible slot assignments.
+void PresetService::sync_filament_slot()
+{
+    auto& b = *m_bundle;
+    if (m_filament_slot >= b.filament_presets.size())
+        m_filament_slot = 0;
+    if (!b.filament_presets.empty() && b.filament_presets[m_filament_slot] != b.filaments.get_selected_preset_name())
+        b.filaments.select_preset_by_name(b.filament_presets[m_filament_slot], false);
 }
 
 void PresetService::changed()
@@ -337,6 +352,7 @@ json PresetService::state_locked() const
             {"filament",
              {{"selected", b.filament_presets},
               {"colors", filament_colors},
+              {"editing", m_filament_slot},
               {"dirty", b.filaments.current_is_dirty()},
               {"presets", preset_list(b.filaments, true)}}},
             {"bed",
@@ -415,9 +431,14 @@ bool PresetService::select_variant(const std::string& variant, std::string& erro
         if (!may_leave_edited(b.printers, preset->name, unsaved, error, modified))
             return false;
         preset->is_visible = true;
+        if (b.filaments.current_is_dirty()) {
+            error = "Save or discard filament changes before changing printers.";
+            return false;
+        }
         select_leaving_edited(b.printers, preset->name, unsaved);
         b.update_compatible(PresetSelectCompatibleType::Always);
         b.update_multi_material_filament_presets();
+        sync_filament_slot();
         save_selections();
         ++m_generation;
     }
@@ -572,6 +593,8 @@ bool PresetService::save_preset(const std::string& type, const std::string& name
         // What the desktop's preset sync reads, should this data directory be used by the desktop app.
         saved->sync_info = existed ? "update" : "create";
         saved->save_info();
+        if (type == "filament")
+            m_bundle->set_filament_preset(m_filament_slot, name);
         // A saved preset can change which presets are compatible; keep the selected ones, as the desktop does.
         m_bundle->update_compatible(PresetSelectCompatibleType::Never);
         save_selections();
@@ -665,8 +688,14 @@ bool PresetService::delete_preset(
         if (!parent.empty())
             presets->select_preset_by_name(parent, false);
         b.update_compatible(PresetSelectCompatibleType::Always);
+        if (type == "filament") {
+            for (auto& slot : b.filament_presets)
+                if (slot == name)
+                    slot = b.filaments.get_selected_preset_name();
+        }
         if (type == "printer")
             b.update_multi_material_filament_presets();
+        sync_filament_slot();
         save_selections();
         ++m_generation;
     }
@@ -688,11 +717,16 @@ bool PresetService::select(
             }
             if (!may_leave_edited(b.printers, name, unsaved, error, modified))
                 return false;
+            if (b.filaments.current_is_dirty()) {
+                error = "Save or discard filament changes before changing printers.";
+                return false;
+            }
             select_leaving_edited(b.printers, name, unsaved);
             // As the desktop's plater does when the printer changes: keep the process and filaments that
             // suit the new printer, replace the others.
             b.update_compatible(PresetSelectCompatibleType::Always);
             b.update_multi_material_filament_presets();
+            sync_filament_slot();
         } else if (type == "print") {
             const Preset* preset = b.prints.find_preset(name);
             if (preset == nullptr || !preset->is_visible || !preset->is_compatible) {
@@ -712,9 +746,12 @@ bool PresetService::select(
                 error = "No filament slot " + std::to_string(slot + 1) + ".";
                 return false;
             }
+            if (!may_leave_edited(b.filaments, name, unsaved, error, modified))
+                return false;
+            if (name != b.filaments.get_selected_preset_name())
+                select_leaving_edited(b.filaments, name, unsaved);
             b.set_filament_preset(slot, name);
-            if (slot == 0)
-                b.filaments.select_preset_by_name(name, false);
+            m_filament_slot = slot;
         } else {
             error = "Unknown preset type \"" + type + "\".";
             return false;
@@ -736,7 +773,15 @@ bool PresetService::set_filament_count(size_t count, const std::string& colour, 
         std::lock_guard lock(m_mutex);
         if (m_bundle->filament_presets.size() == count)
             return true;
+        if (m_filament_slot >= count && m_bundle->filaments.current_is_dirty()) {
+            error = "Save or discard filament changes before removing this slot.";
+            return false;
+        }
         m_bundle->set_num_filaments(unsigned(count), colour);
+        if (m_filament_slot >= count) {
+            m_filament_slot = 0;
+            m_bundle->filaments.select_preset_by_name(m_bundle->filament_presets.front(), false);
+        }
         save_selections();
         ++m_generation;
     }
@@ -793,6 +838,10 @@ bool PresetService::set_installed_variants(const std::string&              vendo
                 return false;
             }
 
+        if (m_bundle->filaments.current_is_dirty() || m_bundle->prints.current_is_dirty() || m_bundle->printers.current_is_dirty()) {
+            error = "Save or discard preset changes before changing installed printers.";
+            return false;
+        }
         m_bundle->export_selections(*m_app_config);
         for (const VendorProfile::PrinterVariant& variant : model->variants) {
             const bool install = std::find(variants.begin(), variants.end(), variant.name) != variants.end();
@@ -809,6 +858,7 @@ bool PresetService::set_installed_variants(const std::string&              vendo
                     m_bundle->printers.select_preset_by_name(preset.name, false);
                     m_bundle->update_compatible(PresetSelectCompatibleType::Always);
                     m_bundle->update_multi_material_filament_presets();
+                    sync_filament_slot();
                     save_selections();
                     break;
                 }
@@ -941,7 +991,7 @@ void PresetService::add_routes(HttpServer& server)
         const std::string type = req.params.at("type");
         std::string       error;
         if (!save_preset(type, body.value("name", std::string()), body.value("detach", false), error))
-            return HttpResponse::error(type == "print" || type == "printer" ? 422 : 404, "invalid_name", error);
+            return HttpResponse::error(type == "print" || type == "printer" || type == "filament" ? 422 : 404, "invalid_name", error);
         return HttpResponse::json(200, state().dump());
     });
 

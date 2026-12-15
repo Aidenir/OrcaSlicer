@@ -12,13 +12,16 @@ import { PresetActions, type EditedPresets } from './PresetActions';
 export function PrinterSettingsDialog({
   open,
   printer,
+  type = 'printer',
   onClose,
 }: {
   open: boolean;
+  type?: 'printer' | 'filament';
   printer: EditedPresets | undefined;
   onClose: () => void;
 }) {
   const { t } = useT();
+  const title = type === 'printer' ? t('Printer settings') : t('Filament settings');
   const ref = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>('advanced');
 
@@ -33,24 +36,24 @@ export function PrinterSettingsDialog({
     <dialog
       ref={ref}
       className="settings-dialog"
-      aria-label={t('Printer settings')}
+      aria-label={title}
       // Not when a dialog opened over this one closes: React passes its close event on to this one.
       onClose={(e) => e.target === e.currentTarget && onClose()}
     >
       <header className="dialog-header">
-        <h2>{t('Printer settings')}</h2>
+        <h2>{title}</h2>
         <span className="settings-dialog-preset" title={printer?.selected}>
           {printer?.selected}
           {printer?.dirty && '*'}
         </span>
-        {printer && <PresetActions type="printer" state={printer} />}
+        {printer && <PresetActions type={type} state={printer} />}
         <ModeSwitch value={mode} onChange={setMode} />
         <button type="button" className="dialog-close" onClick={onClose}>
           {t('Close')}
         </button>
       </header>
       <div className="settings-dialog-body">
-        {open && <SettingsTabs type="printer" mode={mode} label={t('Printer settings')} />}
+        {open && <SettingsTabs type={type} mode={mode} label={title} />}
       </div>
     </dialog>
   );

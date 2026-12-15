@@ -49,7 +49,8 @@ export function fakeConfigs(): FakeConfigs {
     printer: {
       preset: 'MyKlipper 0.4 nozzle',
       values: {
-        nozzle_diameter: '0.4',
+        nozzle_diameter: '0.4,0.6',
+        printable_area: '0x0,250x0,250x250,0x250',
         printable_height: '250',
         retraction_length: '0.8',
         gcode_flavor: 'klipper',

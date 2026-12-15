@@ -187,6 +187,7 @@
       "tooltip": "This is the number of loops for the skirt. 0 means the skirt is disabled.",
       "type": "int"
     },
+    "printable_area": { "type": "points", "mode": "simple", "label": "Printable area" },
     "nozzle_diameter": {
       "category": "",
       "default": "0.4",

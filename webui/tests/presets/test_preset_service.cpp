@@ -244,8 +244,8 @@ TEST_CASE("Settings of the process and the printer can be changed, and are slice
     CHECK(error.find("layer_height") != std::string::npos);
     CHECK_FALSE(service.edit_config("print", json::array({{{"key", "no_such_setting"}, {"value", "1"}}}), error));
     CHECK_FALSE(service.edit_config("print", json::array({{{"key", "nozzle_diameter"}, {"value", "0.6"}}}), error));
-    CHECK_FALSE(service.edit_config("filament", json::array(), error));
-    CHECK_FALSE(service.edited_config("filament", config, error));
+    CHECK_FALSE(service.edit_config("unknown", json::array(), error));
+    CHECK_FALSE(service.edited_config("unknown", config, error));
     CHECK(service.generation() == generation);
     CHECK(service.full_config().opt_int("wall_loops") != 7);
     CHECK(service.full_config().opt_float("layer_height") == std::stod(height));
@@ -321,7 +321,7 @@ TEST_CASE("Preset names are checked as the desktop's save dialog checks them", "
     CHECK(reason("CON") == "reserved");
     CHECK(reason("x (modified)") == "illegal_suffix");
     CHECK(reason(std::string(231, 'x')) == "too_long");
-    CHECK_FALSE(service.check_name("filament", "x", check, error));
+    CHECK_FALSE(service.check_name("unknown", "x", check, error));
 }
 
 TEST_CASE("An edited system process is saved as a new user preset", "[PresetService]")
@@ -416,7 +416,7 @@ TEST_CASE("Discarding the changes of a preset restores its saved settings", "[Pr
     REQUIRE(service.discard_changes("print", error));
     CHECK(service.state()["print"]["dirty"] == false);
     CHECK(value_of(service, "print", "layer_height") == before);
-    CHECK_FALSE(service.discard_changes("filament", error));
+    CHECK_FALSE(service.discard_changes("unknown", error));
 }
 
 TEST_CASE("Another preset is selected over unsaved changes only when told what becomes of them", "[PresetService]")
@@ -539,4 +539,22 @@ TEST_CASE("Process questions leave the batch pending until answered against the 
         CHECK(question["error"] == "stale_config");
         CHECK(service.full_config().opt_int("wall_loops") == 4);
     }
+}
+
+TEST_CASE("Filament edits reach slicing and Save As targets the selected slot", "[PresetService]")
+{
+    DataDir dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    const auto original = service.state()["filament"]["selected"][0].get<std::string>();
+    REQUIRE(service.set_filament_count(2, "#ffaa00", error));
+    REQUIRE(service.select("filament", original, 1, error));
+    REQUIRE(service.edit_config("filament", json::array({{{"key", "filament_density"}, {"value", "1.73"}, {"index", 0}}}), error));
+    CHECK(service.state()["filament"]["dirty"] == true);
+    CHECK(service.full_config().option<ConfigOptionFloats>("filament_density")->get_at(1) == 1.73);
+    CHECK_FALSE(service.set_filament_count(1, "", error));
+    REQUIRE(service.save_preset("filament", "Custom filament", false, error));
+    CHECK(service.state()["filament"]["selected"] == json::array({original, "Custom filament"}));
+    CHECK(service.full_config().option<ConfigOptionFloats>("filament_density")->get_at(1) == 1.73);
 }

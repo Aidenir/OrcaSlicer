@@ -12,7 +12,9 @@ import { useT } from '../i18n/store';
 import type { EditedPresets } from './PresetActions';
 import { SavePresetDialog, UnsavedChangesDialog, type UnsavedChoice } from './PresetDialogs';
 
-type Switch = { kind: 'select'; name: string } | { kind: 'variant'; variant: string; name: string };
+type Switch =
+  | { kind: 'select'; name: string; slot?: number; after?: () => void }
+  | { kind: 'variant'; variant: string; name: string };
 
 /**
  * Selects another process or printer preset (or printer variant), and when the edited preset has
@@ -28,12 +30,16 @@ export function usePresetSwitch(type: EditableType, state: EditedPresets | undef
   const [saveAs, setSaveAs] = useState(false);
 
   const run = (to: Switch, unsaved?: UnsavedAction) => {
-    const onSuccess = () => setPending(undefined);
+    const onSuccess = () => {
+      setPending(undefined);
+      if (to.kind === 'select') to.after?.();
+    };
     const onError = (error: unknown) => {
       const modified = unsavedChanges(error);
       if (modified) setPending({ to, modified });
     };
-    if (to.kind === 'select') select.mutate({ type, name: to.name, unsaved }, { onSuccess, onError });
+    if (to.kind === 'select')
+      select.mutate({ type, name: to.name, slot: to.slot, unsaved }, { onSuccess, onError });
     else variant.mutate({ variant: to.variant, unsaved }, { onSuccess, onError });
   };
 
@@ -77,7 +83,8 @@ export function usePresetSwitch(type: EditableType, state: EditedPresets | undef
   );
 
   return {
-    selectPreset: (name: string) => run({ kind: 'select', name }),
+    selectPreset: (name: string, slot?: number, after?: () => void) =>
+      run({ kind: 'select', name, slot, after }),
     selectVariant: (v: string, name: string) => run({ kind: 'variant', variant: v, name }),
     isPending: select.isPending || variant.isPending || save.isPending,
     error: failed?.error,

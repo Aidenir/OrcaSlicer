@@ -1295,8 +1295,11 @@ components:
           type: object
           required: [selected, colors, dirty, presets]
           properties:
+            editing:
+              description: Slot targeted by filament Save As. Slots sharing a preset share edits.
+              type: integer
             dirty:
-              description: The first slot's preset has changes that are not saved.
+              description: The edited filament preset has unsaved changes.
               type: boolean
             selected:
               description: The filament of each slot.
@@ -1344,7 +1347,7 @@ components:
           type: boolean
     EditableType:
       type: string
-      enum: [print, printer]
+      enum: [print, printer, filament]
     EditedConfig:
       type: object
       required: [type, preset, values, modified]

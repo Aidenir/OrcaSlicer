@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { usePresets, useSelectPreset } from '../api/presets';
+import { usePresets } from '../api/presets';
 import { openProject } from '../api/projects';
 import { useT } from '../i18n/store';
 import { PreviewArea } from '../preview/PreviewArea';
@@ -12,6 +12,7 @@ import { PrinterDialog } from './PrinterDialog';
 import { PrinterSettingsDialog } from './PrinterSettingsDialog';
 import { ProcessPanel } from './ProcessPanel';
 import { SlicedInfo } from './SlicedInfo';
+import { usePresetSwitch } from './usePresetSwitch';
 import './prepare.css';
 
 /**
@@ -22,11 +23,14 @@ import './prepare.css';
 export function PreparePage({ preview = false }: { preview?: boolean }) {
   const { t } = useT();
   const presets = usePresets();
-  const select = useSelectPreset();
+  const [filamentSettings, setFilamentSettings] = useState(false);
   const [printerDialog, setPrinterDialog] = useState(false);
   const [printerSettings, setPrinterSettings] = useState(false);
   const [sidebar, setSidebar] = useState(true);
   const state = presets.data;
+  const slot = state?.filament.editing ?? 0;
+  const filament = state && { ...state.filament, selected: state.filament.selected[slot] ?? '' };
+  const select = usePresetSwitch('filament', filament);
   const busy = select.isPending;
   // The filaments as the desktop's menus name them: by their presets' labels (Preset::label()).
   const filamentNames =
@@ -62,26 +66,40 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
             <span>{t('Filament')}</span>
           </header>
           {state?.filament.selected.map((name, slot) => (
-            <PresetCombo
-              key={slot}
-              label={`${t('Filament')} ${slot + 1}`}
-              className="filament-combo"
-              presets={state.filament.presets}
-              selected={name}
-              dirty={slot === 0 && state.filament.dirty}
-              disabled={busy}
-              byVendor
-              before={
-                <span
-                  className="filament-swatch"
-                  style={{ background: state.filament.colors[slot] || 'transparent' }}
-                  aria-hidden="true"
-                >
-                  {slot + 1}
-                </span>
-              }
-              onSelect={(next) => select.mutate({ type: 'filament', name: next, slot })}
-            />
+            <div className="preset-row" key={slot}>
+              <PresetCombo
+                label={`${t('Filament')} ${slot + 1}`}
+                className="filament-combo"
+                presets={state.filament.presets}
+                selected={name}
+                dirty={name === filament?.selected && state.filament.dirty}
+                disabled={busy}
+                byVendor
+                before={
+                  <span
+                    className="filament-swatch"
+                    style={{ background: state.filament.colors[slot] || 'transparent' }}
+                    aria-hidden="true"
+                  >
+                    {slot + 1}
+                  </span>
+                }
+                onSelect={(next) => select.selectPreset(next, slot)}
+              />
+              <button
+                type="button"
+                className="preset-action"
+                disabled={busy}
+                aria-label={t('Filament settings') + ' ' + (slot + 1)}
+                onClick={() => {
+                  if (slot !== (state.filament.editing ?? 0))
+                    select.selectPreset(name, slot, () => setFilamentSettings(true));
+                  else setFilamentSettings(true);
+                }}
+              >
+                <Icon name="edit" size={16} />
+              </button>
+            </div>
           ))}
         </section>
 
@@ -94,7 +112,14 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
         )}
 
         {presets.isError && <p className="sidebar-error">{presets.error.message}</p>}
-        {select.isError && <p className="sidebar-error">{select.error.message}</p>}
+        {select.dialogs}
+        <PrinterSettingsDialog
+          type="filament"
+          open={filamentSettings}
+          printer={filament}
+          onClose={() => setFilamentSettings(false)}
+        />
+        {select.error && <p className="sidebar-error">{select.error.message}</p>}
 
         <SlicedInfo />
       </aside>

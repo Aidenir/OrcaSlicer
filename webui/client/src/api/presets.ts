@@ -148,7 +148,7 @@ export function useSetInstalledVariants() {
       ),
     onSuccess: (state) => {
       presetsChanged(state);
-      void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
+      return queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
     },
   });
 }

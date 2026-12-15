@@ -338,6 +338,84 @@ test.describe('prepare', () => {
     await expect(layer).toHaveValue('0.3');
   });
 
+  test('finds settings on other pages and restores the current page', async ({ page }) => {
+    await fakeServer(page);
+    await page.goto('/');
+    const search = page.getByRole('searchbox');
+    await search.fill('wall_loops');
+    await expect(page.getByRole('textbox', { name: 'Wall loops' })).toHaveValue('2');
+    await search.fill('missing_option');
+    await expect(page.getByText('No results found')).toBeVisible();
+    await search.clear();
+    await expect(page.getByRole('textbox', { name: 'Layer height', exact: true })).toHaveValue('0.2');
+  });
+
+  test('edits a filament vector element', async ({ page }) => {
+    await fakeServer(page);
+    await page.route('**/api/v1/schema/config', (route) =>
+      route.fulfill({
+        json: {
+          options: {
+            filament_density: { type: 'floats', label: 'Density', mode: 'simple', sidetext: 'g/cm³' },
+          },
+        },
+      }),
+    );
+    await page.route('**/api/v1/presets/filament/config', (route) =>
+      route.fulfill({
+        json: {
+          preset: 'Generic PLA @System',
+          values: { filament_density: route.request().method() === 'PATCH' ? '1.3' : '1.24' },
+          modified: [],
+        },
+      }),
+    );
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Filament settings 1' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Filament settings' });
+    const density = dialog.getByRole('textbox', { name: 'Density' });
+    await expect(density).toHaveValue('1.24');
+    const request = page.waitForRequest((r) => r.method() === 'PATCH');
+    await density.fill('1.3');
+    await density.press('Enter');
+    expect((await request).postDataJSON().changes).toEqual([
+      { key: 'filament_density', index: 0, value: '1.3' },
+    ]);
+    await expect(density).toHaveValue('1.3');
+    await page.screenshot({ path: 'test-results/filament-settings.png' });
+  });
+
+  test('edits bed dimensions, the second extruder and a G-code placeholder', async ({ page }) => {
+    await fakeServer(page);
+    await page.goto('/');
+    await combo(page, 'Printer').hover();
+    await page.getByRole('button', { name: 'Click to edit preset' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Printer settings' });
+    await dialog.getByRole('button', { name: 'Printable area' }).click();
+    const bed = page.getByRole('dialog', { name: 'Bed shape' });
+    await bed.getByRole('combobox').selectOption('rectangle');
+    await bed.getByRole('spinbutton', { name: 'Width' }).fill('300');
+    const update = page.waitForRequest((r) => r.method() === 'PATCH');
+    await page.screenshot({ path: 'test-results/bed-shape.png' });
+    await bed.getByRole('button', { name: 'OK' }).click();
+    expect((await update).postDataJSON().changes[0].value).toBe('0x0,300x0,300x250,0x250');
+    await dialog.getByRole('tab', { name: 'Extruder 2' }).click();
+    const nozzle = dialog.getByRole('textbox', { name: 'Nozzle diameter' });
+    await expect(nozzle).toHaveValue('0.6');
+    const patch = page.waitForRequest((r) => r.method() === 'PATCH');
+    await nozzle.fill('0.8');
+    await nozzle.press('Enter');
+    expect((await patch).postDataJSON().changes[0].index).toBe(1);
+    await dialog.getByRole('tab', { name: 'Machine G-code' }).click();
+    const code = dialog.locator('textarea').first();
+    await code.fill('G28 ');
+    await dialog.getByRole('combobox', { name: 'Insert placeholder' }).selectOption('layer_height');
+    await expect(code).toHaveValue('G28 [layer_height]');
+    const write = page.waitForRequest((r) => r.method() === 'PATCH');
+    await code.blur();
+    expect((await write).postDataJSON().changes[0].value).toBe('G28 [layer_height]');
+  });
+
   test('changes a process setting on its page', async ({ page }) => {
     await fakeServer(page);
     await page.goto('/');

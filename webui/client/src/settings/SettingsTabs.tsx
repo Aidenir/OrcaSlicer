@@ -33,7 +33,9 @@ export function SettingsTabs({ type, mode, label }: Props) {
   const schema = useConfigSchema();
   const config = useEditedConfig(type);
   const edit = useEditConfig(type);
-  const [selected, setSelected] = useState(0);
+  const [selected, setSelected] = useState('');
+  const [search, setSearch] = useState('');
+  const [result, setResult] = useState('');
 
   if (schema.isError || config.isError)
     return <p className="settings-error">{(schema.error ?? config.error)?.message}</p>;
@@ -62,28 +64,76 @@ export function SettingsTabs({ type, mode, label }: Props) {
   };
   const visible = { ...values };
   for (const key of Object.keys(hidden ?? {})) delete visible[key];
+  const placeholders = Object.keys(options)
+    .filter((key) => !options[key]?.is_code && !key.endsWith('_gcode'))
+    .sort();
   const modified = new Set(config.data.modified);
+  const query = search.trim().toLocaleLowerCase();
+  const extruders = type === 'printer' ? (values.nozzle_diameter ?? '').split(',').length : 1;
   const pages = TAB_LAYOUT.tabs[type].pages
-    .map((page) => ({ ...page, groups: visibleGroups(page, options, visible, mode) }))
-    .filter((page) => page.groups.length > 0);
-  const page = pages[Math.min(selected, pages.length - 1)];
+    .flatMap((page) => {
+      const groups = visibleGroups(page, options, visible, mode);
+      const count = page.title === 'Extruder' ? extruders : 1;
+      return Array.from({ length: count }, (_, extruder) => {
+        const title = count > 1 ? t(page.title) + ' ' + (extruder + 1) : t(page.title);
+        const matches = groups
+          .map((group) => ({
+            ...group,
+            lines: group.lines.filter((line) => {
+              if (!query) return true;
+              const terms = [title, t(group.title), line.label && t(line.label)];
+              for (const { key } of lineOptions(line, options, visible, mode)) {
+                const option = options[key]!;
+                terms.push(
+                  key,
+                  t(labels?.[key] ?? option.label),
+                  option.full_label && t(option.full_label),
+                  option.tooltip && t(option.tooltip),
+                );
+              }
+              const text = terms.join(' ').toLocaleLowerCase();
+              return query.split(/\s+/).every((word) => text.includes(word));
+            }),
+          }))
+          .filter((group) => group.lines.length);
+        return { ...page, id: page.title + ':' + extruder, title, extruder, groups: matches };
+      });
+    })
+    .filter((page) => page.groups.length);
+  const page = pages.find((p) => p.id === (query ? result : selected)) ?? pages[0];
 
   return (
     <div className="settings">
+      <input
+        type="search"
+        className="dialog-search settings-search"
+        aria-label={t('Search')}
+        placeholder={t('Search')}
+        value={search}
+        onChange={(e) => {
+          setSearch(e.target.value);
+          setResult('');
+        }}
+      />
+      {query && !page && (
+        <p className="settings-note" role="status">
+          {t('No results found')}
+        </p>
+      )}
       <div className="settings-pages" role="tablist" aria-label={label}>
-        {pages.map((p, i) => {
+        {pages.map((p) => {
           const icon = layoutIcon(p.icon);
           return (
             <button
-              key={p.title}
+              key={p.id}
               type="button"
               role="tab"
               aria-selected={p === page}
               className="settings-page-tab"
-              onClick={() => setSelected(i)}
+              onClick={() => (query ? setResult(p.id) : setSelected(p.id))}
             >
               {icon && <Icon name={icon} size={16} />}
-              <span>{t(p.title)}</span>
+              <span>{p.title}</span>
             </button>
           );
         })}
@@ -123,7 +173,7 @@ export function SettingsTabs({ type, mode, label }: Props) {
       )}
       {edit.isError && !question && <p className="settings-error">{edit.error.message}</p>}
       {page && (
-        <div className="settings-page" role="tabpanel" aria-label={t(page.title)}>
+        <div className="settings-page" role="tabpanel" aria-label={page.title}>
           {page.groups.map((group) => {
             const icon = layoutIcon(group.icon);
             return (
@@ -142,9 +192,12 @@ export function SettingsTabs({ type, mode, label }: Props) {
                         const option = options[o.key]!;
                         const index =
                           o.index === 'extruder'
-                            ? 0
+                            ? page.extruder
                             : (o.index ??
-                              (isVector(option.type) && option.type !== 'strings' && option.type !== 'points'
+                              (isVector(option.type) &&
+                              (option.type !== 'strings' ||
+                                (type === 'filament' && o.key.endsWith('_gcode'))) &&
+                              option.type !== 'points'
                                 ? 0
                                 : undefined));
                         const text =
@@ -155,6 +208,9 @@ export function SettingsTabs({ type, mode, label }: Props) {
                           <SettingField
                             key={`${o.key}:${index ?? ''}`}
                             name={o.key}
+                            {...(option.is_code || (option.multiline && o.key.endsWith('_gcode'))
+                              ? { placeholders }
+                              : {})}
                             option={option}
                             value={values[o.key] ?? ''}
                             index={index}

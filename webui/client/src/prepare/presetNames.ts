@@ -3,7 +3,7 @@ import type { Translator } from '../i18n/catalog';
 
 /** The title of the settings tab of a preset type, as the desktop's tabs name themselves. */
 export const typeTitle = (t: Translator['t'], type: EditableType) =>
-  type === 'print' ? t('Process') : t('Printer');
+  type === 'print' ? t('Process') : type === 'filament' ? t('Filament') : t('Printer');
 
 const UNUSABLE_SYMBOLS = '<>[]:/\\|?*"';
 const SUFFIX_MODIFIED = ' (modified)';

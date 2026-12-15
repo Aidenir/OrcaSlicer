@@ -1,6 +1,7 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { useT } from '../i18n/store';
+import { BedShape } from './BedShape';
 import type { ConfigOption } from './layout';
 import { elementOf, escapeString, joinStrings, splitStrings, unescapeString } from './values';
 
@@ -15,11 +16,14 @@ interface Props {
   modified: boolean;
   disabled?: boolean;
   reason?: string;
+  placeholders?: string[];
   onChange: (value: string, index: number | undefined) => void;
 }
 
 /** How a setting's text shows in its field, and how the field's text is written back. */
 function textCodec(option: ConfigOption, index: number | undefined) {
+  if (option.type === 'strings' && index !== undefined)
+    return { show: (v: string) => v, write: (v: string) => joinStrings([v]) };
   if (option.type === 'string') return { show: unescapeString, write: (text: string) => escapeString(text) };
   // A list of strings edited as a whole, as the desktop's post-processing scripts box: a line each.
   if (option.type === 'strings' && index === undefined)
@@ -41,10 +45,12 @@ export function SettingField({
   modified,
   disabled,
   reason,
+  placeholders,
   onChange,
 }: Props) {
   const { t } = useT();
   const id = useId();
+  const code = useRef<HTMLTextAreaElement>(null);
   const scalar = elementOf(option.type, value, index);
   const codec = textCodec(option, index);
   const shown = codec.show(scalar);
@@ -56,14 +62,58 @@ export function SettingField({
   const commit = (next: string) => {
     setDraft(undefined);
     const serialized = codec.write(next);
-    if (serialized !== scalar) onChange(serialized, index);
+    if (next !== shown) onChange(serialized, index);
   };
   const tooltip = `${option.tooltip ? `${t(option.tooltip)}\n\n` : ''}${t('parameter name')}: ${name}`;
   const off = disabled || option.readonly;
   const sidetext = option.sidetext ? t(option.sidetext) : '';
 
   let editor;
-  if (option.type === 'bool' || option.type === 'bools') {
+  if (name === 'printable_area' && option.type === 'points') {
+    editor = <BedShape id={id} value={value} disabled={!!off} onChange={commit} />;
+  } else if (placeholders) {
+    editor = (
+      <div
+        className="code-editor"
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) commit(text);
+        }}
+      >
+        <textarea
+          id={id}
+          ref={code}
+          className="setting-text setting-code"
+          value={text}
+          rows={8}
+          spellCheck={false}
+          disabled={off}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <select
+          className="setting-select"
+          value=""
+          aria-label={t('Insert placeholder')}
+          disabled={off}
+          onChange={(e) => {
+            const el = code.current;
+            if (!el || !e.target.value) return;
+            const token = '[' + e.target.value + ']';
+            const start = el.selectionStart;
+            setText(text.slice(0, start) + token + text.slice(el.selectionEnd));
+            el.focus();
+            requestAnimationFrame(() => el.setSelectionRange(start + token.length, start + token.length));
+          }}
+        >
+          <option value="">{t('Insert placeholder')}</option>
+          {placeholders.map((key) => (
+            <option key={key} value={key}>
+              {key}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  } else if (option.type === 'bool' || option.type === 'bools') {
     editor = (
       <input
         id={id}

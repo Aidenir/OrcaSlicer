@@ -182,3 +182,33 @@
 [data-theme='dark'] .settings-page-tab:hover {
   color: var(--orca-topbar-tab-selected);
 }
+
+.settings-search {
+  flex: none;
+  min-width: 0;
+  margin: 6px 0;
+}
+
+.bed-editor {
+  display: grid;
+  gap: 8px;
+}
+
+.bed-editor label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.bed-editor svg {
+  width: 100%;
+  height: 160px;
+}
+
+.setting-field:has(.code-editor) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.code-editor select {
+  max-width: 100%;
+  min-height: 28px;
+}
