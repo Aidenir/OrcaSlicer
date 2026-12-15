@@ -254,12 +254,21 @@ Tap **Slice plate** to scrub layers, switch between filament and speed, and revi
 The speed colors and cost ($20/kg) are illustrative.
 
 Open `/phone.html?tools` for the five model tools and a cut result. In Prepare, dragging
-orbits the camera. With a tool selected, drag empty plate space to orbit. Tap a handle
+orbits the camera. With a tool selected, drag empty plate space to orbit.
+Pan with two fingers or enable **Pan camera** and drag with one finger. Pinch to zoom
+around the midpoint of your fingers. A mouse supports Shift-drag to pan and the wheel
+to zoom. Each plate keeps its own view across edits and tool changes. Double-tap empty
+space or tap **Reset view** to fit the model again.
+
+Tap a handle
 to focus its exact value or use the arrow keys on a focused handle.
 
 - **Move** uses X and Y arrows for one-axis moves. Drag the model to move freely on the bed.
 - **Rotate** uses red X, green Y and blue Z rings. Drag a ring or its labeled handle to
   rotate around that axis. Drag the model itself to rotate around X and Z together.
+  **Snap** defaults to 15°. Choose Free, 5°, 15°, 30°, 45° or 90° for drags and arrow keys.
+  Tick marks on the active ring show the stops. The snap interval applies to absolute angles.
+  Changing intervals leaves the model in place, and typed angles always keep their exact value.
 - **Scale** uses square handles. Uncheck uniform scaling to resize one axis at a time.
 - **Lay flat** aligns a tapped triangle's normal downward, then lowers the model onto the bed.
   Base, Rim and Side provide quick orientations. Curved surfaces can touch at another point.

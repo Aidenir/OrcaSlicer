@@ -1388,11 +1388,42 @@
         background: #223c3c;
         box-shadow: inset 0 0 0 1px #34867c;
       }
-      .model-fit {
-        position: absolute;
-        right: 12px;
-        top: 10px;
+      .camera-tools {
+        display: flex;
+        gap: 4px;
+        position: relative;
+        z-index: 2;
       }
+      .stage > .camera-tools {
+        position: absolute;
+        top: 10px;
+        right: 12px;
+      }
+      .a[data-screen='review'] .stage > .camera-tools {
+        top: 60px;
+      }
+      .stage .camera-tools button[aria-pressed='true'] {
+        background: #00675b;
+        border-color: var(--accent);
+      }
+      .stage:has(.camera-tools [aria-pressed='true']) canvas {
+        cursor: grab;
+      }
+      .gizmo[hidden] {
+        display: none;
+      }
+      .stage .size,
+      .scale-key,
+      .angle-readout {
+        pointer-events: none;
+      }
+      .stage .line {
+        pointer-events: none;
+      }
+      .stage .line button {
+        pointer-events: auto;
+      }
+
       .edit-actions,
       .faces,
       .keep,
@@ -1547,6 +1578,57 @@
           bottom: 4px;
         }
       }
+      .snap-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 2px 0 8px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .snap-row div {
+        flex: 1;
+        display: flex;
+        background: #242428;
+        border-radius: 6px;
+        padding: 2px;
+      }
+      .snap-row button {
+        flex: 1;
+        color: var(--ink);
+        border-radius: 5px;
+        font-weight: 600;
+        min-height: 44px;
+      }
+      .snap-row button[aria-pressed='true'] {
+        color: var(--accent);
+        background: #223c3c;
+        box-shadow: inset 0 0 0 1px #34867c;
+      }
+      .angle-readout {
+        position: absolute;
+        top: 10px;
+        left: 12px;
+        background: #1f2025ed;
+        color: #fff;
+        padding: 6px 10px;
+        border-radius: 6px;
+        pointer-events: none;
+        font-size: 15px;
+        font-variant-numeric: tabular-nums;
+      }
+      .angle-readout:empty {
+        display: none;
+      }
+      @media (max-width: 360px) {
+        .snap-row {
+          margin-inline: -6px;
+          gap: 4px;
+        }
+        .snap-row div {
+          padding: 0;
+        }
+      }
     </style>
   </head>
   <body>
@@ -1595,6 +1677,7 @@
         layers: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
         plus: 'M4 12h16M12 4v16',
         minus: 'M4 12h16',
+        pan: 'M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4',
         fit: 'M4 9V4h5M15 4h5v5M4 15v5h5M15 20h5v-5',
         cube: 'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10',
         arrow: 'M4 12h16M14 6l6 6-6 6',
@@ -1758,7 +1841,10 @@
           screen: 'prepare',
           sheet: '',
           parts: Array.from({ length: 3 }, sampleScene.fresh),
+          cameras: Array.from({ length: 3 }, () => sampleScene.newCamera()),
+          panMode: false,
           tool: 'Scale',
+          snap: 15,
           draft: null,
           mode: 1,
           category: 'Quick',
@@ -1783,7 +1869,7 @@
           m.cut = sampleScene.round(sampleScene.geometry(s.project * 3 + s.plate, m).height / 2);
         s.tool = name;
         s.screen = 'object';
-        s.zoom = 1;
+        s.panMode = false;
       }
       const params = new URLSearchParams(location.search);
       const compareTools = params.has('tools');
@@ -1840,7 +1926,7 @@
                 state.draft.x = -24;
                 state.draft.y = 18;
               }
-              if (i === 1) state.draft.ry = 40;
+              if (i === 1) state.draft.ry = 45;
               if (i === 2) state.draft.sx = state.draft.sy = state.draft.sz = 85;
               if (i === 3) state.draft.rx = 90;
             }
@@ -2352,7 +2438,13 @@
           '>Bed leveling</label><label><input type="checkbox" data-setting="timelapse" ' +
           (s.timelapse ? 'checked' : '') +
           '>Timelapse</label></div>';
-        const stage = (extras = '') => '<div class="stage">' + canvas(s.plate) + extras + '</div>';
+        const cameraTools = () =>
+          '<div class="camera-tools">' +
+          button('pan', icon('pan'), 'icon', 'aria-label="Pan camera" ' + pressed(s.panMode)) +
+          tool('fit', 'fit', 'Reset view') +
+          '</div>';
+        const stage = (extras = '') =>
+          '<div class="stage">' + canvas(s.plate) + extras + cameraTools() + '</div>';
         const pressed = (on) => 'aria-pressed="' + on + '"';
         const segments = (key, names) =>
           '<div class="segmented">' +
@@ -2404,6 +2496,7 @@
           );
         }
         function handles() {
+          if (s.panMode) return '';
           const axes = {
             Move: ['x', 'y'],
             Rotate: ['x', 'y', 'z'],
@@ -2463,7 +2556,13 @@
               );
             case 'Rotate':
               return (
-                '<div class="coordinates">' +
+                '<div class="snap-row"><span>Snap</span><div role="group" aria-label="Rotation snap">' +
+                [0, 5, 15, 30, 45, 90]
+                  .map((step) =>
+                    button('snap:' + step, step ? step + '°' : 'Free', '', pressed(s.snap === step)),
+                  )
+                  .join('') +
+                '</div></div><div class="coordinates">' +
                 ['x', 'y', 'z']
                   .map((axis) => transformField('r' + axis, 'Rotation ' + axis.toUpperCase(), '°', -180, 180))
                   .join('') +
@@ -2519,7 +2618,7 @@
               '<span class="size">' +
                 dimensions() +
                 '</span>' +
-                tool('fit', 'fit', 'Reset view', 'icon model-fit') +
+                (s.tool === 'Rotate' ? '<output class="angle-readout"></output>' : '') +
                 handles(),
             ) +
             '<div class="panel edit-panel"><div class="line"><h3>' +
@@ -2658,7 +2757,7 @@
               canvas(s.plate) +
               '<div class="line">' +
               platePicker() +
-              tool('fit', 'fit', 'Reset view') +
+              cameraTools() +
               '</div>' +
               '<div class="tools">' +
               tool('plus', 'plus', 'Zoom in') +
@@ -2886,6 +2985,9 @@
         });
         function render() {
           drag = null;
+          pinch = null;
+          touches.clear();
+          lastTap = null;
           s.activeAxis = null;
           s.ringPosition = null;
           cancelAnimationFrame(frame);
@@ -2970,8 +3072,84 @@
           layerLabel();
           paint(root.querySelector('.stage canvas'));
         };
+        const camera = () => s.cameras[s.plate];
+        let pinch = null,
+          lastTap = null;
+        const touches = new Map();
+        const zoomLimit = (z) => Math.max(0.25, Math.min(5, z));
+        const pointerPoint = (e, box) => ({ x: e.clientX - box.left, y: e.clientY - box.top });
+        function pair() {
+          const [a, b] = touches.values();
+          return {
+            x: (a.x + b.x) / 2,
+            y: (a.y + b.y) / 2,
+            distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+          };
+        }
+        // Keep the world point under the pinch midpoint (or cursor) in place.
+        function zoomAt(start, from, to, zoom, box) {
+          const c = camera();
+          c.zoom = zoomLimit(zoom);
+          const ratio = c.zoom / start.zoom;
+          c.panX = to.x / box.width - 0.5 - ratio * (from.x / box.width - 0.5 - start.panX);
+          c.panY = to.y / box.height - 0.5 - ratio * (from.y / box.height - 0.5 - start.panY);
+        }
+        function fitView() {
+          s.cameras[s.plate] = sampleScene.newCamera(true);
+          s.panMode = false;
+          lastTap = null;
+        }
+        root.addEventListener(
+          'wheel',
+          (e) => {
+            if (kind !== 0 || drag || pinch) return;
+            const canvas = e.target.closest('.stage')?.querySelector('canvas');
+            if (!canvas) return;
+            e.preventDefault();
+            const box = canvas.getBoundingClientRect(),
+              point = pointerPoint(e, box);
+            zoomAt({ ...camera() }, point, point, camera().zoom * Math.exp(-e.deltaY * 0.0015), box);
+            paint(canvas);
+          },
+          { passive: false },
+        );
+        function beginPinch(canvas) {
+          const box = canvas.getBoundingClientRect();
+          // A first finger may have landed on a gizmo before the second
+          // touched the screen. Promote the gesture without committing an edit.
+          if (drag) {
+            if (drag.model) {
+              Object.assign(s.draft, drag.model);
+              for (const input of root.querySelectorAll('[data-transform]'))
+                input.value = s.draft[input.dataset.transform];
+              root.querySelector('.size').textContent = dimensions();
+            }
+            Object.assign(camera(), drag.camera);
+            release({ id: drag.id });
+          }
+          lastTap = null;
+          pinch = { canvas, box, from: pair(), start: { ...camera() } };
+          paint(canvas);
+        }
         let drag;
-        const wrap = (degrees) => Math.round(((((degrees + 180) % 360) + 360) % 360) - 180);
+        function wrap(degrees) {
+          const value = degrees % 360;
+          return sampleScene.round(value > 180 ? value - 360 : value < -180 ? value + 360 : value);
+        }
+        // Snap absolute angles, even after an exact edit between stops. Keep a
+        // small dead band at each midpoint so thumb jitter can't flip stops.
+        function rotateDrag(axis, raw) {
+          const key = 'r' + axis;
+          const previous = drag.stops[axis];
+          let value = raw;
+          if (s.snap) {
+            const holding = previous != null && Math.abs(wrap(raw - previous)) < s.snap * 0.56;
+            value = holding ? previous : Math.round(raw / s.snap) * s.snap;
+          }
+          drag.stops[axis] = value;
+          adjustAxis(axis, value);
+          return s.draft[key];
+        }
         function axisKey(axis) {
           if (s.tool === 'Scale') return 's' + (s.draft.linked ? 'x' : axis);
           if (s.tool === 'Rotate') return 'r' + axis;
@@ -2993,8 +3171,7 @@
         root.addEventListener(
           'touchstart',
           (e) => {
-            if (s.screen === 'object' && e.cancelable && e.target.closest('.gizmo, .stage canvas'))
-              e.preventDefault();
+            if (kind === 0 && e.cancelable && e.target.closest('.gizmo, .stage canvas')) e.preventDefault();
           },
           { passive: false },
         );
@@ -3003,9 +3180,18 @@
           const canvas = handle
             ? root.querySelector('.stage canvas')
             : e.target.closest('canvas:not([data-mini])');
-          if (!canvas || drag || e.button !== 0) return;
+          if (!canvas || e.button !== 0) return;
+          if (kind === 0 && e.pointerType === 'touch') {
+            if (drag && !touches.size) return;
+            canvas.setPointerCapture(e.pointerId);
+            touches.set(e.pointerId, pointerPoint(e, canvas.getBoundingClientRect()));
+            if (touches.size === 2) beginPinch(canvas);
+            if (pinch) return;
+          }
+          if (drag || pinch) return;
+          const pan = kind === 0 && (s.panMode || e.shiftKey);
           const view = sampleScene.view.get(canvas);
-          const hit = sampleScene.pick(canvas, e, handle?.dataset.handle);
+          const hit = pan ? null : sampleScene.pick(canvas, e, handle?.dataset.handle);
           const box = canvas.getBoundingClientRect();
           const x = e.clientX - box.left,
             y = e.clientY - box.top;
@@ -3014,32 +3200,70 @@
             Math.floor((x * canvas.width) / box.width);
           drag = {
             id: e.pointerId,
+            stops: {},
             x: e.clientX,
             y: e.clientY,
             angle: s.angle,
+            camera: { ...camera() },
+            pan,
             view,
             hit,
             box,
             canvas,
-            model: s.draft && (hit || view?.hits?.[index]) ? { ...s.draft } : null,
+            model:
+              !pan &&
+              s.draft &&
+              (hit ||
+                view?.hits?.[index] ||
+                (s.tool === 'Move' && view && Math.hypot(x - view.x, y - view.y) < 18))
+                ? { ...s.draft }
+                : null,
           };
           if (hit) {
             s.activeAxis = hit.axis;
             root.querySelector('[data-handle="' + hit.axis + '"]').classList.add('engaged');
-            if (hit.major) drag.start = sampleScene.ringAngle(hit, x, y);
+            if (hit.major) {
+              drag.start = sampleScene.ringAngle(hit, x, y);
+              s.ringPosition = drag.start;
+            }
             paint(canvas);
           }
-          canvas.setPointerCapture(e.pointerId);
+          if (!touches.has(e.pointerId)) canvas.setPointerCapture(e.pointerId);
         };
         root.onpointermove = (e) => {
+          if (touches.has(e.pointerId) && (pinch || drag)) {
+            touches.set(e.pointerId, pointerPoint(e, (pinch || drag).box));
+            if (pinch) {
+              if (touches.size === 2) {
+                const current = pair();
+                zoomAt(
+                  pinch.start,
+                  pinch.from,
+                  current,
+                  (pinch.start.zoom * current.distance) / pinch.from.distance,
+                  pinch.box,
+                );
+                paint(pinch.canvas);
+              }
+              return;
+            }
+          }
           if (!drag || drag.id !== e.pointerId) return;
           const dx = e.clientX - drag.x,
             dy = e.clientY - drag.y;
           const { view, hit, model } = drag;
-          if (hit?.major) {
+          if (drag.pan) {
+            camera().panX = drag.camera.panX + dx / drag.box.width;
+            camera().panY = drag.camera.panY + dy / drag.box.height;
+            paint(drag.canvas);
+          } else if (hit?.major) {
             const angle = sampleScene.ringAngle(hit, e.clientX - drag.box.left, e.clientY - drag.box.top);
-            s.ringPosition = angle;
-            adjustAxis(hit.axis, model['r' + hit.axis] + hit.direction * (angle - drag.start));
+            if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+            drag.moved = true;
+            const start = model['r' + hit.axis];
+            const locked = rotateDrag(hit.axis, start + hit.direction * (angle - drag.start));
+            s.ringPosition = drag.start + hit.direction * (locked - start);
+            root.querySelector('.angle-readout').textContent = hit.axis.toUpperCase() + '  ' + locked + '°';
           } else if (hit && s.tool === 'Move') {
             adjustAxis(hit.axis, model[hit.axis] + (dx * hit.dx + dy * hit.dy) / (view.k * hit.length));
           } else if (hit && s.tool === 'Scale') {
@@ -3050,14 +3274,17 @@
             adjustAxis('x', model.x + (dx * view.cs + (dy * view.sn) / view.tilt) / view.k);
             adjustAxis('y', model.y + (dx * view.sn - (dy * view.cs) / view.tilt) / view.k);
           } else if (model && s.tool === 'Rotate') {
-            adjustAxis('z', model.rz + dx * 0.75);
-            adjustAxis('x', model.rx - dy * 0.75);
+            if (Math.abs(dx) >= 4 || 'z' in drag.stops) rotateDrag('z', model.rz + dx * 0.75);
+            if (Math.abs(dy) >= 4 || 'x' in drag.stops) rotateDrag('x', model.rx - dy * 0.75);
           } else if (model?.linked && s.tool === 'Scale') {
             adjustAxis('x', Math.round(model.sx - dy * 0.5));
           } else if (model && s.tool === 'Cut') {
             adjustAxis('cut', model.cut - dy / (view.up * view.k));
           } else {
-            s.angle = drag.angle + dx * 0.014;
+            if (kind === 0) {
+              camera().yaw = drag.camera.yaw + dx * 0.014;
+              camera().pitch = Math.min(1.55, Math.max(0.055, drag.camera.pitch + dy * 0.01));
+            } else s.angle = drag.angle + dx * 0.014;
             paint(drag.canvas);
           }
         };
@@ -3069,12 +3296,31 @@
           s.ringPosition = null;
           if (hit) {
             root.querySelector('.engaged')?.classList.remove('engaged');
+            const readout = root.querySelector('.angle-readout');
+            if (readout) readout.textContent = '';
             if (canvas.isConnected) paint(canvas);
           }
         }
+        function endTouch(e) {
+          touches.delete(e.pointerId);
+          if (!touches.size) pinch = null;
+        }
         root.onpointerup = (e) => {
+          endTouch(e);
           if (drag?.id !== e.pointerId) return;
-          if (drag.hit && Math.hypot(drag.x - e.clientX, drag.y - e.clientY) < 4) {
+          if (kind === 0 && !drag.model && Math.hypot(drag.x - e.clientX, drag.y - e.clientY) < 5) {
+            if (
+              lastTap &&
+              e.timeStamp - lastTap.time < 320 &&
+              Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24
+            ) {
+              fitView();
+              render();
+              return;
+            }
+            lastTap = { time: e.timeStamp, x: e.clientX, y: e.clientY };
+          } else lastTap = null;
+          if (drag.hit && !drag.moved && Math.hypot(drag.x - e.clientX, drag.y - e.clientY) < 4) {
             const field = root.querySelector('[data-transform="' + axisKey(drag.hit.axis) + '"]');
             field.focus({ preventScroll: true });
             field.select();
@@ -3089,7 +3335,10 @@
           }
           release(e);
         };
-        root.onpointercancel = root.onlostpointercapture = release;
+        root.onpointercancel = root.onlostpointercapture = (e) => {
+          endTouch(e);
+          release(e);
+        };
         root.onkeydown = (e) => {
           const axis = e.target.dataset.handle;
           if (axis) {
@@ -3097,7 +3346,11 @@
             const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1 }[e.key];
             if (delta) {
               e.preventDefault();
-              adjustAxis(axis, s.draft[key] + delta * (s.tool === 'Cut' ? 0.1 : 1));
+              if (s.tool === 'Rotate' && s.snap) {
+                const next =
+                  delta > 0 ? Math.floor(s.draft[key] / s.snap) + 1 : Math.ceil(s.draft[key] / s.snap) - 1;
+                adjustAxis(axis, next * s.snap);
+              } else adjustAxis(axis, s.draft[key] + delta * (s.tool === 'Cut' ? 0.1 : 1));
               return;
             }
           }
@@ -3153,11 +3406,13 @@
               break;
             case 'plus':
             case 'minus':
-              s.zoom = Math.min(1.65, Math.max(0.7, s.zoom + (act === 'plus' ? 0.15 : -0.15)));
+              camera().zoom = zoomLimit(camera().zoom * (act === 'plus' ? 1.2 : 1 / 1.2));
+              break;
+            case 'pan':
+              s.panMode = !s.panMode;
               break;
             case 'fit':
-              s.zoom = 1;
-              s.angle = 0;
+              fitView();
               break;
             case 'next':
             case 'prev':
@@ -3176,6 +3431,9 @@
             case 'tool':
               startTool(s, act === 'object' ? 'Scale' : modelTools[n]);
               break;
+            case 'snap':
+              s.snap = n;
+              break;
             case 'resetModel':
               s.draft = sampleScene.fresh();
               s.beforeCut = null;
@@ -3190,11 +3448,13 @@
               break;
             case 'applyEdit': {
               s.parts[s.plate] = s.draft;
+              s.panMode = false;
               s.draft = null;
               s.screen = 'prepare';
               break;
             }
             case 'cancelEdit':
+              s.panMode = false;
               s.draft = null;
               s.screen = 'prepare';
               break;
@@ -3252,6 +3512,7 @@
               s.plate = ids()[0];
               s.layer = 100;
               s.zoom = 1;
+              s.panMode = false;
               s.screen = 'review';
               break;
             default:

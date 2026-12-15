@@ -239,8 +239,9 @@ test('Canvas responds to direct manipulation and a picked face', async ({ page }
   await page.goto('/phone.html?canvas');
   const root = page.locator('section.active');
   const tap = (name: string) => root.getByRole('button', { name, exact: true }).tap();
-  const drag = async (dx: number, dy: number) => {
-    const box = (await root.locator('.stage canvas').boundingBox())!;
+  const drag = async (dx: number, dy: number, target = root.locator('.stage canvas')) => {
+    await expect(target).toBeVisible();
+    const box = (await target.boundingBox())!;
     const x = box.x + box.width / 2,
       y = box.y + box.height / 2;
     await page.mouse.move(x, y);
@@ -267,7 +268,8 @@ test('Canvas responds to direct manipulation and a picked face', async ({ page }
   expect(Number(await number('Cut height').inputValue())).toBeLessThan(73);
   await tap('Apply cut');
   await tap('Move');
-  await drag(25, 0);
+  // The split halves no longer force the camera to center on their bounds.
+  await drag(25, 0, root.getByRole('button', { name: 'Move X handle' }));
   await expect(number('Move X')).not.toHaveValue('0');
   await tap('Done');
   await tap('Cut');
@@ -320,6 +322,7 @@ test('Canvas touch gizmos constrain edits to the chosen axis', async ({ page }) 
   await tap('Rotate');
   await swipe('Rotate Y', -35, 25);
   await expect(number('Rotation Y')).not.toHaveValue('0');
+  expect(Math.abs(Number(await number('Rotation Y').inputValue())) % 15).toBe(0);
   await expect(number('Rotation X')).toHaveValue('0');
   await expect(number('Rotation Z')).toHaveValue('0');
   await tap('Cancel');
@@ -341,4 +344,111 @@ test('Canvas touch gizmos constrain edits to the chosen axis', async ({ page }) 
   expect(Number(await number('Cut height').inputValue())).toBeGreaterThan(73);
   await tap('Cancel');
   await expect(root.getByRole('button', { name: 'Slice plate' })).toBeVisible();
+});
+
+test('Canvas rotation locks use absolute stops and preserve exact entry', async ({ page }) => {
+  await page.goto('/phone.html?canvas');
+  const root = page.locator('section.active');
+  const tap = (name: string) => root.getByRole('button', { name, exact: true }).tap();
+  const angle = (axis: string) => root.getByRole('spinbutton', { name: 'Rotation ' + axis + ' value' });
+  const handle = root.getByRole('button', { name: 'Rotate Z handle' });
+  await tap('Rotate');
+  await expect(root.getByRole('button', { name: '15°' })).toHaveAttribute('aria-pressed', 'true');
+  await angle('X').fill('12.25');
+  for (const step of [5, 15, 30, 45, 90]) {
+    await tap(step + '°');
+    await angle('Z').fill('1.5');
+    await handle.press('ArrowRight');
+    await expect(angle('Z')).toHaveValue(String(step));
+  }
+  await angle('Z').fill('180');
+  await handle.press('ArrowRight');
+  await expect(angle('Z')).toHaveValue('-90');
+  await tap('45°');
+  await angle('Z').fill('0');
+  const box = (await root.locator('.stage canvas').boundingBox())!;
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 34, y);
+  await expect(angle('Z')).toHaveValue('45');
+  await page.mouse.move(x + 29, y);
+  await expect(angle('Z')).toHaveValue('45');
+  await page.mouse.move(x + 22, y);
+  await expect(angle('Z')).toHaveValue('0');
+  await page.mouse.up();
+  await expect(angle('X')).toHaveValue('12.25');
+  await tap('Free');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 27, y);
+  await page.mouse.up();
+  await expect(angle('Z')).toHaveValue('-20.25');
+  await tap('30°');
+  await tap('Done');
+  await tap('Rotate');
+  await expect(angle('Z')).toHaveValue('-20.25');
+  await expect(root.getByRole('button', { name: '30°' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Canvas pans and pinches independently of the model and keeps framing across tools', async ({
+  page,
+}) => {
+  await page.goto('/phone.html?canvas');
+  const root = page.locator('section.active');
+  const tap = (name: string) => root.getByRole('button', { name, exact: true }).tap();
+  const canvas = root.locator('.stage canvas');
+  const touch = await page.context().newCDPSession(page);
+  const sample = async () =>
+    canvas.evaluate((el: HTMLCanvasElement) => {
+      const { width, height } = el;
+      const data = el.getContext('2d')!.getImageData(0, 0, width, height).data;
+      let sumX = 0,
+        sumY = 0,
+        count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i]! > 140 && data[i]! > data[i + 1]! * 1.6) {
+          sumX += (i / 4) % width;
+          sumY += Math.floor(i / 4 / width);
+          count++;
+        }
+      }
+      return { x: sumX / count / width, y: sumY / count / height, count };
+    });
+  await tap('Move');
+  await expect.poll(async () => (await sample()).count).toBeGreaterThan(1000);
+  const box = (await canvas.boundingBox())!;
+  const before = await sample();
+  const pair = (x: number, y: number, distance: number) =>
+    [-1, 1].map((sign, i) => ({
+      x: box.x + box.width / 2 + x + sign * distance,
+      y: box.y + box.height / 2 + y,
+      id: i + 1,
+    }));
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pair(0, 0, 45) });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pair(-45, 25, 55) });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(async () => (await sample()).x).toBeLessThan(before.x - 0.08);
+  const after = await sample();
+  expect(after.count).toBeGreaterThan(before.count * 1.25);
+  expect(after.y).toBeGreaterThan(before.y + 0.03);
+  for (const axis of ['X', 'Y']) await expect(root.getByLabel('Move ' + axis + ' value')).toHaveValue('0');
+  await tap('Scale');
+  await expect.poll(async () => (await sample()).x).toBeLessThan(0.44);
+  await tap('Pan camera');
+  const stage = (await canvas.boundingBox())!;
+  const x = stage.x + stage.width * 0.4,
+    y = stage.y + stage.height * 0.5;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 85, y - 45, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await sample()).x).toBeGreaterThan(0.54);
+  await expect(root.getByLabel('Uniform scale value')).toHaveValue('100');
+  await tap('Move');
+  await expect.poll(async () => (await sample()).x).toBeGreaterThan(0.54);
+  await tap('Reset view');
+  await expect.poll(async () => Math.abs((await sample()).x - before.x)).toBeLessThan(0.02);
+  await expect.poll(async () => Math.abs((await sample()).count / before.count - 1)).toBeLessThan(0.05);
 });

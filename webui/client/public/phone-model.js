@@ -110,6 +110,15 @@ const sampleScene = (() => {
     const h = both ? Math.max(upper, lower) : m.keep === 'Upper' && split ? upper : lower;
     return { width: both ? 2 * width + 6 : width, depth, height: round(h), fraction: both ? 1 : h / height };
   }
+  const newCamera = (center = false) => ({
+    center,
+    frame: null,
+    panX: 0,
+    panY: 0,
+    zoom: 1,
+    yaw: 0,
+    pitch: Math.asin(0.38),
+  });
   const view = new WeakMap();
   function draw(canvas, state, ctx, w, h, d) {
     const id = +canvas.dataset.id,
@@ -122,21 +131,30 @@ const sampleScene = (() => {
     const both = split && m.keep === 'Both';
     const size = sizes(id, m),
       top = cutting ? height : size.height;
-    const angle = mini ? -0.43 : state.angle - 0.43,
+    // Frame once per plate. Object transforms must never refit the camera.
+    // Thumbnails always fit independently and never modify the live view.
+    const camera = mini ? newCamera() : state.cameras[id % 3];
+    const span = Math.max(width, depth) * (both ? 2 : 1);
+    const frame = (camera.frame ??= {
+      span,
+      height: top,
+      x: camera.center ? m.x : 0,
+      y: camera.center ? m.y : 0,
+    });
+    const angle = camera.yaw - 0.43,
       cs = Math.cos(angle),
       sn = Math.sin(angle);
-    const tilt = 0.38,
-      up = Math.sqrt(1 - tilt * tilt);
-    const span = Math.max(width, depth) * (both ? 2 : 1);
-    const offset = mini ? 0 : Math.hypot(m.x, m.y);
+    const tilt = Math.sin(camera.pitch),
+      up = Math.cos(camera.pitch);
     const k =
       Math.min(
-        (w * 0.88) / (span + 2 * offset),
-        (h * 0.9) / (top + (span + 2 * offset) * tilt),
+        (w * 0.88) / frame.span,
+        (h * 0.9) / (frame.height + frame.span * 0.38),
         mini ? Infinity : Math.min(w, h) / 178,
-      ) * (mini ? 1 : state.zoom);
-    const cx = w / 2,
-      cy = h / 2 + top * k * up * 0.47;
+      ) * camera.zoom;
+    const cx = w * (0.5 + camera.panX) - k * (frame.x * cs + frame.y * sn);
+    const cy =
+      h * (0.5 + camera.panY) + k * (frame.height * up * 0.47 - (frame.x * sn - frame.y * cs) * tilt);
     const plate = state.printer === 1 ? 180 : 256;
     const hits = editing ? new Int32Array(canvas.width * canvas.height) : null;
     const projection = {
@@ -268,7 +286,7 @@ const sampleScene = (() => {
       ctx.strokeRect(-r, -r, r * 2, r * 2);
       ctx.restore();
     }
-    if (editing && state.tool !== 'Lay flat')
+    if (editing && !state.panMode && state.tool !== 'Lay flat')
       Object.assign(projection, gizmos(canvas, ctx, state, projection));
   }
   // Gizmos share the mesh projection. Draw guides in CSS pixels and position
@@ -308,6 +326,7 @@ const sampleScene = (() => {
       const el = canvas.parentElement.querySelector('[data-handle="' + axis + '"]');
       const hx = clamp(px, 24, w - 24),
         hy = clamp(py, 24, h - 24);
+      el.hidden = x < 0 || x > w || y < 0 || y > h;
       el.style.left = hx + 'px';
       el.style.top = hy + 'px';
       el.style.setProperty('--axis', colors[axis]);
@@ -348,6 +367,19 @@ const sampleScene = (() => {
         ctx.beginPath();
         for (const [a, b] of path) ctx.lineTo(a, b);
         stroke(colors[axis], state.activeAxis === axis ? 4 : 2);
+        if (state.activeAxis === axis && state.snap && state.ringPosition != null) {
+          // Anchor zero to the grabbed point, not the ellipse's screen axes.
+          const zero = state.ringPosition - direction * m['r' + axis];
+          ctx.beginPath();
+          for (let degrees = 0; degrees < 360; degrees += state.snap) {
+            const [px, py] = point((zero + direction * degrees) * rad);
+            const length = Math.hypot(px - x, py - y);
+            const scale = (degrees % 90 === 0 ? 11 : 5) / length;
+            ctx.moveTo(px, py);
+            ctx.lineTo(px + (px - x) * scale, py + (py - y) * scale);
+          }
+          stroke('#fff', 1.6);
+        }
         // Keep the grab points apart even while orbiting the bed.
         const target =
           axis === 'x'
@@ -461,5 +493,5 @@ const sampleScene = (() => {
       nz = u * s - v * r;
     return [round(Math.atan2(-ny, -nz) / rad), round(Math.atan2(nx, Math.hypot(ny, nz)) / rad)];
   }
-  return { fresh, geometry, sizes, draw, view, round, layFace, pick, ringAngle };
+  return { newCamera, fresh, geometry, sizes, draw, view, round, layFace, pick, ringAngle };
 })();
