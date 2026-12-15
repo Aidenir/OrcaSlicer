@@ -1,0 +1,34 @@
+#pragma once
+
+#include <filesystem>
+#include <mutex>
+#include <nlohmann/json.hpp>
+
+namespace Slic3r { namespace Web {
+
+class EventBus;
+class HttpServer;
+
+// Only recognized fields reach the browser. Reports usually contain only the fields that changed.
+nlohmann::json bambu_status_patch(const nlohmann::json& report);
+nlohmann::json bambu_models(const std::filesystem::path& resources);
+nlohmann::json bambu_plugin_inventory(const std::filesystem::path& plugins);
+
+class BambuService
+{
+public:
+    BambuService(EventBus& events, const std::filesystem::path& resources);
+    void add_routes(HttpServer& server);
+    void load_replay(const std::filesystem::path& file);
+    bool advance();
+
+private:
+    EventBus&      m_events;
+    nlohmann::json m_models;
+    nlohmann::json m_frames;
+    size_t         m_next = 0;
+    std::mutex     m_mutex;
+    nlohmann::json m_device;
+};
+
+}} // namespace Slic3r::Web

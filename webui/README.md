@@ -70,9 +70,27 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `--listen host:port` | `127.0.0.1:8080`. The server has no login yet (M9-1), so listen on other addresses only on a network you trust. |
 | `--datadir dir` | `OrcaSlicer-web` in the per-user config directory (`~/.config` on Linux, `%APPDATA%` on Windows). It has the desktop's datadir layout, so it can also point at the desktop's datadir, but not while the desktop app is running. |
 | `--resources dir` | `resources` beside the binary's directory, else the source tree's. |
+| `--bambu-replay file` | Read a local JSON fixture to simulate Bambu status reports. Off by default. |
 | `--print-queue dir` | Existing directory watched by a local G-code print service. Disabled by default. |
 | `--www dir` | `www` beside the binary: the web client. The build copies `server/www`, a placeholder page, there; pass `--www webui/client/dist` to serve the client's build ([client/README.md](client/README.md)). |
 | `--http-threads n`, `--loglevel 0-5` | `2`, `3` (info) |
+
+### Offline Bambu testing
+
+From the repository root, add `--bambu-replay webui/tests/server/fixtures/bambu/p2s.json`
+to the server command. The synthetic P2S reports simulate a print in ten seconds. Replay runs
+once, keeps the final snapshot and never sends printer commands. This exercises the server
+after decoding a report. It does not exercise the LAN transport, plugin or printer firmware.
+
+- `GET /api/v1/bambu/models` lists the bundled models. Use the ID for lookups because multiple
+  variants may have the same display name.
+- `GET /api/v1/bambu/models/N7` returns the P2S capability file. The baseline is under
+  `00.00.00.00`. Other version keys are firmware overrides.
+- `GET /api/v1/bambu/devices` returns the current snapshot. Follow
+  [status events](protocol/events.md#bambu-printers) for updates.
+- `GET /api/v1/bambu/plugin` lists the desktop's supported plugin versions and matching
+  library filenames in the data directory's `plugins/` folder. This check does not download,
+  verify or load a library.
 
 ### Print queue
 

@@ -8,6 +8,7 @@
 #define NANOSVGRAST_IMPLEMENTATION
 #include "nanosvg/nanosvgrast.h"
 
+#include "bambu/BambuService.hpp"
 #include "events/EventBus.hpp"
 #include "events/JobRegistry.hpp"
 #include "http/HttpServer.hpp"
@@ -23,6 +24,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/signal_set.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/dll/runtime_symbol_info.hpp>
 #include <boost/log/trivial.hpp>
 #include <boost/program_options/options_description.hpp>
@@ -108,6 +110,7 @@ int main(int argc, char** argv)
             "Address and port to listen on. Use 0.0.0.0:8080 to accept other machines; "
             "the server has no login yet, so do that only on a network you trust.")
         ("datadir", po::value<std::string>(), "User data directory: presets, projects, settings. Default: the per-user config directory's OrcaSlicer-web.")
+        ("bambu-replay", po::value<std::string>(), "Replay a local JSON fixture as a simulated Bambu printer.")
         ("print-queue", po::value<std::string>(), "Existing directory watched by a local print service. Disabled by default.")
         ("resources", po::value<std::string>(), "OrcaSlicer resources directory (profiles, printers, images).")
         ("www", po::value<std::string>(), "Directory of the built web client to serve. Default: www beside the binary.")
@@ -199,7 +202,20 @@ int main(int argc, char** argv)
     }
     Web::SliceService slicing(projects, presets, jobs, print_queue);
 
+    Web::BambuService bambu(events, resources);
+    if (args.count("bambu-replay")) {
+        try {
+            bambu.load_replay(fs::u8path(args["bambu-replay"].as<std::string>()));
+        } catch (const std::exception& e) {
+            std::cerr << "orca-server: invalid Bambu replay file: " << e.what() << std::endl;
+            return EXIT_FAILURE;
+        }
+    }
     Web::HttpServer server(http);
+    bambu.add_routes(server);
+    server.route("GET", "/api/v1/bambu/plugin", [plugins = data / "plugins"](const Web::HttpRequest&) {
+        return Web::HttpResponse::json(200, Web::bambu_plugin_inventory(plugins).dump());
+    });
     server.websocket("/api/v1/events", events.websocket_handler());
     jobs.add_routes(server);
     presets.add_routes(server);
@@ -221,7 +237,18 @@ int main(int argc, char** argv)
 
     boost::asio::io_context signals_ioc;
     boost::asio::signal_set signals(signals_ioc, SIGINT, SIGTERM);
-    signals.async_wait([](const boost::system::error_code&, int) {});
+    boost::asio::steady_timer replay(signals_ioc);
+    std::function<void()> tick = [&] {
+        if (bambu.advance()) {
+            replay.expires_after(std::chrono::seconds(2));
+            replay.async_wait([&](const boost::system::error_code& error) {
+                if (!error)
+                    tick();
+            });
+        }
+    };
+    tick();
+    signals.async_wait([&](const boost::system::error_code&, int) { signals_ioc.stop(); });
     signals_ioc.run();
 
     std::cout << "orca-server: shutting down" << std::endl;
