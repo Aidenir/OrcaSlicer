@@ -3,32 +3,6 @@
 
 import type { ColorRange, Rgb } from './vgcode/vgcode';
 
-/** get_time_dhms then short_time (libslic3r/Utils.hpp): "1h5m", "8m25s", "42s", "<1s". */
-export function shortTime(seconds: number): string {
-  let s = Math.max(0, seconds);
-  let days = Math.trunc(s / 86400);
-  s -= days * 86400;
-  let hours = Math.trunc(s / 3600);
-  s -= hours * 3600;
-  let minutes = Math.trunc(s / 60);
-  s -= minutes * 60;
-  // get_time_dhms prints the fraction only under one second.
-  const secs = days + hours + minutes > 0 || s > 1 ? Math.trunc(s) : s;
-  if (days + hours > 0 && secs >= 30 && ++minutes === 60) {
-    minutes = 0;
-    if (++hours === 24) {
-      hours = 0;
-      ++days;
-    }
-  }
-  if (days > 0) return `${days}d${hours}h${minutes}m`;
-  if (hours > 0) return `${hours}h${minutes}m`;
-  if (minutes > 0) return `${minutes}m${Math.trunc(secs)}s`;
-  if (secs >= 1) return `${Math.trunc(secs)}s`;
-  if (secs > 0) return '<1s';
-  return '0s';
-}
-
 /** format_percent: a share of 0..1 as a percentage without the sign. */
 export function formatPercent(share: number): string {
   if (share === 0) return '0';

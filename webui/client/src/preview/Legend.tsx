@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 
 import type { SliceResult } from '../api/projects';
 import { useT } from '../i18n/store';
+import { shortTime } from '../prepare/time';
 import { Icon } from '../ui/Icon';
 import {
   cssColor,
@@ -11,7 +12,6 @@ import {
   formatMetres,
   formatPercent,
   rangeItems,
-  shortTime,
 } from './legend';
 import type { ToolpathView } from './toolpathView';
 import { OPTION_MSGIDS, OptionType, RANGE_VIEWS, ROLE_MSGIDS, VIEW_TYPES, ViewType } from './toolpaths';

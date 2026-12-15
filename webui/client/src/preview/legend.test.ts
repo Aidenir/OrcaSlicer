@@ -1,28 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  formatCompactCount,
-  formatCompactWeight,
-  formatDistance,
-  formatPercent,
-  rangeItems,
-  shortTime,
-} from './legend';
+import { formatCompactCount, formatCompactWeight, formatDistance, formatPercent, rangeItems } from './legend';
 
 describe('the legend writes values as the desktop', () => {
-  it('shortens times as short_time(get_time_dhms())', () => {
-    expect(shortTime(0)).toBe('0s');
-    expect(shortTime(0.79)).toBe('<1s');
-    expect(shortTime(1)).toBe('1s');
-    expect(shortTime(42.9)).toBe('42s');
-    expect(shortTime(505.27)).toBe('8m25s');
-    // With hours, seconds round the minutes.
-    expect(shortTime(3600 + 5 * 60 + 29)).toBe('1h5m');
-    expect(shortTime(3600 + 5 * 60 + 30)).toBe('1h6m');
-    expect(shortTime(3600 + 59 * 60 + 45)).toBe('2h0m');
-    expect(shortTime(2 * 86400 + 3 * 3600 + 4 * 60)).toBe('2d3h4m');
-  });
-
   it('writes percentages, distances, counts and weights', () => {
     expect(formatPercent(0)).toBe('0');
     expect(formatPercent(0.0005)).toBe('<0.1');
