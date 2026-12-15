@@ -19,6 +19,7 @@ interface PlateViewProps {
   /** The plate the user works on, from 0. */
   current: number;
   objects: readonly ModelObject[];
+  revision?: number;
   /** The filaments' colours, by slot. */
   colors: readonly string[];
   /** The selected objects' indices. */
@@ -59,6 +60,7 @@ export function PlateView({
   plates,
   current,
   objects,
+  revision,
   colors,
   selected,
   onPick,
@@ -105,8 +107,9 @@ export function PlateView({
   }, [bed, plates, current, dark, t]);
 
   useEffect(() => {
+    // A server revision can clamp a move back to the same (structurally shared) objects.
     view.current?.setObjects(objects, colors, selected);
-  }, [objects, colors, selected]);
+  }, [objects, colors, selected, revision]);
 
   useEffect(() => {
     if (!view.current) return;

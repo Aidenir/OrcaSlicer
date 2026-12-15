@@ -908,6 +908,39 @@ test('the rotate gizmo turns about an axis by its grabber, snapping to 45° in t
   expect(matrix[13]).toBeCloseTo(125);
 });
 
+test('a dropped object stays put until the server rejects the move', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  let rejectMove!: () => void;
+  const pending = new Promise<void>((resolve) => (rejectMove = resolve));
+  await page.route('**/api/v1/projects/1/ops', async (route) => {
+    await pending;
+    await route.fulfill({ status: 400, json: { error: 'invalid_op', message: 'Move refused' } });
+  });
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  const remove = page.getByRole('button', { name: 'Delete the selected object' });
+  await expect(remove).toBeEnabled();
+  const snapshot = () => plate.evaluate((el) => (el as HTMLElement & { snapshot(): string }).snapshot());
+  const original = await snapshot();
+  const box = (await plate.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 80, y, { steps: 5 });
+  const dropped = await snapshot();
+  expect(dropped !== original).toBe(true);
+  await page.mouse.up();
+  await expect(remove).toBeDisabled();
+  const waiting = await snapshot();
+  rejectMove();
+  expect(waiting === dropped).toBe(true);
+  await expect(remove).toBeEnabled();
+  await expect.poll(async () => (await snapshot()) === original).toBe(true);
+});
+
 test('dragging an object selects it and moves it along the bed', async ({ page }) => {
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));

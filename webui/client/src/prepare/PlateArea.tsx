@@ -172,8 +172,13 @@ export function PlateArea({
   );
   const busy = importFiles.isPending || loadVolumes.isPending || projectOp.isPending;
   // Objects the server no longer has drop out of the selection.
-  const selected = [...selection].filter((o) => o < objects.length).sort((a, b) => a - b);
-  const selectedSet = new Set(selected);
+  // Keep the selection stable while a move is pending. A new Set makes PlateView
+  // rebuild the scene from the previous server coordinates, discarding the drag preview.
+  const selected = useMemo(
+    () => [...selection].filter((o) => o < objects.length).sort((a, b) => a - b),
+    [selection, objects.length],
+  );
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
 
   const run = useCallback(
     (op: ProjectOp, after?: () => void, onQuestion?: () => void) => {
@@ -560,6 +565,7 @@ export function PlateArea({
         plates={plates}
         current={plate}
         objects={objects}
+        revision={project.data?.revision}
         colors={colors}
         selected={selectedSet}
         onPick={onPick}
