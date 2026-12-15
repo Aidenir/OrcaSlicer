@@ -261,10 +261,15 @@ to fit a 390px layout. In landscape on a phone, swipe vertically
 through the toolbar at the left. The active tool's numeric panel sits to the right.
 In portrait, the numeric controls sit below the model.
 
-The bottom row contains Home, Prepare, Preview, Device and Project. Just above
-it are the OrcaSlicer menu, Undo, Redo, notifications and the theme switch.
-In Prepare and Preview, drag the **Settings** handle above that row up or
-tap it to open the form. Pull the handle down or tap **Done** to close it.
+Tap the OrcaSlicer **Menu** at the top left to change language or theme,
+read notifications or check autosave status. In Prepare, swipe through the
+labeled tools beside the menu. **Undo** and **Redo** sit on the canvas in
+Prepare and Preview. Autosave runs in the background. A save failure or
+an active job with a **Cancel** button appears above the bottom controls.
+
+The bottom row contains Home, Prepare, Preview, Device and Project.
+In Prepare and Preview, swipe up on the **Settings** handle above the tabs
+or tap it to open the form. Pull the handle down or tap **Done** to close it.
 The two teal icons on the canvas open action sheets. Tap the stacked layers
 (**Slice**) to choose **Slice plate** or **Slice all**. The arrow leaving the
 tray (**Export**) offers file downloads and print review. In Prepare these

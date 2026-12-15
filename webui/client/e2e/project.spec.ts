@@ -1744,12 +1744,16 @@ test('Save Project uploads the rendered plate before downloading editable 3MF', 
 test.describe('Phone workspace', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 
-  test('places icon actions beside the camera and the settings grip above the footer', async ({ page }) => {
+  test('labels the tools, moves history onto the plate and puts settings above the tabs', async ({
+    page,
+  }) => {
     const { project } = await fakeServer(page);
     project.undo = 'Move';
     await page.goto('/prepare');
     const header = page.getByRole('banner');
-    const footer = page.getByRole('contentinfo');
+    const plate = page.locator('.plate-area');
+    await expect(page.getByRole('contentinfo')).toHaveCount(0);
+    await expect(page.getByRole('switch')).toHaveCount(0);
     await expect(header.getByRole('link')).toHaveCount(5);
     await expect(header.locator('button')).toHaveCount(0);
     expect((await header.boundingBox())!.y).toBeGreaterThan(780);
@@ -1760,30 +1764,43 @@ test.describe('Phone workspace', () => {
     await expect(actions.getByRole('button')).toHaveText(['', '']);
     await expect(page.locator('.canvas-toolbar')).toBeVisible();
     expect((await page.locator('.canvas-toolbar').boundingBox())!.y).toBe(0);
+    const tools = page.locator('.canvas-tool');
+    const captions = await tools.locator('.mobile-caption').allTextContents();
+    expect(captions).toHaveLength(await tools.count());
+    expect(captions).toEqual(
+      expect.arrayContaining(['Save', 'Add plate', 'Orient', 'Arrange', 'Cut', 'Delete']),
+    );
+    expect(captions.every((caption) => caption.trim())).toBe(true);
+    await expect(tools.getByText('Arrange', { exact: true })).toBeInViewport({ ratio: 1 });
+    const orca = page.getByRole('button', { name: 'OrcaSlicer' });
+    expect((await orca.boundingBox())!.y).toBeLessThan(8);
     await slice.tap();
     const sheet = page.getByRole('dialog', { name: 'Slice' });
     await expect(sheet).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
-    await expect(footer.getByRole('button', { name: 'Undo' })).toBeEnabled();
-    await footer.getByRole('button', { name: 'Undo' }).tap();
-    await expect(footer.getByRole('button', { name: 'Redo' })).toBeEnabled();
-    await footer.getByRole('button', { name: 'Redo' }).tap();
-    await footer.getByRole('switch').tap();
+    await expect(plate.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await plate.getByRole('button', { name: 'Undo' }).tap();
+    await expect(plate.getByRole('button', { name: 'Redo' })).toBeEnabled();
+    await plate.getByRole('button', { name: 'Redo' }).tap();
+    await orca.tap();
+    const menu = page.getByRole('dialog', { name: 'OrcaSlicer' });
+    await menu.getByRole('switch').tap();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await menu.locator('summary').tap();
+    await expect(menu.getByText('No notifications')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
     for (const [width, height] of [
       [320, 568],
       [844, 390],
       [768, 1024],
     ] as const) {
       await page.setViewportSize({ width, height });
-      for (const control of [
-        '.topbar-logo',
-        '.topbar-undo-redo',
-        '.job-notifications summary',
-        '[role=switch]',
-        '.plate-actions',
-        '.settings-grip',
-      ]) {
+      if (width === 320) {
+        await expect(tools.getByText('Orient', { exact: true })).toBeInViewport({ ratio: 1 });
+      }
+      for (const control of ['.topbar-logo', '.topbar-undo-redo', '.plate-actions', '.settings-grip']) {
         await expect(page.locator(control)).toBeInViewport({ ratio: 1 });
       }
       const tabs = (await header.boundingBox())!;
@@ -1793,12 +1810,15 @@ test.describe('Phone workspace', () => {
       expect(icons.y).toBeCloseTo(pan.y);
       expect(icons.x + icons.width).toBeLessThan(pan.x);
       expect(icons.x).toBeGreaterThan((await page.locator('.plate-view').boundingBox())!.x);
+      const history = (await plate.locator('.topbar-undo-redo').boundingBox())!;
+      expect(history.x + history.width).toBeLessThan(icons.x);
+      expect(history.y).toBeCloseTo(pan.y);
       const grip = (await page.locator('.settings-grip').boundingBox())!;
-      expect(grip.y + grip.height).toBeCloseTo((await footer.boundingBox())!.y);
+      expect(grip.y + grip.height).toBeCloseTo(tabs.y);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
-    await footer.locator('summary').tap();
-    await expect(page.getByText('No notifications')).toBeVisible();
+    await page.getByRole('button', { name: 'Delete the selected object' }).scrollIntoViewIfNeeded();
+    await expect(orca).toBeInViewport({ ratio: 1 });
   });
 
   test('pulls settings up and down without dragging the plate or toggling twice', async ({ page }) => {
@@ -2057,6 +2077,10 @@ test('recovery keeps the last good autosave across reload and restores into a ne
   const copy = { ...project, id: '2', objects: [...project.objects] };
   await dropFiles(page, '.plate-area', [{ name: 'second.stl', text: 'model' }]);
   await expect(page.locator('.save-status')).toHaveText('Save failed');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const failure = page.getByRole('alert').getByRole('button', { name: 'Save failed' });
+  await expect(failure).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.route('**/api/v1/projects', (route) =>
     route.fulfill({ json: route.request().method() === 'POST' ? copy : { projects: [] } }),
   );
@@ -2177,20 +2201,15 @@ test.describe('Wide mobile viewport', () => {
     expect(tabs.y + tabs.height).toBeCloseTo(await page.evaluate(() => innerHeight), 0);
     await page.screenshot({ path: 'test-results/wide-phone.png' });
     await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).tap();
-    const menu = page.getByRole('menu', { name: 'OrcaSlicer' });
+    const menu = page.getByRole('dialog', { name: 'OrcaSlicer' });
     await expect(menu).toBeInViewport({ ratio: 1 });
-    expect(
-      Math.abs(
-        (await menu.boundingBox())!.y +
-          (await menu.boundingBox())!.height -
-          (await page.locator('.statusbar').boundingBox())!.y,
-      ),
-    ).toBeLessThan(5);
-    const language = menu.getByRole('menuitem', { name: 'Language', exact: true });
-    await language.tap();
-    await expect(language).toHaveAttribute('aria-expanded', 'true');
-    await language.tap();
-    await expect(language).toHaveAttribute('aria-expanded', 'false');
+    const language = menu.getByRole('combobox');
+    await expect(language).toHaveAccessibleName('Language');
+    await expect(language).toBeEnabled();
+    await language.selectOption({ label: 'Deutsch' });
+    await expect(page.getByRole('link', { name: 'Vorbereiten' })).toBeVisible();
+    await language.selectOption({ label: 'English' });
+    await expect(page.getByRole('link', { name: 'Prepare' })).toBeVisible();
     await page.keyboard.press('Escape');
     const settings = page.getByRole('button', { name: 'Settings', exact: true });
     await expect(settings).toBeInViewport({ ratio: 1 });

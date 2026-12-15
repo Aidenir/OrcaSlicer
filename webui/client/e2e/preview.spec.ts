@@ -606,7 +606,10 @@ test.describe('Tablet preview', () => {
       await page.setViewportSize({ width, height });
       const actions = (await page.locator('.plate-actions').boundingBox())!;
       const legend = (await page.locator('.preview-legend').boundingBox())!;
+      const history = (await page.locator('.preview-area .topbar-undo-redo').boundingBox())!;
       const add = (await page.locator('.layer-code-button').boundingBox())!;
+      expect(history.x + history.width).toBeLessThan(actions.x);
+      expect(history.y + history.height <= legend.y || history.x + history.width <= legend.x).toBe(true);
       expect(actions.y + actions.height <= legend.y || legend.x + legend.width <= actions.x).toBe(true);
       expect(actions.x + actions.width <= add.x || actions.y + actions.height <= add.y).toBe(true);
       expect(legend.x + legend.width <= add.x || legend.y + legend.height <= add.y).toBe(true);

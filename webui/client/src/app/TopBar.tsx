@@ -21,7 +21,7 @@ const TAB_ICONS: Record<TabId, IconName> = {
 };
 
 /** The logo opens the app's menu, which holds the language, as the desktop's main menu holds it. */
-export function AppMenu({ above = false }: { above?: boolean }) {
+function AppMenu() {
   const { t } = useT();
   const languages = useI18n((s) => s.languages);
   const language = useI18n((s) => s.language);
@@ -37,7 +37,7 @@ export function AppMenu({ above = false }: { above?: boolean }) {
         aria-expanded={at !== undefined}
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
-          setAt(at ? undefined : { x: box.left, y: above ? box.top : box.bottom });
+          setAt(at ? undefined : { x: box.left, y: box.bottom });
         }}
       >
         <Icon name="OrcaSlicer" size={24} />
@@ -46,7 +46,6 @@ export function AppMenu({ above = false }: { above?: boolean }) {
         <ContextMenu
           x={at.x}
           y={at.y}
-          above={above}
           label="OrcaSlicer"
           entries={[
             {
@@ -100,6 +99,7 @@ export function DarkModeToggle() {
 }
 
 export function TopBar() {
+  const { t } = useT();
   const current = useTab();
   const compact = useCompact();
   const label = useTabLabel();
@@ -113,6 +113,21 @@ export function TopBar() {
 
   return (
     <div className="topbar-row">
+      {compact && (
+        <>
+          <button
+            type="button"
+            className="topbar-logo"
+            aria-label="OrcaSlicer"
+            aria-haspopup="dialog"
+            popoverTarget="orca-menu"
+          >
+            <Icon name="OrcaSlicer" size={24} />
+            <span className="mobile-caption">{t('Menu')}</span>
+          </button>
+          {current !== 'prepare' && current !== 'preview' && <strong>{label(current)}</strong>}
+        </>
+      )}
       <header className="topbar">
         {!compact && <AppMenu />}
         {!compact && <UndoRedo />}
