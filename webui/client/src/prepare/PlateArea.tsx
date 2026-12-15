@@ -19,7 +19,7 @@ import { CloneDialog } from './CloneDialog';
 import { InstancesDialog, KeepZDialog, RenameDialog } from './ObjectDialogs';
 import { PlateList } from './PlateList';
 import { PlateView } from './PlateView';
-import type { Bed, Pick, PlateAction } from './sceneView';
+import type { Bed, Gizmo, InstanceMatrix, Pick, PlateAction } from './sceneView';
 
 // What the desktop's "Add" dialog offers (Plater::priv::load_files and its file filters).
 const MODEL_FILES = '.3mf,.stl,.obj,.step,.stp,.amf,.drc,.ply,.svg';
@@ -97,7 +97,7 @@ export function PlateArea({
   sidebar: boolean;
   onToggleSidebar(): void;
 }) {
-  const { t } = useT();
+  const { t, tc } = useT();
   const id = useCurrentProject((s) => s.id);
   const plate = useCurrentProject((s) => s.plate);
   const setPlate = useCurrentProject((s) => s.setPlate);
@@ -113,6 +113,8 @@ export function PlateArea({
   const [renaming, setRenaming] = useState<number>();
   const [splitting, setSplitting] = useState<number>();
   const [dragging, setDragging] = useState(false);
+  // The gizmo the user turned on; it shows while something is selected.
+  const [gizmo, setGizmo] = useState<Gizmo>();
   const input = useRef<HTMLInputElement>(null);
   // The desktop's canvas toolbar has its own icons for the dark theme (GLCanvas3D::_init_main_toolbar).
   const dark = useDarkMode();
@@ -140,6 +142,24 @@ export function PlateArea({
           },
         },
       );
+    },
+    [id, projectOp],
+  );
+
+  // GLGizmoFlatten::on_is_activable(): one whole instance; the others need a selection.
+  const canGizmo = (g: Gizmo) => (g === 'flatten' ? selected.length === 1 : selected.length > 0);
+  const shownGizmo = gizmo && canGizmo(gizmo) ? gizmo : undefined;
+  const toggleGizmo = useCallback((g: Gizmo) => setGizmo((now) => (now === g ? undefined : g)), []);
+
+  const onTransform = useCallback(
+    async (kind: Gizmo, instances: InstanceMatrix[]) => {
+      if (id === undefined) return false;
+      try {
+        await projectOp.mutateAsync({ id, op: { op: 'instances.transform', kind, instances } });
+        return true;
+      } catch {
+        return false;
+      }
     },
     [id, projectOp],
   );
@@ -226,6 +246,9 @@ export function PlateArea({
       else if (e.key === '-' && canRemoveInstance)
         setInstances(selected[0]!, objects[selected[0]!]!.instances.length - 1);
       else if (e.key === 'Escape') setSelection(new Set());
+      // GLGizmosManager: M, R, S and F turn the gizmos on and off.
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && GIZMO_KEYS[e.key.toLowerCase()])
+        toggleGizmo(GIZMO_KEYS[e.key.toLowerCase()]!);
       else if (e.key.toLowerCase() === 'k' && (MAC ? e.metaKey : e.ctrlKey) && selected.length > 0) {
         e.preventDefault();
         setCloning(selected);
@@ -233,7 +256,7 @@ export function PlateArea({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [remove, selected, objects, canAddInstance, canRemoveInstance, setInstances]);
+  }, [remove, selected, objects, canAddInstance, canRemoveInstance, setInstances, toggleGizmo]);
 
   const load = (files: FileList | null) => {
     if (files && files.length > 0) importFiles.mutate(Array.from(files));
@@ -432,6 +455,8 @@ export function PlateArea({
         onPick={onPick}
         onContextMenu={onContextMenu}
         onPlateAction={onPlateAction}
+        gizmo={shownGizmo}
+        onTransform={onTransform}
       />
       <div className="canvas-left">
         <button
@@ -502,6 +527,17 @@ export function PlateArea({
           onClick={() => split(selected[0]!)}
         />
         <span className="canvas-tool-separator" aria-hidden="true" />
+        {GIZMOS.map((g) => (
+          <Tool
+            key={g.gizmo}
+            icon={(dark ? `toolbar_${g.gizmo}_dark` : `toolbar_${g.gizmo}`) as IconName}
+            label={`${g.gizmo === 'scale' ? tc('Verb', 'Scale') : t(g.name)} [${g.key.toUpperCase()}]`}
+            pressed={shownGizmo === g.gizmo}
+            disabled={!canGizmo(g.gizmo)}
+            onClick={() => toggleGizmo(g.gizmo)}
+          />
+        ))}
+        <span className="canvas-tool-separator" aria-hidden="true" />
         <Tool
           icon="delete"
           label={t('Delete the selected object')}
@@ -568,16 +604,28 @@ export function PlateArea({
   );
 }
 
+// GLGizmosManager::init(): the gizmos the toolbar offers, their names and keys.
+const GIZMOS: { gizmo: Gizmo; name: string; key: string }[] = [
+  { gizmo: 'move', name: 'Move', key: 'm' },
+  { gizmo: 'rotate', name: 'Rotate', key: 'r' },
+  { gizmo: 'scale', name: 'Scale', key: 's' },
+  { gizmo: 'flatten', name: 'Lay on Face', key: 'f' },
+];
+const GIZMO_KEYS: Record<string, Gizmo> = Object.fromEntries(GIZMOS.map((g) => [g.key, g.gizmo]));
+
 /** A button of the canvas toolbar: the desktop's icon, its tooltip as its name. */
 function Tool({
   icon,
   label,
   disabled,
+  pressed,
   onClick,
 }: {
   icon: IconName;
   label: string;
   disabled?: boolean;
+  /** For a button that turns a tool on and off: whether it is on. */
+  pressed?: boolean;
   onClick(): void;
 }) {
   return (
@@ -587,6 +635,7 @@ function Tool({
       title={label}
       aria-label={label}
       disabled={disabled}
+      aria-pressed={pressed}
       onClick={onClick}
     >
       <Icon name={icon} size={24} />

@@ -587,6 +587,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/undo:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: undo
+      summary: >
+        Undo: returns the project to the state before its last change (an op, an import, a change of layer
+        codes). With nothing to undo it changes nothing. Project.undo names the step.
+      responses:
+        "200":
+          description: The project after it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/redo:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: redo
+      summary: Redo the last step undone; a new change drops what was undone. Project.redo names the step.
+      responses:
+        "200":
+          description: The project after it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/projects/{id}/ops:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -848,7 +880,7 @@ components:
         A project's scene graph. Plates lie in the desktop's grid: plate i is the printer's bed moved by
         its offset. An object's volumes are drawn with each of its instances' transforms.
       type: object
-      required: [id, name, revision, plates, objects]
+      required: [id, name, revision, undo, redo, plates, objects]
       properties:
         id:
           type: string
@@ -857,6 +889,12 @@ components:
         revision:
           description: Grows with every change of the project.
           type: integer
+        undo:
+          description: The step Undo would undo, named as the desktop names it; null when there is none.
+          type: [string, "null"]
+        redo:
+          description: The step Redo would make again; null when there is none.
+          type: [string, "null"]
         plates:
           type: array
           items:
@@ -1407,6 +1445,7 @@ components:
         - $ref: "#/components/schemas/RenameObjectOp"
         - $ref: "#/components/schemas/AddPlateOp"
         - $ref: "#/components/schemas/DeletePlateOp"
+        - $ref: "#/components/schemas/TransformInstancesOp"
       discriminator:
         propertyName: op
         mapping:
@@ -1427,6 +1466,7 @@ components:
           object.rename: "#/components/schemas/RenameObjectOp"
           plate.add: "#/components/schemas/AddPlateOp"
           plate.delete: "#/components/schemas/DeletePlateOp"
+          instances.transform: "#/components/schemas/TransformInstancesOp"
     DeleteObjectsOp:
       description: Delete.
       type: object
@@ -1663,6 +1703,41 @@ components:
         plate:
           type: integer
           minimum: 0
+    TransformInstancesOp:
+      description: >
+        A gizmo's drag, released: each instance's new transformation, as one undo step. Afterwards each instance
+        settles as the gizmo's kind does on the desktop: a moved one drops onto the bed when it floats or rests on
+        it; a rotated, scaled or flattened one also when it sank. Rotate, scale and flatten do not mirror.
+      type: object
+      required: [op, kind, instances]
+      properties:
+        op:
+          type: string
+          enum: [instances.transform]
+        kind:
+          type: string
+          enum: [move, rotate, scale, flatten]
+        instances:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [object, matrix]
+            properties:
+              object:
+                type: integer
+                minimum: 0
+              instance:
+                type: integer
+                minimum: 0
+                default: 0
+              matrix:
+                description: The instance's 4×4 affine matrix, by columns, as Project gives it.
+                type: array
+                minItems: 16
+                maxItems: 16
+                items:
+                  type: number
     PrinterCatalog:
       type: object
       required: [vendors]

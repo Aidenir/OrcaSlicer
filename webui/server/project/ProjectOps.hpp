@@ -4,6 +4,8 @@
 // model, then applied as one change, so that one operation can become one undo step.
 #include "libslic3r/Point.hpp"
 
+#include <Eigen/Geometry>
+
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
@@ -127,9 +129,27 @@ struct DeletePlate
     int plate = 0;
 };
 
+// "instances.transform": a gizmo's drag, released (GLCanvas3D::do_move(), do_rotate(), do_scale()):
+// each instance's new matrix, then each settles as the gizmo's kind does.
+struct TransformInstances
+{
+    enum class Kind { Move, Rotate, Scale, Flatten };
+    struct Item
+    {
+        size_t      object   = 0;
+        size_t      instance = 0;
+        Transform3d matrix   = Transform3d::Identity();
+    };
+    std::vector<Item> items;
+    Kind              kind = Kind::Move;
+};
+
 using ProjectOp = std::variant<DeleteObjects, CloneObjects, CenterObjects, DropObjects, MirrorObjects, TransformInstance,
                                ArrangeObjects, MoveToPlate, OrientObjects, SetInstances, SplitObject, SetPrintable, SetAutoDrop,
-                               RenameObject, AddPlate, DeletePlate>;
+                               RenameObject, AddPlate, DeletePlate, TransformInstances>;
+
+// The undo step an op makes, named as the desktop names its snapshot.
+std::string op_name(const ProjectOp& op);
 
 // The op of a request body (webui/protocol/openapi.yaml, ProjectOp), or nothing with the reason.
 std::optional<ProjectOp> parse_op(const nlohmann::json& body, std::string& error);

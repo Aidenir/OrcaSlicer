@@ -21,6 +21,7 @@ body {
 .shell {
   display: grid;
   grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -41,15 +42,18 @@ body {
 .topbar-tabs {
   display: flex;
   align-items: stretch;
+  min-width: 0;
 }
 
-/* As the desktop's main tabs: 136 px wide, the selected one filled with the Orca colour. */
+/* As the desktop's main tabs: 136 px wide, narrower when the window is, the selected one filled with the Orca colour. */
 .topbar-tab {
   display: flex;
+  flex: 0 1 136px;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-width: 136px;
+  min-width: 0;
+  white-space: nowrap;
   padding: 0 12px;
   color: inherit;
   font-size: var(--orca-font-14);
@@ -274,5 +278,16 @@ body {
 
 .split-button-item:disabled {
   color: rgb(255 255 255 / 0.5);
+  cursor: default;
+}
+
+.topbar-undo-redo {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+}
+
+.topbar-undo-redo .topbar-icon-button:disabled {
   cursor: default;
 }

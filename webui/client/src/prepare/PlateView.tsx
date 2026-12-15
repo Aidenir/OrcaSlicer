@@ -3,7 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { ModelObject, Project } from '../api/projects';
 import { useDarkMode } from '../app/theme';
 import { useT } from '../i18n/store';
-import { SceneView, type Bed, type Pick, type PlateAction } from './sceneView';
+import {
+  SceneView,
+  type Bed,
+  type Gizmo,
+  type InstanceMatrix,
+  type Pick,
+  type PlateAction,
+} from './sceneView';
 
 interface PlateViewProps {
   bed: Bed;
@@ -20,6 +27,13 @@ interface PlateViewProps {
   onContextMenu(pick: Pick, x: number, y: number): void;
   /** A click of one of the buttons beside a plate. */
   onPlateAction(plate: number, action: PlateAction): void;
+  /** The gizmo shown on the selection, if any. */
+  gizmo?: Gizmo;
+  /**
+   * The end of a gizmo's drag, with the instances' new matrices. Returns whether the server took
+   * them; if not, the instances go back.
+   */
+  onTransform(kind: Gizmo, instances: InstanceMatrix[]): Promise<boolean>;
 }
 
 // PartPlate::render_icons(): the buttons' tooltips
@@ -40,6 +54,8 @@ export function PlateView({
   onPick,
   onContextMenu,
   onPlateAction,
+  gizmo,
+  onTransform,
 }: PlateViewProps) {
   const [hovered, setHovered] = useState<PlateAction>();
   const host = useRef<HTMLDivElement>(null);
@@ -51,7 +67,12 @@ export function PlateView({
     const v = new SceneView(host.current!);
     view.current = v;
     // For end-to-end tests and screenshots: the canvas as an image.
-    (host.current as HTMLDivElement & { snapshot?: () => string }).snapshot = () => v.snapshot();
+    const el = host.current as HTMLDivElement & {
+      snapshot?: () => string;
+      gizmoAt?: () => [number, number] | undefined;
+    };
+    el.snapshot = () => v.snapshot();
+    el.gizmoAt = () => v.gizmoAt();
     return () => {
       v.dispose();
       view.current = null;
@@ -73,7 +94,17 @@ export function PlateView({
     view.current.onContextMenu = onContextMenu;
     view.current.onPlateAction = onPlateAction;
     view.current.onPlateHover = (h) => setHovered(h?.action);
-  }, [onPick, onContextMenu, onPlateAction]);
+    view.current.onTransform = (kind, instances) => {
+      const v = view.current;
+      void onTransform(kind, instances).then((ok) => {
+        if (!ok) v?.cancelPreview();
+      });
+    };
+  }, [onPick, onContextMenu, onPlateAction, onTransform]);
+
+  useEffect(() => {
+    view.current?.setGizmo(gizmo);
+  }, [gizmo]);
 
   const xs = bed.area.map((p) => p[0]!);
   const ys = bed.area.map((p) => p[1]!);
@@ -86,6 +117,7 @@ export function PlateView({
       aria-label={`${t('Plate')} ${current + 1}: ${size}`}
       data-objects={objects.length}
       data-selected={[...selected].join(',')}
+      data-gizmo={gizmo ?? ''}
       title={hovered ? t(PLATE_TIPS[hovered]) : undefined}
     />
   );

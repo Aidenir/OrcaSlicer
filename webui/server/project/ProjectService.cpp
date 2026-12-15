@@ -69,6 +69,19 @@ bool is_project_file(const std::string& filename)
 
 } // namespace
 
+// The state an undo step returns to (the desktop's UndoRedo::Stack snapshots the Model the same way,
+// without the GUI's selection and gizmo state).
+struct Snapshot
+{
+    std::string name; // what the step did, as the desktop names its snapshots
+    std::string project_name;
+    int         plates = 1;
+    Model       model;
+};
+
+// The desktop keeps undo steps up to a memory limit; here a number of them.
+constexpr size_t MAX_UNDO_STEPS = 50;
+
 struct ProjectService::Project
 {
     std::string id;
@@ -79,7 +92,24 @@ struct ProjectService::Project
     Model       model;
     // The mesh blob of each mesh the model holds, by mesh; holding the mesh keeps its address unique.
     std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
+    std::vector<Snapshot> undo, redo; // the oldest first
     std::mutex mutex; // all of the above but id
+
+    Snapshot snapshot(std::string step) const { return {std::move(step), name, plates, model}; }
+    // A change was made from `before`: it becomes an undo step, and what was undone can no longer be redone.
+    void push_undo(Snapshot before)
+    {
+        undo.push_back(std::move(before));
+        if (undo.size() > MAX_UNDO_STEPS)
+            undo.erase(undo.begin());
+        redo.clear();
+    }
+    void restore(Snapshot& to)
+    {
+        name   = to.project_name;
+        plates = to.plates;
+        model  = std::move(to.model);
+    }
 };
 
 ProjectService::ProjectService(PresetService& presets, BlobStore& blobs, EventBus* events)
@@ -197,9 +227,13 @@ ProjectService::OpStatus ProjectService::set_custom_gcodes(const std::string& id
     if (current == codes.end() ? info.gcodes.empty() : current->second == info)
         return OpStatus::Unchanged;
     if (info.gcodes.empty() && info.mode == CustomGCode::Undef)
+    {
+        project->push_undo(project->snapshot("Edit Custom G-code"));
         codes.erase(plate);
-    else
+    } else {
+        project->push_undo(project->snapshot("Edit Custom G-code"));
         codes[plate] = info;
+    }
     changed(*project, false);
     return OpStatus::Changed;
 }
@@ -294,9 +328,12 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                           {"offset", {offset.x(), offset.y()}},
                           {"custom_gcodes", custom_gcodes_json(codes == project->model.plates_custom_gcodes.end() ? CustomGCode::Info() : codes->second)}});
     }
+    const auto top = [](const std::vector<Snapshot>& steps) { return steps.empty() ? json() : json(steps.back().name); };
     return json{{"id", project->id},
                 {"name", project->name},
                 {"revision", project->revision},
+                {"undo", top(project->undo)},
+                {"redo", top(project->redo)},
                 {"plates", plates},
                 {"objects", objects}};
 }
@@ -362,6 +399,7 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
 
     const DynamicPrintConfig config = m_presets.full_config();
     std::lock_guard          lock(project->mutex);
+    project->push_undo(project->snapshot("Load File"));
     // A project file opened into an empty project keeps its layout, plates and all, as the desktop opens it.
     const bool keep_layout = is_project_file(filename) && project->model.objects.empty();
     for (ModelObject* object : loaded.objects) {
@@ -398,14 +436,37 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
     const DynamicPrintConfig config = m_presets.full_config();
     std::lock_guard          lock(project->mutex);
     int                      plates = project->plates;
+    Snapshot                 before = project->snapshot(op_name(op));
     switch (apply_op(op, project->model, plates, config, error)) {
     case OpResult::Refused: return OpStatus::Refused;
     case OpResult::Ask: return OpStatus::Ask;
     case OpResult::Unchanged: return OpStatus::Unchanged;
     case OpResult::Changed: break;
     }
+    project->push_undo(std::move(before));
     project->plates = plates;
     // A new revision: the slices of the project's plates are stale (SliceService::result()).
+    changed(*project);
+    return OpStatus::Changed;
+}
+
+ProjectService::OpStatus ProjectService::undo(const std::string& id, bool redo, std::string& error)
+{
+    const auto project = find(id);
+    if (!project) {
+        error = "No project " + id + ".";
+        return OpStatus::NotFound;
+    }
+    std::lock_guard lock(project->mutex);
+    auto&           from = redo ? project->redo : project->undo;
+    auto&           to   = redo ? project->undo : project->redo;
+    if (from.empty())
+        return OpStatus::Unchanged;
+    Snapshot step = std::move(from.back());
+    from.pop_back();
+    // The state left is where the opposite step returns to, under the same name.
+    to.push_back(project->snapshot(step.name));
+    project->restore(step);
     changed(*project);
     return OpStatus::Changed;
 }
@@ -527,6 +588,16 @@ void ProjectService::add_routes(HttpServer& server)
         }
         return scene_response(req.params.at("id"));
     });
+
+    // Undo and Redo, of the project's last change or of the last one undone; the reply is the project after it.
+    for (const bool redo : {false, true})
+        server.route("POST", redo ? "/api/v1/projects/{id}/redo" : "/api/v1/projects/{id}/undo",
+                     [this, scene_response, redo](const HttpRequest& req) {
+                         std::string error;
+                         if (undo(req.params.at("id"), redo, error) == OpStatus::NotFound)
+                             return HttpResponse::error(404, "not_found", error);
+                         return scene_response(req.params.at("id"));
+                     });
 
     // One operation on the project's objects (ProjectOps.hpp); the reply is the project after it.
     server.route("POST", "/api/v1/projects/{id}/ops", [this, scene_response](const HttpRequest& req) {

@@ -3,6 +3,7 @@ import type { MouseEvent } from 'react';
 import { useI18n, useT } from '../i18n/store';
 import { SliceButtons } from '../prepare/SliceButton';
 import { Icon } from '../ui/Icon';
+import { UndoRedo } from './UndoRedo';
 import type { IconName } from '../ui/icons.gen';
 import { navigate, TABS, tabPath, useTab, type TabId } from './routes';
 import { useTabLabel } from './tabLabels';
@@ -89,6 +90,7 @@ export function TopBar() {
       <span className="topbar-logo">
         <Icon name="OrcaSlicer" size={24} />
       </span>
+      <UndoRedo />
       <nav className="topbar-tabs">
         {TABS.map((tab) => (
           <a

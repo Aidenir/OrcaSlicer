@@ -108,6 +108,8 @@ async function fakeServer(page: Page) {
     revision: 1,
     plates: [{ index: 0, offset: [0, 0] }],
     objects: [] as ReturnType<typeof object>[],
+    undo: null as string | null,
+    redo: null as string | null,
   };
   const imported: string[] = [];
   const ops: Record<string, unknown>[] = [];
@@ -143,6 +145,16 @@ async function fakeServer(page: Page) {
     project.revision += 1;
     return route.fulfill({ json: project });
   });
+  // One step each way: Undo makes the last change Redo's.
+  for (const way of ['undo', 'redo'] as const)
+    await page.route(`**/api/v1/projects/1/${way}`, (route) => {
+      ops.push({ op: way });
+      const back = way === 'undo' ? 'redo' : 'undo';
+      project[back] = project[way];
+      project[way] = null;
+      project.revision += 1;
+      return route.fulfill({ json: project });
+    });
   await page.route('**/api/v1/blobs/cube', (route) =>
     route.fulfill({ body: Buffer.from(CUBE), contentType: 'application/octet-stream' }),
   );
@@ -481,6 +493,65 @@ test("the canvas toolbar's tools act on the selection or the plates", async ({ p
   await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.set_instances', object: 0, count: 2 });
   await page.getByRole('button', { name: 'Auto orient all/selected objects' }).click();
   await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.orient', objects: [0] });
+});
+
+test('Undo and Redo in the top bar step through the changes, also by their keys', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.undo = 'Delete Object';
+  await page.goto('/');
+  const undo = page.getByRole('button', { name: /^Undo/ });
+  const redo = page.getByRole('button', { name: /^Redo/ });
+  await expect(undo).toHaveAttribute('title', 'Undo: Delete Object');
+  await expect(redo).toBeDisabled();
+  await undo.click();
+  await expect(redo).toHaveAttribute('title', 'Redo: Delete Object');
+  await expect(undo).toBeDisabled();
+  await page.keyboard.press('Control+Y');
+  await expect(undo).toBeEnabled();
+  await page.keyboard.press('Control+Z');
+  await expect.poll(() => server.ops).toEqual([{ op: 'undo' }, { op: 'redo' }, { op: 'undo' }]);
+});
+
+test('the gizmos turn on for a selection, and a drag or a face sends the new matrices', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  const move = page.getByRole('button', { name: 'Move [M]' });
+  await expect(move).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Scale [S]' })).toBeDisabled();
+
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('m');
+  await expect(move).toHaveAttribute('aria-pressed', 'true');
+  await expect(plate).toHaveAttribute('data-gizmo', 'move');
+
+  // The move gizmo's middle handle sits on the middle of the cube and moves it in the view's plane.
+  const box = (await plate.boundingBox())!;
+  const at = await plate.evaluate((el) => (el as HTMLElement & { gizmoAt?: () => number[] }).gizmoAt?.());
+  const [x, y] = at ?? [box.width / 2, box.height / 2];
+  await page.mouse.move(box.x + x!, box.y + y!);
+  await page.mouse.down();
+  await page.mouse.move(box.x + x! + 30, box.y + y!, { steps: 5 });
+  await page.mouse.up();
+  await expect
+    .poll(
+      () =>
+        server.ops.at(-1) as { op: string; kind: string; instances: { object: number; matrix: number[] }[] },
+    )
+    .toMatchObject({ op: 'instances.transform', kind: 'move', instances: [{ object: 0, instance: 0 }] });
+  const moved = (server.ops.at(-1) as { instances: { matrix: number[] }[] }).instances[0]!.matrix;
+  expect(moved).toHaveLength(16);
+  expect(moved[12]).not.toBeCloseTo(125);
+
+  // Lay on Face: a click on a face of the selected cube lays it on the bed.
+  await page.getByRole('button', { name: 'Lay on Face [F]' }).click();
+  await expect(plate).toHaveAttribute('data-gizmo', 'flatten');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toMatchObject({ op: 'instances.transform', kind: 'flatten', instances: [{ object: 0, instance: 0 }] });
 });
 
 test('a long press of a finger opens the object menu', async ({ page }) => {

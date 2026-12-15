@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 
 import type { ModelObject, Project } from '../api/projects';
 import { CameraRig } from '../scene/camera';
@@ -100,6 +101,25 @@ class SelectionOutline {
   }
 }
 
+/** The desktop's gizmos for moving the selection: Move, Rotate, Scale and Lay on face. */
+export type Gizmo = 'move' | 'rotate' | 'scale' | 'flatten';
+
+/** An instance's new matrix after a gizmo's drag, by columns. */
+export interface InstanceMatrix {
+  object: number;
+  instance: number;
+  matrix: number[];
+}
+
+/** An instance as drawn: its group, and the transform the server gave it. */
+interface DrawnInstance {
+  object: number;
+  instance: number;
+  group: THREE.Group;
+  transform: THREE.Matrix4;
+  bbox: THREE.Box3;
+}
+
 /** Where the pointer picked: an object's index, or undefined for empty space. */
 export interface Pick {
   object: number | undefined;
@@ -148,6 +168,8 @@ export class SceneView {
   onPick: (pick: Pick) => void = () => {};
   /** Called on a right click, or a long press of a finger, with where it happened in the page. */
   onContextMenu: (pick: Pick, x: number, y: number) => void = () => {};
+  /** Called when a gizmo's drag ends, or a face is laid on the bed, with the instances' new matrices. */
+  onTransform: (kind: Gizmo, instances: InstanceMatrix[]) => void = () => {};
   /** Called on a click of one of the buttons beside a plate. */
   onPlateAction: (plate: number, action: PlateAction) => void = () => {};
   /** Called as the pointer comes over a plate's button or leaves it, for its tooltip. */
@@ -166,6 +188,13 @@ export class SceneView {
   private selected = false;
   private down: { x: number; y: number; button: number } | undefined;
   private longPress = 0;
+  private readonly transform: TransformControls;
+  private readonly pivot = new THREE.Object3D();
+  private gizmo: Gizmo | undefined;
+  private drawn: DrawnInstance[] = [];
+  private selection: ReadonlySet<number> = new Set();
+  /** The pivot's matrix when the drag started. */
+  private pivotStart = new THREE.Matrix4();
   private platesArgs: [Bed, Project['plates'], number, string, boolean] | undefined;
   private hovered: { plate: number; action: PlateAction } | undefined;
 
@@ -177,6 +206,22 @@ export class SceneView {
     host.appendChild(this.renderer.domElement);
 
     this.rig = new CameraRig(this.renderer.domElement, () => this.render());
+
+    // The gizmo hears a press before the camera does, so that dragging a handle does not also turn the view.
+    const element = this.renderer.domElement;
+    this.rig.controls.disconnect();
+    this.transform = new TransformControls(this.rig.camera, element);
+    this.rig.controls.connect(element);
+    this.transform.setSize(1.1);
+    this.transform.addEventListener('dragging-changed', (e) => {
+      this.rig.controls.enabled = !e.value;
+    });
+    this.transform.addEventListener('mouseDown', () => this.pivotStart.copy(this.pivot.matrix));
+    this.transform.addEventListener('objectChange', () => this.preview());
+    this.transform.addEventListener('mouseUp', () => this.commit());
+    this.transform.addEventListener('change', () => this.render());
+    this.pivot.matrixAutoUpdate = true;
+    this.scene.add(this.pivot, this.transform.getHelper());
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x606060, 2.2));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -199,6 +244,7 @@ export class SceneView {
   dispose(): void {
     cancelAnimationFrame(this.frame);
     this.cancelLongPress();
+    this.transform.dispose();
     this.resize.disconnect();
     this.outline.dispose();
     this.rig.dispose();
@@ -250,12 +296,25 @@ export class SceneView {
     const generation = ++this.generation;
     disposeChildren(this.objects);
     this.selected = selected.size > 0;
+    this.selection = selected;
+    this.drawn = [];
     objects.forEach((object, index) => {
-      for (const instance of object.instances) {
+      object.instances.forEach((instance, instanceIndex) => {
         const group = new THREE.Group();
         group.matrixAutoUpdate = false;
         group.matrix.copy(matrix(instance.transform));
         group.userData.object = index;
+        group.userData.instance = instanceIndex;
+        this.drawn.push({
+          object: index,
+          instance: instanceIndex,
+          group,
+          transform: group.matrix.clone(),
+          bbox: new THREE.Box3(
+            new THREE.Vector3(...(instance.bbox.min as [number, number, number])),
+            new THREE.Vector3(...(instance.bbox.max as [number, number, number])),
+          ),
+        });
         for (const volume of object.volumes) {
           const filament = Math.max(1, volume.extruder);
           const color = new THREE.Color(colors[filament - 1] || colors[0] || '#f2754e');
@@ -273,6 +332,7 @@ export class SceneView {
               mesh.matrixAutoUpdate = false;
               mesh.matrix.copy(matrix(volume.transform));
               mesh.userData.object = index;
+              mesh.userData.instance = instanceIndex;
               if (selected.has(index)) mesh.layers.enable(SELECTED_LAYER);
               group.add(mesh);
               this.render();
@@ -281,9 +341,112 @@ export class SceneView {
           );
         }
         this.objects.add(group);
-      }
+      });
     });
+    this.placeGizmo();
     this.render();
+  }
+
+  /** Shows a gizmo on the selection, or none. */
+  setGizmo(gizmo: Gizmo | undefined): void {
+    this.gizmo = gizmo;
+    this.placeGizmo();
+    this.render();
+  }
+
+  /**
+   * Puts the gizmo in the middle of the selected instances' box, as the desktop's gizmos sit on the
+   * selection's bounding box; Lay on face has none, it is used by clicking a face.
+   */
+  private placeGizmo() {
+    const chosen = this.drawn.filter((d) => this.selection.has(d.object));
+    if (!this.gizmo || this.gizmo === 'flatten' || chosen.length === 0) {
+      this.transform.detach();
+      return;
+    }
+    const box = new THREE.Box3();
+    for (const d of chosen) box.union(d.bbox);
+    this.pivot.position.copy(box.getCenter(new THREE.Vector3()));
+    this.pivot.quaternion.identity();
+    this.pivot.scale.set(1, 1, 1);
+    this.pivot.updateMatrix();
+    this.transform.setMode(this.gizmo === 'move' ? 'translate' : this.gizmo);
+    // The desktop moves and rotates along the scene's axes.
+    this.transform.setSpace(this.gizmo === 'scale' ? 'local' : 'world');
+    this.transform.attach(this.pivot);
+  }
+
+  /** Puts the instances back where the server last placed them, when it refused a drag. */
+  cancelPreview(): void {
+    for (const d of this.drawn) d.group.matrix.copy(d.transform);
+    this.placeGizmo();
+    this.render();
+  }
+
+  /** How the drag has moved the pivot so far. */
+  private delta(): THREE.Matrix4 {
+    this.pivot.updateMatrix();
+    return this.pivot.matrix.clone().multiply(this.pivotStart.clone().invert());
+  }
+
+  /** The selected instances follow the drag in place, until the server's answer replaces them. */
+  private preview() {
+    const delta = this.delta();
+    for (const d of this.drawn)
+      if (this.selection.has(d.object)) d.group.matrix.copy(delta.clone().multiply(d.transform));
+    this.render();
+  }
+
+  private commit() {
+    const delta = this.delta();
+    if (!this.gizmo || this.gizmo === 'flatten' || delta.equals(new THREE.Matrix4())) return;
+    const kind = this.gizmo;
+    this.onTransform(
+      kind,
+      this.drawn
+        .filter((d) => this.selection.has(d.object))
+        .map((d) => ({
+          object: d.object,
+          instance: d.instance,
+          matrix: delta.clone().multiply(d.transform).toArray(),
+        })),
+    );
+  }
+
+  /**
+   * Lay on face: turns the instance so that the face under the pointer lies on the bed, about the
+   * middle of the instance (GLGizmoFlatten, which offers the faces of its convex hull; here any face
+   * of the mesh). Returns whether a selected object's face was hit.
+   */
+  private flatten(e: { clientX: number; clientY: number }): boolean {
+    this.objects.updateMatrixWorld(true);
+    const hit = this.raycaster(e).intersectObjects(this.objects.children, true)[0];
+    if (!hit?.face || !this.selection.has(hit.object.userData.object as number)) return false;
+    const drawn = this.drawn.find(
+      (d) => d.object === hit.object.userData.object && d.instance === hit.object.userData.instance,
+    );
+    if (!drawn) return false;
+    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+    const turn = new THREE.Matrix4().makeRotationFromQuaternion(
+      new THREE.Quaternion().setFromUnitVectors(normal, new THREE.Vector3(0, 0, -1)),
+    );
+    const centre = drawn.bbox.getCenter(new THREE.Vector3());
+    const about = new THREE.Matrix4()
+      .makeTranslation(centre.x, centre.y, centre.z)
+      .multiply(turn)
+      .multiply(new THREE.Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
+    this.onTransform('flatten', [
+      { object: drawn.object, instance: drawn.instance, matrix: about.multiply(drawn.transform).toArray() },
+    ]);
+    return true;
+  }
+
+  /** Where the gizmo's middle is on the canvas, in CSS pixels, for tests. */
+  gizmoAt(): [number, number] | undefined {
+    if (!this.transform.object) return undefined;
+    const p = this.pivot.position.clone().project(this.rig.camera);
+    const { clientWidth: w, clientHeight: h } = this.host;
+    return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h];
   }
 
   /** The canvas as a PNG data URL, for tests and thumbnails. */
@@ -295,7 +458,8 @@ export class SceneView {
   private layout() {
     const { clientWidth: w, clientHeight: h } = this.host;
     if (w === 0 || h === 0) return;
-    this.renderer.setSize(w, h);
+    // The stylesheet sizes the canvas: a size in pixels on it would keep the area from narrowing.
+    this.renderer.setSize(w, h, false);
     this.rig.setAspect(w / h);
     this.render();
   }
@@ -354,8 +518,12 @@ export class SceneView {
 
   private readonly pointerDown = (e: PointerEvent) => {
     this.cancelLongPress();
+    // A press on a gizmo's handle drags it, and picks nothing.
     this.down =
-      e.button === 0 || e.button === 2 ? { x: e.clientX, y: e.clientY, button: e.button } : undefined;
+      (e.button === 0 || e.button === 2) && !this.transform.dragging
+        ? { x: e.clientX, y: e.clientY, button: e.button }
+        : undefined;
+    if (!this.down) return;
     // A finger has no right button: resting it opens the context menu.
     if (e.pointerType !== 'mouse' && e.button === 0) {
       const at = { clientX: e.clientX, clientY: e.clientY, ctrlKey: false, shiftKey: false, metaKey: false };
@@ -404,6 +572,7 @@ export class SceneView {
     if (e.button === 2) return this.onContextMenu(this.pick(e), e.clientX, e.clientY);
     const button = this.plateButton(e);
     if (button) this.onPlateAction(button.plate, button.action);
+    else if (this.gizmo === 'flatten' && this.flatten(e)) return;
     else this.onPick(this.pick(e));
   };
 }

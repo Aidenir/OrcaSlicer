@@ -5,6 +5,7 @@
 
 #include "libslic3r/BoundingBox.hpp"
 #include "libslic3r/Config.hpp"
+#include "libslic3r/Geometry.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/libslic3r.h"
@@ -455,6 +456,42 @@ OpResult delete_plate(const DeletePlate& op, Model& model, int& plates, const Dy
     return OpResult::Changed;
 }
 
+OpResult transform_instances(const TransformInstances& op, Model& model, std::string& error)
+{
+    if (op.items.empty()) {
+        error = "Name the instances to transform.";
+        return OpResult::Refused;
+    }
+    for (const TransformInstances::Item& item : op.items) {
+        if (item.object >= model.objects.size() || item.instance >= model.objects[item.object]->instances.size()) {
+            error = "No instance " + std::to_string(item.instance) + " of object " + std::to_string(item.object) + ".";
+            return OpResult::Refused;
+        }
+        // A matrix that flattens the instance, or is not finite, is no transformation.
+        if (!item.matrix.matrix().allFinite() || std::abs(item.matrix.linear().determinant()) < 1e-12) {
+            error = "The matrix of instance " + std::to_string(item.instance) + " of object " + std::to_string(item.object) +
+                    " is not a transformation.";
+            return OpResult::Refused;
+        }
+        if (op.kind != TransformInstances::Kind::Move && item.matrix.linear().determinant() < 0 &&
+            model.objects[item.object]->instances[item.instance]->get_matrix().linear().determinant() > 0) {
+            error = "A rotation or scale does not mirror an instance.";
+            return OpResult::Refused;
+        }
+    }
+    std::set<ModelObject*> touched;
+    for (const TransformInstances::Item& item : op.items) {
+        ModelObject& object = *model.objects[item.object];
+        const double min_z  = object.get_instance_min_z(item.instance);
+        object.instances[item.instance]->set_transformation(Geometry::Transformation(item.matrix));
+        object.invalidate_bounding_box();
+        // do_move() settles a moved instance alone; do_rotate() and do_scale() keep one that sank.
+        settle_instance(object, item.instance,
+                        op.kind == TransformInstances::Kind::Move ? std::nullopt : std::optional<double>(min_z));
+    }
+    return OpResult::Changed;
+}
+
 OpResult move_to_plate(const MoveToPlate& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
 {
     if (!check_objects(model, op.objects, error))
@@ -618,6 +655,48 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
                 return op;
             }
         }
+    } else if (name == "instances.transform") {
+        TransformInstances op;
+        static const std::map<std::string, TransformInstances::Kind> kinds{{"move", TransformInstances::Kind::Move},
+                                                                           {"rotate", TransformInstances::Kind::Rotate},
+                                                                           {"scale", TransformInstances::Kind::Scale},
+                                                                           {"flatten", TransformInstances::Kind::Flatten}};
+        const auto kind = body.contains("kind") && body["kind"].is_string() ? kinds.find(body["kind"].get<std::string>()) : kinds.end();
+        const auto items = body.find("instances");
+        if (kind == kinds.end())
+            error = "\"kind\" is \"move\", \"rotate\", \"scale\" or \"flatten\".";
+        else if (items == body.end() || !items->is_array() || items->empty())
+            error = "\"instances\" is a list of {object, instance, matrix}.";
+        else {
+            op.kind = kind->second;
+            for (const json& entry : *items) {
+                int object = -1, instance = 0;
+                const auto m = entry.is_object() ? entry.find("matrix") : entry.end();
+                if (!entry.is_object() || !read_int(entry, "object", object, true, error) || !read_int(entry, "instance", instance, false, error))
+                    break;
+                if (object < 0 || instance < 0) {
+                    error = "Objects and instances are numbered from 0.";
+                    break;
+                }
+                if (m == entry.end() || !m->is_array() || m->size() != 16 ||
+                    !std::all_of(m->begin(), m->end(), [](const json& v) { return v.is_number(); })) {
+                    error = "\"matrix\" is 16 numbers, a 4×4 matrix by columns.";
+                    break;
+                }
+                TransformInstances::Item item;
+                item.object   = size_t(object);
+                item.instance = size_t(instance);
+                for (int i = 0; i < 16; ++i)
+                    item.matrix.matrix()(i % 4, i / 4) = (*m)[i].get<double>();
+                if (item.matrix.matrix().row(3) != Eigen::RowVector4d(0, 0, 0, 1)) {
+                    error = "\"matrix\" is affine: its last row is 0, 0, 0, 1.";
+                    break;
+                }
+                op.items.push_back(item);
+            }
+            if (error.empty())
+                return op;
+        }
     } else if (name == "plate.add") {
         return AddPlate{};
     } else if (name == "plate.delete") {
@@ -655,8 +734,46 @@ OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicP
         OpResult operator()(const RenameObject& op) { return rename_object(op, model, error); }
         OpResult operator()(const AddPlate&) { return add_plate(model, plates, config, error); }
         OpResult operator()(const DeletePlate& op) { return delete_plate(op, model, plates, config, error); }
+        OpResult operator()(const TransformInstances& op) { return transform_instances(op, model, error); }
     };
     return std::visit(Visitor{model, plates, config, error}, op);
+}
+
+std::string op_name(const ProjectOp& op)
+{
+    struct Visitor
+    {
+        std::string operator()(const DeleteObjects&) const { return "Delete Object"; }
+        std::string operator()(const CloneObjects&) const { return "Clone"; }
+        std::string operator()(const CenterObjects&) const { return "Center"; }
+        std::string operator()(const DropObjects&) const { return "Drop"; }
+        std::string operator()(const MirrorObjects&) const { return "Mirror object"; }
+        std::string operator()(const TransformInstance&) const { return "Set Position"; }
+        std::string operator()(const ArrangeObjects&) const { return "Arrange"; }
+        std::string operator()(const MoveToPlate&) const { return "Move to plate"; }
+        std::string operator()(const OrientObjects&) const { return "Orient"; }
+        std::string operator()(const SetInstances&) const { return "Set numbers of copies"; }
+        std::string operator()(const SplitObject&) const { return "Split to Objects"; }
+        std::string operator()(const SetPrintable&) const { return "Set Printable"; }
+        std::string operator()(const SetAutoDrop& op) const
+        {
+            return op.auto_drop ? "Set Selection Auto-Drop Enabled" : "Set Selection Auto-Drop Disabled";
+        }
+        std::string operator()(const RenameObject&) const { return "Rename"; }
+        std::string operator()(const AddPlate&) const { return "add partplate"; }
+        std::string operator()(const DeletePlate&) const { return "delete partplate"; }
+        std::string operator()(const TransformInstances& op) const
+        {
+            switch (op.kind) {
+            case TransformInstances::Kind::Move: return "Gizmo-Move";
+            case TransformInstances::Kind::Rotate: return "Gizmo-Rotate";
+            case TransformInstances::Kind::Scale: return "Gizmo-Scale";
+            case TransformInstances::Kind::Flatten: return "Gizmo-Place on Face";
+            }
+            return "";
+        }
+    };
+    return std::visit(Visitor{}, op);
 }
 
 }} // namespace Slic3r::Web

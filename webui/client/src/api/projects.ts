@@ -98,6 +98,19 @@ export function useProjectOp() {
   });
 }
 
+/** Undo, or with `redo` Redo, of the current project's last change; the server replies with the project after it. */
+export function useUndoRedo() {
+  return useMutation({
+    mutationFn: ({ id, redo }: { id: string; redo: boolean }) =>
+      unwrap(
+        redo
+          ? api.POST('/api/v1/projects/{id}/redo', { params: { path: { id } } })
+          : api.POST('/api/v1/projects/{id}/undo', { params: { path: { id } } }),
+      ),
+    onSuccess: setProject,
+  });
+}
+
 /** Replaces a plate's (from 0) layer codes; the server replies with the project after it. */
 export function useSetCustomGcodes() {
   return useMutation({

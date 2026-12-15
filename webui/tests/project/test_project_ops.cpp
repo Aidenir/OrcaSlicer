@@ -409,3 +409,89 @@ TEST_CASE("Deleting a plate moves the plates after it up and its objects off the
     CHECK(after["objects"][1]["instances"][0]["plate"] == 0);
     CHECK(apply(server, id, {{"op", "plate.delete"}, {"plate", 0}}) == OpStatus::Refused);
 }
+
+namespace {
+
+// A column-major 4×4 matrix of the instance's current transformation.
+json instance_matrix(const json& scene, size_t object, size_t instance = 0) { return scene["objects"][object]["instances"][instance]["transform"]; }
+
+} // namespace
+
+TEST_CASE("A gizmo's drag sets each instance's matrix and settles it as the gizmo does", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    json              m  = instance_matrix(scene(server, id), 0);
+    // Moved up by 30 mm: a move settles a floating instance onto the bed.
+    json up = m;
+    up[14]  = up[14].get<double>() + 30.;
+    CHECK(apply(server, id, {{"op", "instances.transform"}, {"kind", "move"}, {"instances", {{{"object", 0}, {"matrix", up}}}}}) ==
+          OpStatus::Changed);
+    CHECK(bbox(scene(server, id), 0)["min"][2].get<double>() == Approx(0.).margin(1e-6));
+
+    // Scaled to twice its size about its middle.
+    json twice = m;
+    for (int i : {0, 5, 10})
+        twice[i] = 2. * m[i].get<double>();
+    CHECK(apply(server, id, {{"op", "instances.transform"}, {"kind", "scale"}, {"instances", {{{"object", 0}, {"matrix", twice}}}}}) ==
+          OpStatus::Changed);
+    const json box = bbox(scene(server, id), 0);
+    CHECK(size(box, 0) == Approx(40.));
+    CHECK(box["min"][2].get<double>() == Approx(0.).margin(1e-6));
+
+    // A flat matrix, a bad kind, or a mirror by a rotation are refused.
+    json flat = m;
+    flat[10]  = 0.;
+    CHECK(apply(server, id, {{"op", "instances.transform"}, {"kind", "move"}, {"instances", {{{"object", 0}, {"matrix", flat}}}}}) ==
+          OpStatus::Refused);
+    json mirrored = m;
+    mirrored[0]   = -m[0].get<double>();
+    CHECK(apply(server, id, {{"op", "instances.transform"}, {"kind", "rotate"}, {"instances", {{{"object", 0}, {"matrix", mirrored}}}}}) ==
+          OpStatus::Refused);
+    std::string error;
+    CHECK_FALSE(Web::parse_op(json{{"op", "instances.transform"}, {"kind", "spin"}, {"instances", {{{"object", 0}, {"matrix", m}}}}}, error));
+    CHECK_FALSE(Web::parse_op(json{{"op", "instances.transform"}, {"kind", "move"}, {"instances", {{{"object", 0}, {"matrix", {1, 2}}}}}}, error));
+}
+
+TEST_CASE("Undo returns to the state before each change, and Redo makes it again", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    const json        imported = scene(server, id);
+    CHECK(imported["undo"] == "Load File");
+    CHECK(imported["redo"].is_null());
+
+    apply(server, id, {{"op", "object.rename"}, {"object", 0}, {"name", "Box"}});
+    apply(server, id, {{"op", "plate.add"}});
+    // A refused op makes no step.
+    apply(server, id, {{"op", "object.rename"}, {"object", 0}, {"name", ""}});
+    CHECK(scene(server, id)["undo"] == "add partplate");
+
+    std::string error;
+    CHECK(server.projects.undo(id, false, error) == OpStatus::Changed);
+    json now = scene(server, id);
+    CHECK(now["plates"].size() == 1);
+    CHECK(now["objects"][0]["name"] == "Box");
+    CHECK(now["undo"] == "Rename");
+    CHECK(now["redo"] == "add partplate");
+
+    CHECK(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["name"] == imported["objects"][0]["name"]);
+    CHECK(server.projects.undo(id, true, error) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["name"] == "Box");
+
+    // A new change drops what was undone.
+    apply(server, id, {{"op", "object.rename"}, {"object", 0}, {"name", "Cube"}});
+    CHECK(scene(server, id)["redo"].is_null());
+    CHECK(server.projects.undo(id, true, error) == OpStatus::Unchanged);
+
+    // Undo back past the import: the project is empty, and its mesh blob is released only then.
+    while (server.projects.undo(id, false, error) == OpStatus::Changed) {}
+    now = scene(server, id);
+    CHECK(now["objects"].empty());
+    CHECK(now["undo"].is_null());
+    CHECK(server.projects.undo(id, true, error) == OpStatus::Changed);
+    now = scene(server, id);
+    REQUIRE(now["objects"].size() == 1);
+    CHECK_FALSE(now["objects"][0]["volumes"][0]["mesh"].get<std::string>().empty());
+}

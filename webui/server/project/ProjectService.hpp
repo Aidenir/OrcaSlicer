@@ -64,6 +64,9 @@ public:
     // Applies one op to a project's model (ProjectOps.hpp). Each change is a new revision, which makes
     // the slices of its plates stale.
     OpStatus apply(const std::string& id, const ProjectOp& op, std::string& error);
+    // Undo (or with `redo`, Redo): returns the project to the state before its last change, or the
+    // last one undone. Each op, import and change of layer codes is one step; Unchanged when there is none.
+    OpStatus undo(const std::string& id, bool redo, std::string& error);
 
     // Replaces a plate's layer codes (the desktop's layer slider ticks, Model::plates_custom_gcodes),
     // as the desktop does when a tick is added, changed or deleted. A new revision, which makes only that
