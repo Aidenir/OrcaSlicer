@@ -1663,6 +1663,8 @@ components:
         filament:
           description: The filament the object prints with, from 1 (the object list's Fila. column).
           type: integer
+        profile: { type: array, items: { type: number } }
+        ears: { $ref: "#/components/schemas/EditRows" }
         ranges:
           type: array
           items:
@@ -1699,6 +1701,9 @@ components:
                     support_blocker,
                     support_enforcer,
                   ]
+              painting:
+                type: object
+                additionalProperties: { $ref: "#/components/schemas/EditRows" }
               mesh:
                 description: The hash of the volume's mesh blob (/api/v1/blobs/{hash}).
                 type: string
@@ -2242,12 +2247,65 @@ components:
       items:
         type: integer
         minimum: 0
+    EditRows:
+      type: array
+      items:
+        type: array
+        items: { type: number }
+    CalibrationOp:
+      description: Add a plate with flow samples or a tower using the first filament.
+      type: object
+      required: [op, kind]
+      properties:
+        op: { type: string, enum: [plate.calibrate] }
+        kind: { type: string, enum: [flow, fine, pressure, temperature, retraction] }
+        start: { type: number }
+        end: { type: number }
+        step: { type: number }
+    AdvancedEditOp:
+      type: object
+      required: [op, object, volume, action]
+      description: >
+        Edit a part using the first instance's world coordinates in mm.
+        Faces are mesh triangle / paint state pairs (0 clears). Points are x/y/radius.
+        A pin is u/v/radius/insertion depth/loose dowel in cyclic axes (Y/Z for X, Z/X for Y, X/Y for Z). Profile rows are z/layer height.
+      properties:
+        op: { type: string, enum: [object.edit] }
+        object: { type: integer, minimum: 0 }
+        volume: { type: integer, minimum: 0 }
+        action:
+          type: string
+          enum: [cut, paint, ears, layers, text, svg, repair, simplify, union, subtract, intersect]
+        height: { type: number }
+        axis: { type: integer, minimum: 0, maximum: 2 }
+        pins:
+          type: array
+          items:
+            type: array
+            items:
+              oneOf:
+                - { type: number }
+                - { type: boolean }
+        points: { $ref: "#/components/schemas/EditRows" }
+        profile: { $ref: "#/components/schemas/EditRows" }
+        faces: { $ref: "#/components/schemas/EditRows" }
+        channel: { type: string, enum: [support, seam, material, fuzzy] }
+        content: { type: string }
+        engrave: { type: boolean }
+        size: { type: number }
+        depth: { type: number }
+        point: { type: array, items: { type: number } }
+        face: { type: integer }
+        target: { type: integer }
+        other: { type: integer }
     ProjectOp:
       description: >
         One operation on a project's objects. Objects are named by their index in Project.objects and plates
         by their index, from 0; `plate` is the plate the user works on, which an op takes for an object that
         lies on no plate.
       oneOf:
+        - $ref: "#/components/schemas/CalibrationOp"
+        - $ref: "#/components/schemas/AdvancedEditOp"
         - $ref: "#/components/schemas/DeleteObjectsOp"
         - $ref: "#/components/schemas/CloneObjectsOp"
         - $ref: "#/components/schemas/CenterObjectsOp"
@@ -2275,6 +2333,8 @@ components:
       discriminator:
         propertyName: op
         mapping:
+          plate.calibrate: "#/components/schemas/CalibrationOp"
+          object.edit: "#/components/schemas/AdvancedEditOp"
           object.delete: "#/components/schemas/DeleteObjectsOp"
           object.clone: "#/components/schemas/CloneObjectsOp"
           object.center: "#/components/schemas/CenterObjectsOp"

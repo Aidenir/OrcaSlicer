@@ -1394,3 +1394,54 @@ test('checks LAN spools without printing and invalidates the result on a nozzle 
   });
   await expect(dialog.getByRole('alert')).toContainText('Wait for a current printer report');
 });
+
+test('advanced editing previews a fill locally and submits the two cube triangles together', async ({
+  page,
+}) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  const open = page.getByRole('button', { name: 'Edit model', exact: true });
+  await expect(open).toBeDisabled();
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Edit model' });
+  await expect(dialog.getByText('20.00 × 20.00 × 20.00')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Paint', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Tool' }).selectOption('1');
+  await dialog.locator('canvas').click();
+  await expect(dialog.getByText('2 edited triangles')).toBeVisible();
+  expect(server.ops).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toBeHidden();
+  expect(server.ops).toEqual([
+    {
+      op: 'object.edit',
+      action: 'paint',
+      channel: 'support',
+      object: 0,
+      volume: 0,
+      faces: expect.arrayContaining([
+        [expect.any(Number), 1],
+        [expect.any(Number), 1],
+      ]),
+    },
+  ]);
+});
+
+test('calibration creates a separate plate with the chosen tower settings', async ({ page }) => {
+  const server = await fakeServer(page);
+  await page.goto('/');
+  await page
+    .getByRole('toolbar', { name: 'Plate', exact: true })
+    .getByRole('button', { name: 'Calibration' })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Calibration' });
+  await dialog.getByRole('combobox').selectOption('temperature');
+  await dialog.getByRole('spinbutton', { name: /Start/ }).fill('220');
+  await dialog.getByRole('button', { name: 'Create plate' }).click();
+  await expect
+    .poll(() => server.ops)
+    .toEqual([{ op: 'plate.calibrate', kind: 'temperature', start: 220, end: 190, step: 5 }]);
+});

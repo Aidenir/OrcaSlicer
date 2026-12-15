@@ -1,0 +1,313 @@
+#include "ProjectOps.hpp"
+#include "libslic3r/Emboss.hpp"
+#include "libslic3r/NSVGUtils.hpp"
+#include "libslic3r/Utils.hpp"
+#include "libslic3r/Model.hpp"
+#include "libslic3r/Slicing.hpp"
+#include "libslic3r/MeshBoolean.hpp"
+#include "libslic3r/MeshRepair.hpp"
+#include "libslic3r/QuadricEdgeCollapse.hpp"
+#include "libslic3r/TriangleMeshSlicer.hpp"
+
+namespace Slic3r::Web {
+using nlohmann::json;
+namespace {
+void require(bool ok, const char* message)
+{
+    if (!ok)
+        throw std::invalid_argument(message);
+}
+
+double number(const json& value, double low, double high)
+{
+    require(value.is_number(), "Expected a number.");
+    double n = value.get<double>();
+    require(n >= low && n <= high, "Value out of range.");
+    return n;
+}
+
+int index_of(const json& value, size_t count)
+{
+    require(count && value.is_number_integer(), "Expected an index.");
+    return int(number(value, 0, count - 1));
+}
+
+// Only annotated faces travel with the scene. Split faces retain their subdivisions
+// on the server until the user explicitly paints over the parent triangle.
+struct PreviewSelector : TriangleSelector
+{
+    using TriangleSelector::TriangleSelector;
+    int state(int face) const
+    {
+        const auto& t = m_triangles[face];
+        return t.is_split() ? -1 : int(t.get_state());
+    }
+};
+
+const std::map<std::string, FacetsAnnotation ModelVolume::*> channels{{"support", &ModelVolume::supported_facets},
+                                                                      {"seam", &ModelVolume::seam_facets},
+                                                                      {"fuzzy", &ModelVolume::fuzzy_skin_facets},
+                                                                      {"material", &ModelVolume::mmu_segmentation_facets}};
+void emboss(ModelObject& obj, ModelVolume& part, const json& args)
+{
+    bool svg      = args.at("action") == "svg";
+    bool recessed = args.at("engrave").get<bool>();
+    auto content  = args.at("content").get<std::string>();
+    require(!content.empty() && content.size() <= (svg ? 262144 : 256), "Empty or oversized artwork.");
+    double size = number(args.at("size"), 0.5, 500);
+    EmbossShape shape;
+    shape.projection.depth = number(args.at("depth"), 0.1, 50) + 0.05;
+    std::optional<TextConfiguration> text;
+    if (svg) {
+        auto image = Slic3r::nsvgParse(content);
+        require(image && image->shapes, "Cannot read SVG paths.");
+        shape.shapes_with_ids = create_shape_with_ids(*image, NSVGLineParams(0.01));
+        auto height           = get_extents(shape.shapes_with_ids).size().y();
+        require(height > 0, "Empty SVG.");
+        shape.scale               = size / height;
+        shape.svg_file            = EmbossShape::SvgFile{};
+        shape.svg_file->file_data = std::make_shared<std::string>(content);
+        shape.svg_file->image     = std::move(image);
+    } else {
+        text.emplace();
+        text->text  = content;
+        auto& style = text->style;
+        style.prop  = FontProp(float(size));
+        style.name  = "HarmonyOS Sans";
+        style.path  = "HarmonyOS_Sans_SC_Regular.ttf";
+        style.type  = EmbossStyle::Type::file_path;
+        Emboss::FontFileWithCache font;
+        font.font_file = Emboss::create_font_file((resources_dir() + "/fonts/" + style.path).c_str());
+        require(bool(font.font_file), "Font unavailable.");
+        font.cache  = std::make_shared<Emboss::Glyphs>();
+        shape.scale = Emboss::get_text_shape_scale(style.prop, *font.font_file);
+        auto healed = Emboss::text2shapes(font, content.c_str(), style.prop);
+        require(!healed.expolygons.empty(), "No printable text.");
+        shape.shapes_with_ids.push_back({0, std::move(healed.expolygons), healed.is_healed});
+    }
+    center(shape.shapes_with_ids);
+    auto outlines = union_with_delta(shape, 0.001 / shape.scale, 10);
+    require(!outlines.empty(), "No printable outlines.");
+    Emboss::ProjectScale projection(std::make_unique<Emboss::ProjectZ>(shape.projection.depth / shape.scale), shape.scale);
+    TriangleMesh mesh(Emboss::polygons2model(outlines, projection));
+    require(!mesh.empty(), "Cannot extrude artwork.");
+    const auto& point = args.at("point");
+    Vec3d anchor(number(point.at(0), -10000, 10000), number(point.at(1), -10000, 10000), number(point.at(2), -10000, 10000));
+    const auto& face     = part.mesh().its.indices[index_of(args.at("face"), part.mesh().facets_count())];
+    const auto& vertices = part.mesh().its.vertices;
+    Transform3d world    = obj.instances.front()->get_matrix() * part.get_matrix();
+    Vec3d normal         = (world.linear().inverse().transpose() *
+                            (vertices[face[1]] - vertices[face[0]]).cross(vertices[face[2]] - vertices[face[0]]).cast<double>())
+                               .normalized();
+    require(normal.allFinite() && normal.squaredNorm() > 0, "Invalid face.");
+    Transform3d local = obj.instances.front()->get_matrix().inverse() * Eigen::Translation3d(anchor) *
+                        Eigen::Quaterniond::FromTwoVectors(Vec3d::UnitZ(), normal) *
+                        Eigen::Translation3d(0, 0, recessed ? 0.05 - shape.projection.depth : -0.05);
+    auto* volume      = obj.add_volume(std::move(mesh), recessed ? ModelVolumeType::NEGATIVE_VOLUME : ModelVolumeType::MODEL_PART, false);
+    volume->set_transformation(local);
+    volume->name               = svg ? "SVG" : content;
+    volume->emboss_shape       = std::move(shape);
+    volume->text_configuration = std::move(text);
+    obj.invalidate_bounding_box();
+}
+
+void replace_mesh(ModelObject& obj, ModelVolume& part, TriangleMesh mesh)
+{
+    require(mesh.facets_count() >= 4, "The operation left no solid.");
+    auto paint = part.save_painting();
+    part.set_mesh(std::move(mesh));
+    part.restore_painting(paint);
+    part.calculate_convex_hull();
+    part.invalidate_convex_hull_2d();
+    part.set_new_unique_id();
+    obj.invalidate_bounding_box();
+    const auto profile = obj.layer_height_profile.get();
+    if (profile.size() >= 2 && std::abs(profile[profile.size() - 2] - obj.instance_bounding_box(0).size().z()) > 0.001)
+        obj.layer_height_profile.clear();
+    obj.ensure_on_bed();
+}
+
+void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
+{
+    require(!part.emboss_shape && !obj.is_cut(), "Cut a plain model part.");
+    require(obj.volumes.size() == 1 && obj.instances.size() == 1, "Cut requires a single part and instance.");
+    TriangleMesh mesh = part.mesh();
+    auto* instance    = obj.instances.front();
+    const int axis    = index_of(args.value("axis", json(2)), 3);
+    Transform3d align = Transform3d::Identity();
+    // Rotate the cut axis into Z. Connector coordinates use the other two axes in cyclic order.
+    align.linear().row(0) = Vec3d::Unit((axis + 1) % 3).transpose();
+    align.linear().row(1) = Vec3d::Unit((axis + 2) % 3).transpose();
+    align.linear().row(2) = Vec3d::Unit(axis).transpose();
+    Transform3d world     = align * instance->get_matrix() * part.get_matrix();
+    mesh.transform(world, true);
+    auto box          = mesh.bounding_box();
+    const auto bounds = obj.instance_bounding_box(0);
+    double z          = box.min.z() + number(args.at("height"), 0.01, box.size().z() - 0.01);
+    indexed_triangle_set top, bottom;
+    cut_mesh(mesh.its, z, &top, &bottom);
+    require(!top.indices.empty() && !bottom.indices.empty(), "Plane misses the part.");
+    TriangleMesh upper(std::move(top)), lower(std::move(bottom));
+    const auto& pins = args.at("pins");
+    require(pins.is_array() && pins.size() <= 16, "At most 16 connectors.");
+    for (const auto& pin : pins) {
+        double x      = number(pin.at(0), box.min.x(), box.max.x());
+        double y      = number(pin.at(1), box.min.y(), box.max.y());
+        double r      = number(pin.at(2), 0.25, 50);
+        double h      = number(pin.at(3), 0.25, std::min(z - box.min.z(), box.max.z() - z) - 0.25);
+        bool loose    = pin.at(4).get<bool>();
+        auto cylinder = [&](double radius, double depth) {
+            TriangleMesh m = make_cylinder(radius, depth, PI / 24);
+            m.translate(x, y, z - depth / 2);
+            return m;
+        };
+        auto socket   = cylinder(r + 0.15, 2 * h + 0.4);
+        double before = upper.volume();
+        MeshBoolean::cgal::minus(upper, socket);
+        require(upper.volume() < before - 0.01, "Connector misses upper part.");
+        before = lower.volume();
+        if (loose)
+            MeshBoolean::cgal::minus(lower, socket);
+        else
+            MeshBoolean::cgal::plus(lower, cylinder(r, 2 * h));
+        require(loose ? lower.volume() < before - 0.01 : lower.volume() < before + 1.99 * PI * r * r * h, "Connector misses lower part.");
+    }
+    upper.transform(world.inverse(), true);
+    lower.transform(world.inverse(), true);
+    require(upper.facets_count() >= 4 && lower.facets_count() >= 4, "Invalid cut.");
+    auto* other = model.add_object(obj);
+    other->brim_points.clear();
+    other->name += " (upper)";
+    other->instances.front()->set_offset(instance->get_offset() + Vec3d(bounds.size().x() + 5, 0, 0));
+    replace_mesh(*other, *other->volumes.front(), std::move(upper));
+    replace_mesh(obj, part, std::move(lower));
+    for (auto* piece : {&obj, other})
+        piece->translate_instances(-piece->min_z() * Vec3d::UnitZ());
+    double x = bounds.min.x();
+    for (const auto& pin : pins) {
+        if (!pin[4].get<bool>())
+            continue;
+        double r = pin[2], h = pin[3];
+        auto* dowel = model.add_object("Dowel", "", make_cylinder(r, 2 * h, PI / 24));
+        dowel->add_instance()->set_offset(Vec3d(x + r, bounds.max.y() + r + 5, h));
+        dowel->ensure_on_bed();
+        x += 2 * r + 5;
+    }
+}
+} // namespace
+
+json painting(const ModelVolume& part)
+{
+    json result = json::object();
+    for (const auto& [key, member] : channels) {
+        const auto& data = (part.*member).get_data();
+        if (data.triangles_to_split.empty())
+            continue;
+        PreviewSelector selector(part.mesh());
+        selector.deserialize(data);
+        for (const auto& item : data.triangles_to_split)
+            result[key].push_back({item.triangle_idx, selector.state(item.triangle_idx)});
+    }
+    return result;
+}
+
+OpResult advanced_edit(const AdvancedEdit& edit, Model& model, const DynamicPrintConfig& config, int filaments, std::string& error)
+{
+    try {
+        const auto& a = edit.args;
+        auto& obj     = *model.objects[index_of(a.at("object"), model.objects.size())];
+        int i         = index_of(a.at("volume"), obj.volumes.size());
+        auto& part    = *obj.volumes[i];
+        require(part.is_model_part() && !obj.instances.empty(), "Select a model part.");
+        auto action = a.at("action").get<std::string>();
+        if (action == "paint") {
+            auto channel = a.at("channel").get<std::string>();
+            require(channels.count(channel), "Unknown paint channel.");
+            auto& annotation = part.*channels.at(channel);
+            TriangleSelector selector(part.mesh());
+            selector.deserialize(annotation.get_data());
+            const auto& faces = a.at("faces");
+            require(faces.is_array() && !faces.empty() && faces.size() <= part.mesh().facets_count(), "Invalid stroke.");
+            int limit = channel == "material" ? std::min(filaments, int(EnforcerBlockerType::ExtruderMax)) : 2;
+            for (const auto& face : faces)
+                selector.set_facet(index_of(face.at(0), part.mesh().facets_count()), EnforcerBlockerType(index_of(face.at(1), limit + 1)));
+            if (!annotation.set(selector))
+                return OpResult::Unchanged;
+        } else if (action == "ears") {
+            const auto& points = a.at("points");
+            require(points.is_array() && points.size() <= 500, "Invalid ear count.");
+            BrimPoints ears;
+            auto inverse = obj.instances.front()->get_matrix().inverse();
+            for (const auto& p : points) {
+                Vec3d world(number(p.at(0), -10000, 10000), number(p.at(1), -10000, 10000), 0);
+                ears.emplace_back((inverse * world).cast<float>(), number(p.at(2), 0.25, 50));
+            }
+            obj.brim_points = std::move(ears);
+            obj.config.set_key_value("brim_type", new ConfigOptionEnum<BrimType>(obj.brim_points.empty() ? btNoBrim : btPainted));
+        } else if (action == "layers") {
+            const auto& profile = a.at("profile");
+            require(profile.is_array() && profile.size() <= 500, "Invalid profile.");
+            if (profile.empty())
+                obj.layer_height_profile.clear();
+            else {
+                double height = obj.instance_bounding_box(0).size().z();
+                double first  = config.opt_float("initial_layer_print_height");
+                require(height > first, "Too short for a layer profile.");
+                std::vector<double> data{0, first, first, first};
+                const double min_height = Slicing::min_layer_height_from_nozzle(config, 1);
+                const double max_height = Slicing::max_layer_height_from_nozzle(config, 1);
+                for (const auto& p : profile) {
+                    double z = number(p.at(0), data[data.size() - 2], height);
+                    data.push_back(z);
+                    data.push_back(number(p.at(1), min_height, max_height));
+                }
+                if (data[data.size() - 2] < height)
+                    data.insert(data.end(), {height, data.back()});
+                obj.layer_height_profile.set(std::move(data));
+            }
+        } else if (action == "cut")
+            cut(model, obj, part, a);
+        else if (action == "svg" || action == "text")
+            emboss(obj, part, a);
+        else {
+            require(!part.emboss_shape, "Mesh operations require a plain part.");
+            TriangleMesh mesh = part.mesh();
+            int remove        = -1;
+            if (action == "simplify") {
+                indexed_triangle_set its = mesh.its;
+                its_quadric_edge_collapse(its, unsigned(number(a.at("target"), 4, mesh.facets_count() - 1)));
+                mesh = TriangleMesh(std::move(its));
+            } else if (action == "repair") {
+                MeshRepairStats stats;
+                if (!repair_mesh(mesh, &stats, &error))
+                    return OpResult::Refused;
+                if (!stats.modified)
+                    return OpResult::Unchanged;
+            } else {
+                remove = index_of(a.at("other"), obj.volumes.size());
+                require(i != remove, "Choose another part.");
+                const auto& tool = *obj.volumes[remove];
+                TriangleMesh rhs = tool.mesh();
+                rhs.transform(Transform3d(part.get_matrix().inverse() * tool.get_matrix()), true);
+                if (action == "union")
+                    MeshBoolean::cgal::plus(mesh, rhs);
+                else if (action == "subtract")
+                    MeshBoolean::cgal::minus(mesh, rhs);
+                else if (action == "intersect")
+                    MeshBoolean::cgal::intersect(mesh, rhs);
+                else
+                    throw std::invalid_argument("Unknown edit.");
+            }
+            replace_mesh(obj, part, std::move(mesh));
+            if (remove >= 0) {
+                obj.delete_volume(remove);
+                obj.ensure_on_bed();
+            }
+        }
+        return OpResult::Changed;
+    } catch (const std::exception& e) {
+        error = e.what();
+        return OpResult::Refused;
+    }
+}
+} // namespace Slic3r::Web

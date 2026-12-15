@@ -10,6 +10,8 @@ add_library(orca_web_project STATIC
     ObjectOps.hpp
     PlateLayout.cpp
     PlateLayout.hpp
+    AdvancedEdit.cpp
+    Calibration.cpp
     ProjectOps.cpp
     ProjectOps.hpp
     ProjectService.cpp

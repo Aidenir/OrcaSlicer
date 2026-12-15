@@ -1,4 +1,5 @@
 #include "ProjectService.hpp"
+#include "Calibration.hpp"
 
 #include "BlobStore.hpp"
 #include "CustomGCodes.hpp"
@@ -124,6 +125,7 @@ struct Snapshot
     int         plates = 1;
     Model       model;
     std::map<int, ModelConfig> plate_settings;
+    Towers towers;
     std::map<int, std::string> plate_names;
 };
 
@@ -139,13 +141,14 @@ struct ProjectService::Project
     int         plates         = 1;
     Model       model;
     std::map<int, ModelConfig> plate_settings;
+    Towers towers;
     std::map<int, std::string> plate_names; // PartPlate::m_name, of the plates that have one
     // The mesh blob of each mesh the model holds, by mesh; holding the mesh keeps its address unique.
     std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
     std::vector<Snapshot> undo, redo; // the oldest first
     std::mutex mutex; // all of the above but id
 
-    Snapshot snapshot(std::string step) const { return {std::move(step), name, plates, model, plate_settings, plate_names}; }
+    Snapshot snapshot(std::string step) const { return {std::move(step), name, plates, model, plate_settings, towers, plate_names}; }
     // A change was made from `before`: it becomes an undo step, and what was undone can no longer be redone.
     void push_undo(Snapshot before)
     {
@@ -160,6 +163,7 @@ struct ProjectService::Project
         plates = to.plates;
         model  = std::move(to.model);
         plate_settings = std::move(to.plate_settings);
+        towers = std::move(to.towers);
         plate_names    = std::move(to.plate_names);
     }
 };
@@ -568,6 +572,7 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                                {"type", volume_type(v->type())},
                                {"mesh", mesh == project->meshes.end() ? std::string() : mesh->second.second},
                                {"transform", matrix(v->get_matrix())},
+                               {"painting", painting(*v)},
                                {"extruder", v->extruder_id()},
                                // the object list's filament: the volume's own, or 0 for the object's
                                {"filament", v->config.has("extruder") ? v->config.extruder() : 0}});
@@ -595,12 +600,19 @@ std::optional<json> ProjectService::scene(const std::string& id) const
         for (const ModelVolume* v : object->volumes)
             if (v->is_model_part())
                 unscaled.merge(v->mesh().transformed_bounding_box(v->get_matrix()));
+        json ears = json::array();
+        if (!object->instances.empty()) for (const auto& ear : object->brim_points) {
+            Vec3d p = object->instances.front()->get_matrix() * ear.pos.cast<double>();
+            ears.push_back({p.x(), p.y(), ear.head_front_radius});
+        }
         json ranges = json::array();
         for (const auto& [bounds, settings] : object->layer_config_ranges)
             ranges.push_back({bounds.first, bounds.second});
         objects.push_back({{"id", object->id().id},
                            {"ranges", ranges},
                            {"size", vec3(unscaled.defined ? unscaled.size() : Vec3d::Zero())},
+                           {"profile", object->layer_height_profile.get()},
+                           {"ears", ears},
                            {"name", object->name},
                            {"auto_drop", object->auto_drop},
                            {"filament", object_filament(*object)},
@@ -808,8 +820,18 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
         changed(*project, false);
         return OpStatus::Changed;
     }
-    switch (apply_op(op, project->model, plates, config, error)) {
-    case OpResult::Refused: return OpStatus::Refused;
+    if (const auto* calibration = std::get_if<Calibrate>(&op)) {
+        try {
+            generate_calibration(*calibration,project->model,plates,project->towers,config);
+        } catch (const std::exception& e) {
+            error = e.what();
+            project->restore(before);
+            return OpStatus::Refused;
+        }
+    } else switch (apply_op(op, project->model, plates, config, error)) {
+    case OpResult::Refused:
+        if (std::holds_alternative<AdvancedEdit>(op)) project->restore(before);
+        return OpStatus::Refused;
     case OpResult::Ask: return OpStatus::Ask;
     case OpResult::Unchanged: return OpStatus::Unchanged;
     case OpResult::Changed: break;
@@ -855,7 +877,7 @@ ProjectService::OpStatus ProjectService::undo(const std::string& id, bool redo, 
 }
 
 bool ProjectService::plate_model(const std::string& id, int plate, Model& out, uint64_t& revision, std::string& error,
-                                 uint64_t* model_revision, DynamicPrintConfig* overrides) const
+                                 uint64_t* model_revision, DynamicPrintConfig* overrides, Calib_Params* calibration) const
 {
     const auto project = find(id);
     if (!project) {
@@ -891,6 +913,16 @@ bool ProjectService::plate_model(const std::string& id, int plate, Model& out, u
     for (size_t o = out.objects.size(); o-- > 0;)
         if (out.objects[o]->instances.empty())
             out.delete_object(o);
+    if (calibration) *calibration = Calib_Params{};
+    for (const auto* obj : out.objects) {
+        auto it = project->towers.find(obj->id().id);
+        if (it == project->towers.end()) continue;
+        if (out.objects.size()!=1 || obj->instances.size()!=1 || obj->volumes.size()!=1 || object_filament(*obj)!=1 || obj->volumes.front()->extruder_id()>1) {
+            error="Keep a calibration tower alone on its plate with filament 1.";
+            return false;
+        }
+        if (calibration) *calibration=it->second;
+    }
     if (out.objects.empty()) {
         error = "Plate " + std::to_string(plate + 1) + " is empty.";
         return false;

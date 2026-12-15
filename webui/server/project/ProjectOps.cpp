@@ -655,6 +655,8 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
         return std::nullopt;
     }
     const std::string name = body["op"].get<std::string>();
+    if (name == "plate.calibrate") return Calibrate{body};
+    if (name == "object.edit") return AdvancedEdit{body};
     if (name == "object.delete") {
         DeleteObjects op;
         if (read_objects(body, op.objects, error))
@@ -923,6 +925,8 @@ OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicP
         OpResult operator()(const MoveToPlate& op) { return move_to_plate(op, model, plates, config, error); }
         OpResult operator()(const OrientObjects& op) { return orient_objects(op, model, plates, config, error); }
         OpResult operator()(const SetInstances& op) { return set_instances(op, model, config, error); }
+        OpResult operator()(const Calibrate&) { return OpResult::Refused; } // ProjectService stores the tower parameters
+        OpResult operator()(const AdvancedEdit& op) { return advanced_edit(op, model, config, filament_count(config), error); }
         OpResult operator()(const SplitObject& op) { return split_to_objects(op, model, error); }
         OpResult operator()(const SetPrintable& op) { return set_printable(op, model, error); }
         OpResult operator()(const SetAutoDrop& op) { return set_auto_drop(op, model, error); }
@@ -958,6 +962,8 @@ std::string op_name(const ProjectOp& op)
         std::string operator()(const MoveToPlate&) const { return "Move to plate"; }
         std::string operator()(const OrientObjects&) const { return "Orient"; }
         std::string operator()(const SetInstances&) const { return "Set numbers of copies"; }
+        std::string operator()(const Calibrate&) const { return "Calibration"; }
+        std::string operator()(const AdvancedEdit&) const { return "Edit model"; }
         std::string operator()(const SplitObject&) const { return "Split to Objects"; }
         std::string operator()(const SetPrintable&) const { return "Set Printable"; }
         std::string operator()(const SetAutoDrop& op) const

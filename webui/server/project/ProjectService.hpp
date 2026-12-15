@@ -18,6 +18,7 @@
 namespace Slic3r {
 
 class Model;
+struct Calib_Params;
 class DynamicPrintConfig;
 
 namespace Web {
@@ -88,7 +89,7 @@ public:
     // project's revision, and the revision of its objects alone (`model_revision`), which layer codes
     // do not change.
     bool plate_model(const std::string& id, int plate, Model& out, uint64_t& revision, std::string& error,
-                     uint64_t* model_revision = nullptr, DynamicPrintConfig* overrides = nullptr) const;
+                     uint64_t* model_revision = nullptr, DynamicPrintConfig* overrides = nullptr, Calib_Params* calibration = nullptr) const;
     std::optional<uint64_t> revision(const std::string& id) const;
     std::optional<uint64_t> model_revision(const std::string& id) const;
     nlohmann::json settings(const std::string& id, const nlohmann::json& request);

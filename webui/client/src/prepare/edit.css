@@ -1,0 +1,136 @@
+.edit-model {
+  width: min(980px, 94vw);
+  max-height: 94vh;
+}
+.edit-model .dialog-header,
+.edit-model nav,
+.edit-model label,
+.profile-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.edit-model .dialog-header select {
+  max-width: 60%;
+}
+.edit-model nav {
+  padding: 0 14px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--orca-separator-strong);
+}
+.edit-model nav button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: inherit;
+  background: transparent;
+  padding: 10px 6px;
+  cursor: pointer;
+}
+.edit-model nav button[aria-pressed='true'] {
+  color: var(--orca-accent);
+  border-color: currentColor;
+  font-weight: 600;
+}
+.edit-body {
+  display: grid;
+  grid-template-columns: 1fr minmax(255px, 31%);
+  height: clamp(340px, 56vh, 620px);
+}
+.edit-view {
+  background: linear-gradient(145deg, #edf2f5, #c5d3dc);
+  min-width: 0;
+  position: relative;
+}
+.edit-view canvas {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  cursor: crosshair;
+  touch-action: none;
+}
+.edit-view small {
+  position: absolute;
+  left: 16px;
+  bottom: 12px;
+  color: #374854;
+  pointer-events: none;
+}
+.edit-model aside {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  overflow: auto;
+}
+.edit-model aside > strong:first-child {
+  font-size: 17px;
+}
+.edit-model aside p {
+  line-height: 1.55;
+  margin: 0;
+}
+.edit-model [role='alert'] {
+  color: #cc4433;
+}
+.edit-model input,
+.edit-model select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px;
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 4px;
+  background: var(--orca-window-bg);
+  color: inherit;
+  accent-color: var(--orca-accent);
+}
+.edit-model label input[type='number'] {
+  width: 90px;
+}
+.edit-model label select {
+  max-width: 62%;
+}
+.edit-model output {
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+}
+.edit-model footer span {
+  margin-right: auto;
+  align-self: center;
+}
+@media (max-width: 680px) {
+  .edit-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 48% 52%;
+    height: 60vh;
+  }
+}
+.calibration {
+  width: min(410px, 94vw);
+}
+.calibration section {
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+.calibration section p {
+  margin: 0;
+  line-height: 1.55;
+}
+.calibration label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.calibration input,
+.calibration select {
+  padding: 6px;
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 4px;
+  background: var(--orca-window-bg);
+  color: inherit;
+  width: 66%;
+}
+.calibration [role='alert'] {
+  color: #cc4433;
+}

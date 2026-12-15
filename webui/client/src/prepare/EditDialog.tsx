@@ -1,0 +1,574 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Vector3 } from 'three';
+import type { ModelObject, ProjectOp } from '../api/projects';
+import type { components } from '../api/schema.gen';
+import { useT } from '../i18n/store';
+import { editScene, type Hit } from './editScene';
+import './edit.css';
+
+const emptyPaint: number[][] = [];
+type Edit = components['schemas']['AdvancedEditOp'];
+type Channel = NonNullable<Edit['channel']>;
+type Props = {
+  model: ModelObject;
+  index: number;
+  colors: readonly string[];
+  filaments: readonly string[];
+  busy: boolean;
+  error?: string;
+  close: () => void;
+  apply: (op: ProjectOp) => void;
+};
+const tools = ['Measure', 'Cut', 'Paint', 'Emboss', 'Mesh', 'Brim ears', 'Layer height'] as const;
+type Tool = (typeof tools)[number];
+
+export function EditDialog(props: Props) {
+  const { t } = useT();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [volume, setVolume] = useState(() => props.model.volumes.findIndex((v) => v.type === 'part'));
+  const [tool, setTool] = useState<Tool>('Measure');
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      className="clone-dialog edit-model"
+      ref={dialog}
+      onClose={props.close}
+      aria-label={t('Edit model')}
+    >
+      <header className="dialog-header">
+        <h2>{t('Edit model')}</h2>
+        <select aria-label={t('Part')} value={volume} onChange={(e) => setVolume(+e.target.value)}>
+          {props.model.volumes.map(
+            (v, i) =>
+              v.type === 'part' && (
+                <option key={i} value={i}>
+                  {v.name || props.model.name}
+                </option>
+              ),
+          )}
+        </select>
+      </header>
+      <nav>
+        {tools.map((name) => (
+          <button type="button" key={name} onClick={() => setTool(name)} aria-pressed={name === tool}>
+            {t(name)}
+          </button>
+        ))}
+      </nav>
+      <Workspace key={volume} {...props} volume={volume} tool={tool} />
+    </dialog>
+  );
+}
+
+function Workspace({
+  model,
+  index,
+  colors,
+  filaments,
+  busy,
+  error,
+  close,
+  apply,
+  tool,
+  volume,
+}: Props & { volume: number; tool: Tool }) {
+  const { t } = useT();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [scene, setScene] = useState<Awaited<ReturnType<typeof editScene>>>();
+  const [failure, setFailure] = useState('');
+  const part = model.volumes[volume]!;
+  const box = model.instances[0]!.bbox;
+  const height = box.max[2]! - box.min[2]!;
+  const [axis, setAxis] = useState(2);
+  const [snap, setSnap] = useState(false);
+  const cutSpan = box.max[axis]! - box.min[axis]!;
+  const [z, setZ] = useState(Number((height / 2).toFixed(2)));
+  const [radius, setRadius] = useState(2);
+  const [depth, setDepth] = useState(3);
+  const [loose, setLoose] = useState(false);
+  const [pins, setPins] = useState<NonNullable<Edit['pins']>>([]);
+  const [ears, setEars] = useState(model.ears ?? []);
+  const [profile, setProfile] = useState<number[][]>(() => {
+    const p = model.profile ?? [];
+    return Array.from({ length: Math.max(0, p.length / 2 - 2) }, (_, i) => [p[4 + i * 2]!, p[5 + i * 2]!]);
+  });
+  const [channel, setChannel] = useState<Channel>('support');
+  const [state, setState] = useState(1);
+  const [fill, setFill] = useState(false);
+  const [changes, setChanges] = useState(new Map<number, number>());
+  const [points, setPoints] = useState<Vector3[]>([]);
+  const [anchor, setAnchor] = useState<Hit>();
+  const [text, setText] = useState('Orca');
+  const [svg, setSvg] = useState('');
+  const [useSvg, setUseSvg] = useState(false);
+  const [size, setSize] = useState(6);
+  const [relief, setRelief] = useState(1);
+  const [engrave, setEngrave] = useState(false);
+  const [mode, setMode] = useState<'simplify' | 'repair' | 'union' | 'subtract' | 'intersect'>('simplify');
+  const [target, setTarget] = useState(4);
+  const [other, setOther] = useState(volume === 0 ? 1 : 0);
+  const pick = useEffectEvent((hit: Hit, select: (radius: number, fill: boolean) => number[]) => {
+    const { x, y } = hit.point;
+    if (tool === 'Measure') setPoints((old) => (old.length === 3 ? [hit.point] : [...old, hit.point]));
+    if (tool === 'Emboss') setAnchor(hit);
+    if (tool === 'Cut')
+      setPins((old) => [
+        ...old,
+        [
+          hit.point.getComponent((axis + 1) % 3),
+          hit.point.getComponent((axis + 2) % 3),
+          radius,
+          depth,
+          loose,
+        ],
+      ]);
+    if (tool === 'Brim ears') setEars((old) => [...old, [x, y, radius]]);
+    if (tool === 'Paint') {
+      const selected = select(radius, fill);
+      setChanges((old) => {
+        const next = new Map(old);
+        for (const face of selected) next.set(face, state);
+        return next;
+      });
+    }
+  });
+  useEffect(() => {
+    const abort = new AbortController();
+    editScene(canvas.current!, model, volume, abort.signal, (hit, select) => pick(hit, select))
+      .then((view) => {
+        if (!view || abort.signal.aborted) return;
+        setScene(view);
+        setTarget(Math.max(4, Math.floor(view.faces / 2)));
+      })
+      .catch((e: Error) => setFailure(e.message));
+    return () => abort.abort();
+  }, [model, volume]);
+  const painted = part.painting?.[channel] ?? emptyPaint;
+  useEffect(() => {
+    if (!scene) return;
+    const palette = new Map<number, string>();
+    if (tool === 'Paint') {
+      for (const [f, s] of [...painted, ...changes]) {
+        if (!s) palette.delete(f!);
+        else
+          palette.set(
+            f!,
+            s < 0
+              ? '#ab77d7'
+              : channel === 'material'
+                ? (colors[s - 1] ?? '#68c2ee')
+                : s === 1
+                  ? '#18ce8f'
+                  : '#fc6255',
+          );
+      }
+    }
+    const markers =
+      tool === 'Measure'
+        ? points
+        : tool === 'Emboss' && anchor
+          ? [anchor.point]
+          : tool === 'Cut'
+            ? pins.map((p) =>
+                new Vector3()
+                  .setComponent(axis, box.min[axis]! + z)
+                  .setComponent((axis + 1) % 3, Number(p[0]))
+                  .setComponent((axis + 2) % 3, Number(p[1])),
+              )
+            : tool === 'Brim ears'
+              ? ears.map((p) => new Vector3(p[0], p[1], 0))
+              : [];
+    scene.preview({
+      markers,
+      radii:
+        tool === 'Cut' ? pins.map((p) => Number(p[2])) : tool === 'Brim ears' ? ears.map((p) => p[2]!) : [],
+      snap: tool === 'Measure' && snap,
+      axis: tool === 'Cut' ? axis : 2,
+      colors: palette,
+      plane: tool === 'Cut' ? z : undefined,
+      connect: tool === 'Measure',
+      brush: tool === 'Paint' && !fill,
+    });
+  }, [scene, changes, channel, colors, painted, tool, points, pins, ears, z, box, anchor, fill, axis, snap]);
+  const field = (
+    label: string,
+    value: number,
+    set: (n: number) => void,
+    min = 0.1,
+    max = 500,
+    step = 0.1,
+  ) => (
+    <label>
+      {t(label)}
+      <input
+        type="number"
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(e) => set(+e.target.value)}
+      />
+    </label>
+  );
+  const reset = (label: string, action: () => void) => (
+    <button type="button" className="dialog-button" onClick={action}>
+      {t(label)}
+    </button>
+  );
+  const base = { op: 'object.edit' as const, object: index, volume };
+  let edit: Edit | undefined;
+  let valid = true;
+  let panel;
+  const dims = scene?.bounds.getSize(new Vector3());
+  const [a, b, c] = points;
+  switch (tool) {
+    case 'Measure':
+      panel = (
+        <>
+          <p>{t('Pick two points for distance or three for an angle.')}</p>
+          <label>
+            {t('Snap to nearest vertex')}
+            <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />
+          </label>
+          <strong>{t('Dimensions')} · mm</strong>
+          <output>
+            {dims
+              ?.toArray()
+              .map((n) => n.toFixed(2))
+              .join(' × ')}
+          </output>
+          {a && b && (
+            <>
+              <strong>{t('Distance')}</strong>
+              <output>{a.distanceTo(b).toFixed(3)} mm</output>
+              <span>Δ X / Y / Z</span>
+              <output>
+                {b
+                  .clone()
+                  .sub(a)
+                  .toArray()
+                  .map((n) => n.toFixed(2))
+                  .join(' / ')}
+              </output>
+            </>
+          )}
+          {a && b && c && (
+            <output>{((a.clone().sub(b).angleTo(c.clone().sub(b)) * 180) / Math.PI).toFixed(2)}°</output>
+          )}
+          {reset('Reset', () => setPoints([]))}
+        </>
+      );
+      break;
+    case 'Cut':
+      edit = { ...base, action: 'cut', height: z, pins, axis };
+      valid = model.volumes.length === 1 && model.instances.length === 1;
+      panel = valid ? (
+        <>
+          <label>
+            {t('Cut axis')}
+            <select
+              value={axis}
+              onChange={(e) => {
+                const i = +e.target.value;
+                setAxis(i);
+                setPins([]);
+                setZ(Number(((box.max[i]! - box.min[i]!) / 2).toFixed(2)));
+              }}
+            >
+              {['X', 'Y', 'Z'].map((a, i) => (
+                <option key={i} value={i}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          </label>
+          {field('Cut height (mm)', z, setZ, 0.01, cutSpan - 0.01, 0.01)}
+          <input
+            aria-label={t('Cut plane')}
+            type="range"
+            min={0.01}
+            max={cutSpan - 0.01}
+            step={0.01}
+            value={z}
+            onChange={(e) => setZ(+e.target.value)}
+          />
+          <p>{t('Click the part to project a connector onto the cut plane.')}</p>
+          {field('Radius (mm)', radius, setRadius, 0.25, 50, 0.05)}
+          {field('Depth (mm)', depth, setDepth, 0.25, 50, 0.05)}
+          <label>
+            {t('Loose dowel')}
+            <input type="checkbox" checked={loose} onChange={(e) => setLoose(e.target.checked)} />
+          </label>
+          <span>
+            {pins.length} {t(pins.length === 1 ? 'connector' : 'connectors')} · 0.15 mm {t('clearance')}
+          </span>
+          {reset('Remove last', () => setPins(pins.slice(0, -1)))}
+        </>
+      ) : (
+        <p>{t('Cut requires a single part and instance.')}</p>
+      );
+      break;
+    case 'Paint':
+      edit = { ...base, action: 'paint', channel, faces: [...changes] };
+      valid = changes.size > 0;
+      panel = (
+        <>
+          <label>
+            {t('Painting')}
+            <select
+              value={channel}
+              onChange={(e) => {
+                setChannel(e.target.value as Channel);
+                setChanges(new Map());
+                setState(1);
+              }}
+            >
+              <option value="support">{t('Support')}</option>
+              <option value="seam">{t('Seam')}</option>
+              <option value="fuzzy">{t('Fuzzy skin')}</option>
+              <option value="material">{t('Filament')}</option>
+            </select>
+          </label>
+          <label>
+            {t('Tool')}
+            <select value={Number(fill)} onChange={(e) => setFill(Boolean(+e.target.value))}>
+              <option value={0}>{t('Brush')}</option>
+              <option value={1}>{t('Fill')}</option>
+            </select>
+          </label>
+          <label>
+            {t('Action')}
+            <select value={state} onChange={(e) => setState(+e.target.value)}>
+              {channel === 'material' ? (
+                filaments.map((f, i) => (
+                  <option key={i} value={i + 1}>
+                    {i + 1} · {f}
+                  </option>
+                ))
+              ) : (
+                <>
+                  <option value={1}>{t('Enforce')}</option>
+                  <option value={2}>{t('Block')}</option>
+                </>
+              )}
+              <option value={0}>{t('Erase')}</option>
+            </select>
+          </label>
+          {!fill && field('Radius (mm)', radius, setRadius)}
+          <p>
+            {t(fill ? 'Select a connected flat surface.' : 'Drag to paint whole triangles within the brush.')}
+          </p>
+          <output>
+            {changes.size} {t('edited triangles')}
+          </output>
+          {reset('Reset', () => setChanges(new Map()))}
+          {reset('Erase all', () => setChanges(new Map(painted.map(([f]) => [f!, 0]))))}
+        </>
+      );
+      break;
+    case 'Emboss':
+      edit = {
+        ...base,
+        action: useSvg ? 'svg' : 'text',
+        content: useSvg ? svg : text,
+        size,
+        depth: relief,
+        engrave,
+        point: anchor?.point.toArray(),
+        face: anchor?.face,
+      };
+      valid = !!anchor && !!edit.content?.trim();
+      panel = (
+        <>
+          <p>{t('Click a flat face to place the center of your design.')}</p>
+          <label>
+            {t('Source')}
+            <select value={Number(useSvg)} onChange={(e) => setUseSvg(Boolean(+e.target.value))}>
+              <option value={0}>{t('Text')}</option>
+              <option value={1}>SVG</option>
+            </select>
+          </label>
+          {useSvg ? (
+            <input
+              aria-label="SVG"
+              type="file"
+              accept=".svg"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                setSvg(file && file.size <= 262144 ? await file.text() : '');
+              }}
+            />
+          ) : (
+            <input
+              aria-label={t('Text')}
+              value={text}
+              maxLength={128}
+              onChange={(e) => setText(e.target.value)}
+            />
+          )}
+          {field('Size (mm)', size, setSize, 0.5)}
+          {field('Depth (mm)', relief, setRelief, 0.1, 50)}
+          <label>
+            {t('Engrave')}
+            <input type="checkbox" checked={engrave} onChange={(e) => setEngrave(e.target.checked)} />
+          </label>
+        </>
+      );
+      break;
+    case 'Mesh':
+      edit = { ...base, action: mode, target, other };
+      valid =
+        mode === 'repair' || (mode === 'simplify' ? target < (scene?.faces ?? 0) : !!model.volumes[other]);
+      panel = (
+        <>
+          <label>
+            {t('Operation')}
+            <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+              <option value="simplify">{t('Simplify')}</option>
+              <option value="repair">{t('Repair')}</option>
+              <option value="union">{t('Union')}</option>
+              <option value="subtract">{t('Difference')}</option>
+              <option value="intersect">{t('Intersection')}</option>
+            </select>
+          </label>
+          {mode === 'simplify' ? (
+            field('Target triangles', target, setTarget, 4, (scene?.faces ?? 5) - 1, 1)
+          ) : mode === 'repair' ? (
+            <p>{t('Repair holes, intersections and shell orientation.')}</p>
+          ) : (
+            <>
+              <p>{t('The operation consumes the second volume.')}</p>
+              <select
+                aria-label={t('Second volume')}
+                value={other}
+                onChange={(e) => setOther(+e.target.value)}
+              >
+                {model.volumes.map(
+                  (v, i) =>
+                    i !== volume && (
+                      <option key={i} value={i}>
+                        {v.name}
+                      </option>
+                    ),
+                )}
+              </select>
+            </>
+          )}
+        </>
+      );
+      break;
+    case 'Brim ears':
+      edit = { ...base, action: 'ears', points: ears };
+      panel = (
+        <>
+          <p>{t('Click near the base to project an ear onto the bed.')}</p>
+          {field('Radius (mm)', radius, setRadius, 0.25, 50, 0.05)}
+          <output>
+            {ears.length} {t('Brim ears')}
+          </output>
+          {reset('Remove last', () => setEars(ears.slice(0, -1)))}
+          {reset('Clear', () => setEars([]))}
+        </>
+      );
+      break;
+    case 'Layer height':
+      edit = { ...base, action: 'layers', profile };
+      panel = (
+        <>
+          <p>
+            {t(
+              'Set layer heights at increasing Z positions. Heights interpolate between rows. Clear all to restore the preset.',
+            )}
+          </p>
+          <strong>{t('Z (mm) / Layer height (mm)')}</strong>
+          {profile.length > 0 && (
+            <svg
+              viewBox="0 0 220 70"
+              role="img"
+              aria-label={t('Layer height profile')}
+              style={{ minHeight: 70, background: 'var(--orca-separator)' }}
+            >
+              <polyline
+                stroke="var(--orca-accent)"
+                fill="none"
+                strokeWidth="2"
+                points={[[0, profile[0]![1]!], ...profile, [height, profile.at(-1)![1]!]]
+                  .map(([x, y]) =>
+                    [
+                      (x! * 220) / height,
+                      68 - (y! * 64) / Math.max(0.32, ...profile.map((row) => row[1]!)),
+                    ].join(','),
+                  )
+                  .join(' ')}
+              />
+            </svg>
+          )}
+          {profile.map((row, i) => (
+            <div className="profile-row" key={i}>
+              {row.map((v, j) => (
+                <input
+                  key={j}
+                  aria-label={(j ? 'Layer ' : 'Z ') + (i + 1)}
+                  type="number"
+                  min={j ? 0.02 : 0.01}
+                  max={j ? 1.5 : height}
+                  step="any"
+                  value={v}
+                  onChange={(e) =>
+                    setProfile(
+                      profile.map((r, k) => (k === i ? r.map((x, l) => (l === j ? +e.target.value : x)) : r)),
+                    )
+                  }
+                />
+              ))}
+              {reset('−', () => setProfile(profile.filter((_, k) => k !== i)))}
+            </div>
+          ))}
+          {reset('Add height', () =>
+            setProfile([...profile, [Number((((profile.at(-1)?.[0] ?? 0) + height) / 2).toFixed(3)), 0.2]]),
+          )}
+          {reset('Clear', () => setProfile([]))}
+        </>
+      );
+      break;
+  }
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (edit && valid && !busy) apply(edit);
+      }}
+    >
+      <div className="edit-body">
+        <div className="edit-view">
+          <canvas ref={canvas} />
+          <small>{t('Right-drag to rotate · Scroll to zoom')}</small>
+        </div>
+        <aside>
+          <strong>{t(tool)}</strong>
+          {panel}
+          {(failure || error) && <p role="alert">{failure || error}</p>}
+        </aside>
+      </div>
+      <footer className="dialog-buttons">
+        <span>
+          {scene?.faces.toLocaleString()} {t('triangles')}
+        </span>
+        {edit && (
+          <button
+            type="submit"
+            className="dialog-button dialog-button-ok"
+            disabled={!valid || busy || !scene}
+          >
+            {t('Apply')}
+          </button>
+        )}
+        <button type="button" className="dialog-button" onClick={close}>
+          {t('Close')}
+        </button>
+      </footer>
+    </form>
+  );
+}
