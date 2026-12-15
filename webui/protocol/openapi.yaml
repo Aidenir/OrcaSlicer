@@ -860,6 +860,65 @@ components:
           type: number
         filament_cost:
           type: number
+        legend:
+          $ref: "#/components/schemas/SliceLegend"
+    FilamentUse:
+      description: Filament used, as [metres, grams]; null when none was used for this.
+      type: [array, "null"]
+      items:
+        type: number
+      minItems: 2
+      maxItems: 2
+    SliceLegend:
+      description: >
+        What the preview's legend shows of a slice beyond the toolpaths, as the desktop's
+        (GCodeViewer::render_legend).
+      type: object
+      required: [roles, travel_distance_mm, travel_moves, prepare_time, filament_changes, extruder_changes, filaments]
+      properties:
+        roles:
+          description: The filament each line type used.
+          type: array
+          items:
+            type: object
+            required: [role, used_m, used_g]
+            properties:
+              role:
+                description: The line type, as the toolpaths' extrusion role (binary.md).
+                type: integer
+              used_m:
+                type: number
+              used_g:
+                type: number
+        travel_distance_mm:
+          type: number
+        travel_moves:
+          type: integer
+        prepare_time:
+          description: Seconds of the print time before the model's first layer (normal mode).
+          type: number
+        filament_changes:
+          type: integer
+        extruder_changes:
+          type: integer
+        filaments:
+          description: Each filament's use, by what it printed.
+          type: array
+          items:
+            type: object
+            required: [filament, model, support, flushed, tower]
+            properties:
+              filament:
+                description: The filament, from 0.
+                type: integer
+              model:
+                $ref: "#/components/schemas/FilamentUse"
+              support:
+                $ref: "#/components/schemas/FilamentUse"
+              flushed:
+                $ref: "#/components/schemas/FilamentUse"
+              tower:
+                $ref: "#/components/schemas/FilamentUse"
     PresetType:
       type: string
       enum: [printer, print, filament]

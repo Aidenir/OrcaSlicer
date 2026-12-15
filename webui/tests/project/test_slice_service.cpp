@@ -1,6 +1,7 @@
 #include "project_test_utils.hpp"
 #include "slicing/SliceService.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
@@ -11,6 +12,7 @@
 using namespace Slic3r;
 using namespace project_test;
 using nlohmann::json;
+using Catch::Approx;
 
 TEST_CASE("A plate's objects are sliced into G-code and toolpaths", "[SliceService]")
 {
@@ -28,6 +30,26 @@ TEST_CASE("A plate's objects are sliced into G-code and toolpaths", "[SliceServi
     REQUIRE(done["state"] == "done");
     CHECK(done["result"]["print_time"].get<double>() > 0.);
     CHECK(done["result"]["filament_used_mm"].get<double>() > 0.);
+
+    // What the legend shows beside the toolpaths: the filament of each line type, in metres and grams,
+    // adding up to the total, and the one filament's use by the model.
+    const json& legend = done["result"]["legend"];
+    double used_m = 0., used_g = 0.;
+    for (const json& role : legend["roles"]) {
+        CHECK(role["role"].get<unsigned>() < 20);
+        used_m += role["used_m"].get<double>();
+        used_g += role["used_g"].get<double>();
+    }
+    CHECK(used_m * 1000. == Approx(done["result"]["filament_used_mm"].get<double>()).epsilon(0.01));
+    CHECK(used_g == Approx(done["result"]["filament_weight_g"].get<double>()).epsilon(0.01));
+    CHECK(legend["travel_moves"].get<unsigned>() > 0);
+    CHECK(legend["prepare_time"].get<double>() >= 0.);
+    CHECK(legend["filament_changes"] == 0);
+    REQUIRE(legend["filaments"].size() == 1);
+    CHECK(legend["filaments"][0]["filament"] == 0);
+    CHECK(legend["filaments"][0]["model"][0].get<double>() * 1000. ==
+          Approx(done["result"]["filament_used_mm"].get<double>()).epsilon(0.01));
+    CHECK(legend["filaments"][0]["support"].is_null());
 
     const json result = slicing.result(id, 0);
     CHECK(result["state"] == "done");

@@ -124,3 +124,100 @@ test('keeps the camera of the Prepare tab', async ({ page }) => {
   );
   expect(diff).toBeLessThan(0.02);
 });
+
+test('the legend lists the line types with their time and filament, and hides one when clicked', async ({
+  page,
+}) => {
+  await fakePreviewServer(page);
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  const legend = page.locator('.preview-legend');
+  // One filament: Line Type, as the desktop's default.
+  await expect(legend.getByRole('combobox', { name: 'View' })).toHaveValue('1');
+  await expect(legend.getByRole('columnheader', { name: 'Line Type' })).toBeVisible();
+  const infill = legend.getByRole('row').filter({ hasText: 'Sparse infill' });
+  await expect(infill).toContainText('1.21m');
+  await expect(infill).toContainText('3.61g');
+  // The travel row has the server's distance and moves.
+  const travel = legend.getByRole('row').filter({ hasText: 'Travel' });
+  await expect(travel).toContainText('3.47m');
+  await expect(travel).toContainText('1.2K');
+  await expect(legend).toContainText('Total time:26m3s');
+  await expect(legend).toContainText('Prepare time:<1s');
+  await expect(legend).toContainText('Total Filament:3.61 m  10.77g');
+
+  const snapshot = () =>
+    page.locator('.toolpath-view').evaluate((el) => (el as never as { snapshot(): string }).snapshot());
+  const before = await snapshot();
+  const eye = infill.getByRole('button', { name: 'Sparse infill' });
+  await expect(eye).toHaveAttribute('aria-pressed', 'true');
+  await infill.click();
+  await expect(eye).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(snapshot).not.toBe(before);
+  await infill.click();
+  await expect(eye).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(snapshot).toBe(before);
+});
+
+test('the view type switch shows the colours of each view type', async ({ page }) => {
+  await fakePreviewServer(page);
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  const legend = page.locator('.preview-legend');
+  const select = legend.getByRole('combobox', { name: 'View' });
+  const options = await select.locator('option').allTextContents();
+  expect(options).toEqual([
+    'Summary',
+    'Line Type',
+    'Filament',
+    'Speed',
+    'Actual Speed',
+    'Acceleration',
+    'Jerk',
+    'Layer Height',
+    'Line Width',
+    'Flow',
+    'Actual Flow',
+    'Layer Time',
+    'Layer Time (log)',
+    'Fan Speed',
+    'Temperature',
+    'Pressure Advance',
+  ]);
+
+  const lineType = await page
+    .locator('.toolpath-view')
+    .evaluate((el) => (el as never as { snapshot(): string }).snapshot());
+  await select.selectOption({ label: 'Layer Height' });
+  await expect(legend).toContainText('Layer height (mm)');
+  // From the highest value down, as the desktop lists a range.
+  const values = (await legend.getByRole('row').allTextContents()).map(Number);
+  expect(values.length).toBeGreaterThan(1);
+  expect(values[0]).toBeGreaterThan(values.at(-1)!);
+  expect(values.at(-1)).toBe(0.2);
+  await expect
+    .poll(() =>
+      page.locator('.toolpath-view').evaluate((el) => (el as never as { snapshot(): string }).snapshot()),
+    )
+    .not.toBe(lineType);
+
+  await select.selectOption({ label: 'Speed' });
+  await expect(legend).toContainText('Speed (mm/s)');
+  await expect(legend.getByRole('columnheader', { name: 'Options' })).toBeVisible();
+  await expect(legend.getByRole('button', { name: 'Travel' })).toBeVisible();
+
+  await select.selectOption({ label: 'Filament' });
+  await expect(legend.getByRole('columnheader', { name: 'Model' })).toBeVisible();
+  await expect(legend.getByRole('row').filter({ hasText: /^1/ })).toContainText('3.61 m    10.77g');
+  await expect(legend).toContainText('Filament change times:0');
+  await expect(legend).toContainText('Cost:0.27');
+
+  await select.selectOption({ label: 'Summary' });
+  await expect(legend).toContainText('Total:3.61 m / 10.77g');
+  await expect(legend).toContainText('Total time:26m3s');
+
+  // The fold button hides all but the bar.
+  await legend.getByRole('button', { name: 'Collapse' }).click();
+  await expect(legend).not.toContainText('Total time');
+  await expect(select).toBeVisible();
+});

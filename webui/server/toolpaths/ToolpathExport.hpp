@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "GCodeInputData.hpp"
+#include "libslic3r/ExtrusionEntity.hpp"
 
 namespace Slic3r {
 struct GCodeProcessorResult;
@@ -18,6 +19,10 @@ namespace Web {
 // colour changes, the tool colours when empty, as on the desktop.
 libvgcode::GCodeInputData toolpaths_of(const GCodeProcessorResult& result, const std::vector<std::string>& tool_colors,
                                        const std::vector<std::string>& color_print_colors = {});
+
+// The toolpaths' extrusion role (libvgcode::EGCodeExtrusionRole) of one of libslic3r's, as the
+// toolpaths and the slice statistics name roles.
+unsigned toolpath_role(ExtrusionRole role);
 
 // toolpaths_of() in the wire format.
 std::vector<uint8_t> export_toolpaths(const GCodeProcessorResult& result, const std::vector<std::string>& tool_colors,

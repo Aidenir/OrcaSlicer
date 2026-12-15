@@ -53,3 +53,136 @@
 .preview-area .plate-thumb {
   overflow: hidden;
 }
+
+/* The legend, at the canvas's top right (GCodeViewer::render_legend): an ImGui window with rounded
+   corners and an 80% opaque background. */
+.preview-legend {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  max-height: 75%;
+  overflow: auto;
+  padding: 4px 8px 8px;
+  font-size: var(--orca-font-12, 12px);
+  color: var(--orca-text);
+  background: color-mix(in srgb, var(--orca-window-bg) 80%, transparent);
+  border-radius: 8px;
+}
+
+.legend-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legend-fold {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.legend-fold:hover {
+  background: var(--orca-button-bg-hover);
+}
+
+.legend-view-type {
+  flex: 1;
+  min-width: 140px;
+  padding: 2px 4px;
+  font: inherit;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 3px;
+}
+
+.legend-view-type:focus {
+  border-color: var(--orca-accent);
+  outline: none;
+}
+
+.legend-body {
+  margin-top: 6px;
+}
+
+.legend-title {
+  margin: 6px 4px 2px;
+  padding-bottom: 2px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--orca-separator);
+}
+
+.legend-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.legend-table th {
+  padding: 2px 6px 3px;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--orca-separator);
+}
+
+.legend-table td {
+  padding: 1px 6px;
+  white-space: pre;
+  vertical-align: top;
+}
+
+.legend-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  flex: none;
+  width: 10px;
+  height: 11px;
+  border-radius: 2px;
+}
+
+.legend-toggle {
+  cursor: pointer;
+}
+
+.legend-toggle:hover td {
+  background: color-mix(in srgb, var(--orca-accent) 12%, transparent);
+}
+
+.legend-eye {
+  width: 16px;
+  padding: 0;
+}
+
+.legend-eye button {
+  display: grid;
+  place-items: center;
+  padding: 1px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.legend-line {
+  display: grid;
+  grid-template-columns: minmax(max-content, 9em) auto;
+  gap: 8px;
+  padding: 1px 4px;
+  white-space: pre;
+}
+
+.legend-time {
+  margin-top: 8px;
+}
+
+/* ImGui tints its white glyph icons with the text colour: dark on the light theme's window. */
+html:not([data-theme='dark']) .legend-fold .orca-icon {
+  filter: brightness(0.25);
+}

@@ -81,6 +81,25 @@ export const SLICE_RESULT = {
   filament_used_mm: 3612,
   filament_weight_g: 10.77,
   filament_cost: 0.27,
+  // The legend's statistics, consistent with the totals above (the server's SliceService::legend_statistics).
+  legend: {
+    roles: [
+      { role: 1, used_m: 1.08, used_g: 3.22 },
+      { role: 2, used_m: 0.72, used_g: 2.15 },
+      { role: 4, used_m: 1.21, used_g: 3.61 },
+      { role: 5, used_m: 0.21, used_g: 0.63 },
+      { role: 6, used_m: 0.17, used_g: 0.51 },
+      { role: 10, used_m: 0.06, used_g: 0.18 },
+      { role: 15, used_m: 0.12, used_g: 0.36 },
+      { role: 16, used_m: 0.04, used_g: 0.11 },
+    ],
+    travel_distance_mm: 3473.75,
+    travel_moves: 1250,
+    prepare_time: 0.79,
+    filament_changes: 0,
+    extruder_changes: 0,
+    filaments: [{ filament: 0, model: [3.612, 10.77], support: null, flushed: null, tower: null }],
+  },
 };
 
 /**

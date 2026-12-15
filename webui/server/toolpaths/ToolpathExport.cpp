@@ -7,6 +7,8 @@
 
 namespace Slic3r { namespace Web {
 
+unsigned toolpath_role(ExtrusionRole role) { return unsigned(libvgcode::convert(role)); }
+
 libvgcode::GCodeInputData toolpaths_of(const GCodeProcessorResult& result, const std::vector<std::string>& tool_colors,
                                        const std::vector<std::string>& color_print_colors)
 {

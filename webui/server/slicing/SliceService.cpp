@@ -7,12 +7,14 @@
 #include "ToolpathExport.hpp"
 
 #include "libslic3r/Config.hpp"
+#include "libslic3r/ExtrusionEntity.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/PrintBase.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Utils.hpp"
+#include "libslic3r/libslic3r.h"
 
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
@@ -22,6 +24,8 @@
 #include <chrono>
 #include <exception>
 #include <iterator>
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -64,6 +68,48 @@ void complete_config(DynamicPrintConfig& config)
         std::fill(filament_map.begin(), filament_map.end(), 1);
     if (!config.has("nozzle_volume_type"))
         config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type", true)->values.resize(extruders, nvtStandard);
+}
+
+// What the desktop's legend shows of a slice beyond the toolpaths (GCodeViewer::render_legend): the
+// filament each line type used, the travels, and each filament's use by what it printed. The desktop
+// reads these from its GCodeProcessorResult, which the client does not have.
+json legend_statistics(const PrintEstimatedStatistics& stats, const DynamicPrintConfig& config)
+{
+    json roles = json::array();
+    for (const auto& [role, used] : stats.used_filaments_per_role)
+        roles.push_back({{"role", toolpath_role(role)}, {"used_m", used.first}, {"used_g", used.second}});
+
+    // As get_used_filament_from_volume() in render_legend: metres and grams from a volume in mm³.
+    const auto& diameters = config.option<ConfigOptionFloats>("filament_diameter")->values;
+    const auto& densities = config.option<ConfigOptionFloats>("filament_density")->values;
+    auto used = [&](const std::map<size_t, double>& volumes, size_t filament) -> json {
+        const auto it = volumes.find(filament);
+        if (it == volumes.end() || filament >= diameters.size())
+            return nullptr;
+        const double radius  = 0.5 * diameters[filament];
+        const double density = filament < densities.size() ? densities[filament] : 0.;
+        return json::array({0.001 * it->second / (PI * radius * radius), it->second * density * 0.001});
+    };
+    std::set<size_t> used_filaments;
+    for (const auto* volumes : {&stats.model_volumes_per_extruder, &stats.support_volumes_per_extruder,
+                                &stats.flush_per_filament, &stats.wipe_tower_volumes_per_extruder})
+        for (const auto& entry : *volumes)
+            used_filaments.insert(entry.first);
+    json filaments = json::array();
+    for (size_t filament : used_filaments)
+        filaments.push_back({{"filament", filament},
+                             {"model", used(stats.model_volumes_per_extruder, filament)},
+                             {"support", used(stats.support_volumes_per_extruder, filament)},
+                             {"flushed", used(stats.flush_per_filament, filament)},
+                             {"tower", used(stats.wipe_tower_volumes_per_extruder, filament)}});
+
+    return {{"roles", std::move(roles)},
+            {"travel_distance_mm", stats.total_travel_distance},
+            {"travel_moves", stats.total_travel_moves},
+            {"prepare_time", stats.modes[size_t(PrintEstimatedStatistics::ETimeMode::Normal)].prepare_time},
+            {"filament_changes", stats.total_filament_changes},
+            {"extruder_changes", stats.total_extruder_changes},
+            {"filaments", std::move(filaments)}};
 }
 
 int parse_plate(const std::string& text)
@@ -195,6 +241,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"filament_used_mm", stats.total_used_filament},
             {"filament_weight_g", stats.total_weight},
             {"filament_cost", stats.total_cost},
+            {"legend", legend_statistics(processed.print_statistics, config)},
         };
         {
             std::lock_guard lock(m_mutex);

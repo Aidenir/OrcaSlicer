@@ -6,7 +6,9 @@ import { PlateList } from '../prepare/PlateList';
 import { useSliceJob } from '../prepare/slicing';
 import type { Bed } from '../scene/plates';
 import { Icon } from '../ui/Icon';
+import { Legend } from './Legend';
 import { ToolpathCanvas } from './ToolpathCanvas';
+import { ViewType } from './toolpaths';
 import type { ToolpathView } from './toolpathView';
 import './preview.css';
 
@@ -69,7 +71,13 @@ export function PreviewArea({
   const result = useSliceResult(id, plate);
   const job = useSliceJob(id, plate);
   const slice = useSlicePlate();
-  const [, setView] = useState<ToolpathView>();
+  const [view, setView] = useState<ToolpathView>();
+  // Bumped when the viewer changes, so the legend reads it again.
+  const [, setVersion] = useState(0);
+  // The default view type last applied: Filament for a print of several filaments, else Line Type,
+  // applied again only when that choice changes, so a view type picked by hand stays
+  // (GCodeViewer::apply_default_view_type).
+  const defaultView = useRef('');
 
   const objects = project.data?.objects ?? [];
   const plates = project.data?.plates ?? [{ index: 0, offset: [0, 0] }];
@@ -91,7 +99,22 @@ export function PreviewArea({
     mutate({ id: id!, plate });
   }, [autoSlice, key, id, plate, mutate]);
 
-  const onView = useCallback((view: ToolpathView | undefined) => setView(view), []);
+  const onView = useCallback((loaded: ToolpathView | undefined) => {
+    if (loaded?.hasToolpaths) {
+      const multi = loaded.viewer.getUsedExtrudersIds().length > 1;
+      if (defaultView.current !== String(multi)) {
+        defaultView.current = String(multi);
+        loaded.viewer.setViewType(multi ? ViewType.ColorPrint : ViewType.FeatureType);
+        loaded.render();
+      }
+    }
+    setView(loaded);
+    setVersion((v) => v + 1);
+  }, []);
+  const changed = useCallback(() => {
+    view?.render();
+    setVersion((v) => v + 1);
+  }, [view]);
   // A plate's thumbnail selects it, and slices it when it has no current slice, as the desktop's.
   const select = (index: number) => {
     setPlate(index);
@@ -128,6 +151,9 @@ export function PreviewArea({
           badge={(index) => <PlateBadge id={id} plate={index} filled={filled(index)} />}
         />
       </div>
+      {view?.hasToolpaths && sliced && result.data && (
+        <Legend view={view} result={result.data} onChange={changed} />
+      )}
       {toolpaths.isError && (
         <div className="canvas-notice canvas-error" role="alert">
           {toolpaths.error.message}
