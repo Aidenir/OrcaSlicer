@@ -1,6 +1,7 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+
 import { useCompact } from '../app/useCompact';
 import { useT } from '../i18n/store';
-import { useEffect, useId, useRef, useState } from 'react';
 
 export interface SplitOption<T extends string> {
   value: T;
@@ -18,6 +19,7 @@ interface SplitButtonProps<T extends string> {
   label?: string;
   isDisabled: (mode: T) => boolean;
   compactLabel: string;
+  compactIcon: ReactNode;
   /** Names the pair, as "Slice plate". */
   menuLabel: string;
   /** Names the arrow, as "Options". */
@@ -36,6 +38,7 @@ export function SplitButton<T extends string>({
   label,
   isDisabled,
   compactLabel,
+  compactIcon,
   menuLabel,
   arrowLabel,
 }: SplitButtonProps<T>) {
@@ -73,12 +76,16 @@ export function SplitButton<T extends string>({
         <button
           type="button"
           className="split-button-main"
+          aria-label={label ?? compactLabel}
+          title={label ?? compactLabel}
           aria-haspopup="dialog"
           aria-expanded={open}
           disabled={!!label}
           onClick={() => setOpen(true)}
         >
-          {label ?? compactLabel}
+          <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+            {compactIcon}
+          </svg>
         </button>
         {open && (
           <dialog

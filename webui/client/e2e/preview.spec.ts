@@ -597,7 +597,21 @@ test.describe('Tablet preview', () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).tap();
     await expect(page.getByRole('region', { name: 'Sliced Info' })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('.mobile-settings').tap();
+    await page.locator('.settings-grip').tap();
+    await expect(page.locator('.sidebar')).toBeHidden();
+    for (const [width, height] of [
+      [390, 844],
+      [568, 320],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const actions = (await page.locator('.plate-actions').boundingBox())!;
+      const legend = (await page.locator('.preview-legend').boundingBox())!;
+      const add = (await page.locator('.layer-code-button').boundingBox())!;
+      expect(actions.y + actions.height <= legend.y || legend.x + legend.width <= actions.x).toBe(true);
+      expect(actions.x + actions.width <= add.x || actions.y + actions.height <= add.y).toBe(true);
+      expect(legend.x + legend.width <= add.x || legend.y + legend.height <= add.y).toBe(true);
+      expect((await page.locator('.layer-groove').boundingBox())!.height).toBeGreaterThan(24);
+    }
     await expect(canvas).toHaveAttribute('data-vertices', '31367');
     expect(server.state.toolpathRequests).toBe(1);
     expect(server.state.sliceRequests).toBe(0);

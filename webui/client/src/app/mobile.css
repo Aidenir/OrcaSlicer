@@ -1,4 +1,5 @@
-.plate-actions {
+.plate-actions,
+.settings-sheet {
   display: contents;
 }
 .mobile-caption {
@@ -10,7 +11,11 @@
   .shell {
     height: 100dvh;
     --dock: calc(52px + env(safe-area-inset-bottom));
-    --actions: 46px;
+    --status-height: 44px;
+    --grip-height: 44px;
+    --camera-top: 68px;
+    --camera-right: 8px;
+    position: relative;
     padding-bottom: var(--dock);
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
@@ -41,7 +46,7 @@
     text-overflow: ellipsis;
   }
   .shell .statusbar {
-    height: 44px;
+    height: var(--status-height);
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     gap: 0;
     font-size: 11px;
@@ -114,24 +119,32 @@
     width: min(340px, calc(90vw / var(--phone-scale, 1)));
     max-height: calc(60dvh / var(--phone-scale, 1));
   }
+  /* Keep the same actions mounted across resizes. Float them one button
+     to the left of Pan, leaving the rest of the canvas free for gestures. */
   .shell .plate-actions {
     display: flex;
-    flex: 1;
-    justify-content: flex-end;
-    height: var(--actions);
-    padding: 4px max(6px, env(safe-area-inset-right)) 4px calc(88px + env(safe-area-inset-left));
+    position: absolute;
+    top: var(--camera-top);
+    right: calc(var(--camera-right) + 50px);
     gap: 6px;
-    background: var(--orca-topbar-bg);
-    font-size: var(--orca-font-13);
-    min-width: 0;
+    z-index: 22;
   }
   .shell .split-button-main {
-    min-width: 72px;
-    max-width: 48%;
-    padding: 0 12px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
     border-radius: 7px;
-    line-height: 1.1;
-    overflow-wrap: anywhere;
+    box-shadow: 0 1px 3px #0002;
+  }
+  .shell .split-button-main svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+    stroke-linecap: round;
   }
   .shell .action-sheet[open] {
     position: fixed;
@@ -170,7 +183,6 @@
     color: var(--orca-text-dim);
     opacity: 0.65;
   }
-  .sheet-head,
   .action-sheet .sheet-heading {
     position: sticky;
     top: 0;
@@ -184,6 +196,7 @@
     padding: 3px 12px 0 16px;
     font-size: 16px;
   }
+  .sheet-done,
   .sheet-heading button {
     background: none;
     color: var(--orca-accent);
@@ -194,12 +207,16 @@
     min-width: 48px;
   }
   @media (prefers-reduced-motion: no-preference) {
-    .prepare .sidebar:not([hidden]),
+    .prepare .settings-sheet:not([data-dragging]) {
+      transition: transform 180ms ease-out;
+    }
+    .prepare .settings-sheet:not([data-dragging]) .sidebar[inert] {
+      transition: visibility 0s 180ms;
+    }
     .action-sheet[open] {
       animation: slide-up 180ms ease-out;
     }
   }
-  .mobile-settings,
   .mobile-camera button,
   .snap-options button {
     background: var(--orca-window-bg);
@@ -209,40 +226,95 @@
     border-radius: 7px;
     min-height: 40px;
   }
-  .mobile-settings {
-    position: fixed;
-    top: 4px;
-    min-height: 0;
-    height: calc(var(--actions) - 8px);
-    left: calc(6px + env(safe-area-inset-left));
-    width: 76px;
-    z-index: 6;
-    padding: 0 2px;
-  }
   .shell .prepare,
   .shell .prepare[data-sidebar] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     position: relative;
+    padding-bottom: var(--grip-height);
   }
   .sheet-backdrop {
     position: fixed;
-    inset: var(--actions) 0 0;
+    inset: 0;
     background: #0007;
     border: none;
     z-index: 21;
   }
-  .prepare .sidebar {
+  .prepare .settings-sheet {
+    /* The grip rests just above the footer. The open sheet leaves the action icons reachable. */
+    --rest: calc(100% - var(--dock) - var(--status-height) - var(--grip-height));
+    --offset: var(--rest);
+    display: flex;
+    flex-direction: column;
     position: fixed;
     inset: auto 0 0;
-    width: min(100%, 600px);
     margin-inline: auto;
-    height: min(84%, calc(100% - var(--actions)));
-    padding-bottom: env(safe-area-inset-bottom);
-    z-index: 22;
+    width: min(100%, 600px);
+    height: min(84%, calc(100% - var(--camera-top) - 52px));
+    transform: translateY(clamp(0px, calc(var(--offset) + var(--pull, 0px)), var(--rest)));
+    pointer-events: none;
+    z-index: 23;
+  }
+  .prepare .settings-sheet[data-open] {
+    --offset: 0px;
+  }
+  /* Opaque overlays can cause Chromium to clip the opposite edge of the WebGL canvas. */
+  .prepare .settings-sheet[data-dragging] {
+    opacity: 0.99;
+  }
+  .settings-handle {
+    position: relative;
+    flex: none;
+    pointer-events: auto;
     border-radius: 16px 16px 0 0;
+    background: var(--orca-window-bg);
+    box-shadow: 0 -2px 6px #0002;
+  }
+  .settings-grip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: 100%;
+    height: var(--grip-height);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: 500;
+    color: var(--orca-text);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .settings-grip::before {
+    content: '';
+    width: 40px;
+    height: 4px;
+    background: var(--orca-text-dim);
+    border-radius: 4px;
+  }
+  .settings-grip:active {
+    cursor: grabbing;
+  }
+  .sheet-done {
+    position: absolute;
+    right: 8px;
+    top: 0;
+    height: 100%;
+    color: var(--orca-topbar-tab-selected);
+  }
+  .prepare .sidebar {
+    pointer-events: auto;
+    flex: 1;
+    border: 0;
+    padding-bottom: env(safe-area-inset-bottom);
     overscroll-behavior: contain;
-    scroll-padding-top: 100px;
+    scroll-padding-top: 54px;
+  }
+  .settings-sheet:not([data-dragging]) .sidebar[inert] {
+    visibility: hidden;
   }
   .prepare .sidebar-title {
     min-height: 40px;
@@ -258,7 +330,7 @@
     display: none;
   }
   .prepare .canvas-left {
-    top: 68px;
+    top: var(--camera-top);
     bottom: auto;
     max-height: 35%;
     width: 58px;
@@ -275,6 +347,7 @@
   }
   .prepare .canvas-toolbar {
     inset: 0 0 auto;
+    background: color-mix(in srgb, var(--orca-window-bg) 98%, transparent);
     max-width: none;
     transform: none;
     border-radius: 0;
@@ -297,8 +370,7 @@
   }
   .prepare .canvas-tool[aria-pressed='true'],
   .mobile-camera [aria-pressed='true'],
-  .snap-options [aria-pressed='true'],
-  .mobile-settings[aria-expanded='true'] {
+  .snap-options [aria-pressed='true'] {
     background: color-mix(in srgb, var(--orca-accent) 18%, var(--orca-window-bg));
     border-color: var(--orca-accent);
     color: var(--orca-text-strong);
@@ -310,8 +382,8 @@
   }
   .mobile-camera {
     position: absolute;
-    top: 68px;
-    right: 8px;
+    top: var(--camera-top);
+    right: var(--camera-right);
     display: grid;
     gap: 6px;
   }
@@ -357,6 +429,10 @@
     gap: 4px;
     font-size: 13px;
   }
+  .shell:has(.preview-area) .plate-actions {
+    top: 8px;
+    right: 8px;
+  }
   .prepare .preview-area .canvas-left {
     top: 8px;
     max-height: 36%;
@@ -369,7 +445,7 @@
   }
   .preview-area .preview-right {
     left: 68px;
-    right: 8px;
+    right: 108px;
     top: 8px;
     bottom: 60px;
   }
@@ -385,8 +461,18 @@
     min-width: 30px;
     min-height: 34px;
   }
+  /* The selected layer's Add button reaches 24px above the slider. */
   .preview-area .layer-slider {
-    top: 94px;
+    top: 84px;
+  }
+  @media (max-width: 480px), (any-pointer: coarse) and (max-aspect-ratio: 3/5) {
+    .preview-area .preview-right {
+      top: 58px;
+      right: 8px;
+    }
+    .preview-area .layer-slider {
+      top: 136px;
+    }
   }
   .printer-dialog {
     max-width: 96vw;
@@ -580,8 +666,8 @@
     .prepare .plate-area:not(.preview-area):has(.manipulation-panel, .edit-panel) .plate-view {
       right: 50%;
     }
-    .prepare .plate-area:has(.manipulation-panel, .edit-panel) .mobile-camera {
-      right: 51%;
+    .shell:has(.manipulation-panel, .edit-panel) {
+      --camera-right: 51%;
     }
     .prepare :is(.manipulation-panel, .edit-panel) {
       inset: 0 0 0 auto;
@@ -640,18 +726,16 @@
       max-height: none;
       border-radius: 0;
     }
-    .prepare .plate-area {
+    .shell {
       --editor: clamp(298px, 40vw, 360px);
       --side: 0px;
+      --camera-right: calc(var(--side) + 6px);
     }
-    .prepare .plate-area:has(.manipulation-panel, .edit-panel) {
+    .shell:has(.manipulation-panel, .edit-panel) {
       --side: var(--editor);
     }
     .prepare .plate-area:not(.preview-area) .plate-view {
       right: var(--side);
-    }
-    .plate-area:not(.preview-area) .mobile-camera {
-      right: calc(var(--side) + 6px);
     }
     .prepare .manipulation-buttons {
       flex-wrap: wrap;
@@ -678,7 +762,7 @@
     }
   }
   @media (min-width: 600px) and (orientation: portrait) and (aspect-ratio > 3/5) {
-    .prepare .plate-area:has(.manipulation-panel, .edit-panel) {
+    .shell:has(.manipulation-panel, .edit-panel) {
       --side: 0px;
     }
     .prepare :is(.manipulation-panel, .edit-panel) {
@@ -690,6 +774,9 @@
     }
   }
   @media (max-height: 540px) and (orientation: landscape) {
+    .shell {
+      --camera-top: 6px;
+    }
     .prepare .canvas-toolbar {
       inset: 0 auto 0 0;
       flex-direction: column;
@@ -720,7 +807,19 @@
       bottom: 6px;
       align-content: space-between;
       pointer-events: none;
-      top: 6px;
+    }
+    /* On a short, split screen keep the top of the rotation ring clear. */
+    @media (max-width: 760px) {
+      .shell:has(.manipulation-panel, .edit-panel) .plate-actions {
+        top: auto;
+        bottom: calc(var(--dock) + var(--status-height) + var(--grip-height) + 6px);
+        left: 82px;
+        right: auto;
+        flex-direction: column;
+      }
+      .prepare .plate-area:has(.manipulation-panel, .edit-panel) .canvas-left {
+        max-height: calc(100% - 112px);
+      }
     }
     .prepare .preview-area .mobile-camera {
       bottom: 4px;
@@ -729,19 +828,24 @@
     .prepare .preview-area .canvas-left {
       max-height: calc(100% - 110px);
     }
+    /* Keep the entire right edge free for the short layer slider. */
+    .shell:has(.preview-area) .plate-actions {
+      right: 106px;
+    }
     .preview-area .preview-right {
-      right: 98px;
+      top: 8px;
+      right: 206px;
       bottom: 40px;
     }
     .preview-area .layer-slider {
-      top: 38px;
-      bottom: 52px;
+      top: 28px;
+      bottom: 42px;
     }
     .preview-area .preview-legend {
       max-height: 100%;
     }
-    .prepare .sidebar {
-      height: calc(100% - var(--actions));
+    .prepare .settings-sheet {
+      height: calc(100% - 60px);
     }
     .printer-dialog[open] {
       max-height: 96dvh;
@@ -751,11 +855,6 @@
         top: 0;
       }
     }
-  }
-}
-@media (max-width: 365px) {
-  .shell .split-button-main {
-    font-size: 12px;
   }
 }
 

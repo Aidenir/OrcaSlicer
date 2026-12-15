@@ -12,6 +12,7 @@ import { PrinterCard } from './PrinterCard';
 import { PrinterDialog } from './PrinterDialog';
 import { PrinterSettingsDialog } from './PrinterSettingsDialog';
 import { ProcessPanel } from './ProcessPanel';
+import { SettingsSidebar } from './SettingsSidebar';
 import { SetupWizard } from './SetupWizard';
 import { SlicedInfo } from './SlicedInfo';
 import { usePresetSwitch } from './usePresetSwitch';
@@ -44,19 +45,6 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
     setSection(preview ? 'Summary' : 'Process');
     setSheet(false);
   }
-  useEffect(() => {
-    if (!compact || !sheet) return;
-    const escape = (event: KeyboardEvent) => {
-      if (
-        event.key === 'Escape' &&
-        !event.defaultPrevented &&
-        !document.querySelector('dialog[open], [role="menu"]')
-      )
-        setSheet(false);
-    };
-    window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
-  }, [compact, sheet]);
   const state = presets.data;
   const model = state?.printer.model;
   const bed = useMemo(
@@ -85,55 +73,23 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
 
   return (
     <div className="prepare" data-sidebar={sidebar ? undefined : 'collapsed'}>
-      {compact && (
-        <>
-          <button
-            className="mobile-settings"
-            type="button"
-            onClick={() => setSheet(!sheet)}
-            aria-expanded={sheet}
-          >
-            {sheet ? t('Close') : t('Settings')}
-          </button>
-          {sheet && (
-            <button
-              className="sheet-backdrop"
-              aria-label={t('Close settings')}
-              onClick={() => setSheet(false)}
-            />
-          )}
-        </>
-      )}
-      <aside
-        className="sidebar"
-        aria-label={compact ? t('Settings') : t('Printer')}
-        hidden={!sidebar}
-        data-section={compact ? section : undefined}
-      >
+      <SettingsSidebar compact={compact} open={sidebar} setOpen={setSidebar} section={section}>
         {compact && (
-          <div className="sheet-head">
-            <div className="sheet-heading">
-              <strong>{t('Settings')}</strong>
-              <button type="button" className="sheet-done" onClick={() => setSheet(false)}>
-                {t('Done')}
+          <nav className="sheet-pages" aria-label={t('Settings')}>
+            {[...(preview ? ['Summary'] : []), 'Process', 'Filament', 'Printer'].map((name) => (
+              <button
+                type="button"
+                key={name}
+                aria-pressed={section === name}
+                onClick={(e) => {
+                  setSection(name);
+                  e.currentTarget.closest('aside')?.scrollTo(0, 0);
+                }}
+              >
+                {t(name)}
               </button>
-            </div>
-            <nav className="sheet-pages" aria-label={t('Settings')}>
-              {[...(preview ? ['Summary'] : []), 'Process', 'Filament', 'Printer'].map((name) => (
-                <button
-                  type="button"
-                  key={name}
-                  aria-pressed={section === name}
-                  onClick={(e) => {
-                    setSection(name);
-                    e.currentTarget.closest('aside')?.scrollTo(0, 0);
-                  }}
-                >
-                  {t(name)}
-                </button>
-              ))}
-            </nav>
-          </div>
+            ))}
+          </nav>
         )}
         <section className="sidebar-section printer-section">
           <header className="sidebar-title">
@@ -248,7 +204,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
         {select.error && <p className="sidebar-error">{select.error.message}</p>}
 
         <SlicedInfo showEmpty={compact && section === 'Summary'} />
-      </aside>
+      </SettingsSidebar>
 
       {state && preview ? (
         <PreviewArea

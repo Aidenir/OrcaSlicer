@@ -263,10 +263,13 @@ In portrait, the numeric controls sit below the model.
 
 The bottom row contains Home, Prepare, Preview, Device and Project. Just above
 it are the OrcaSlicer menu, Undo, Redo, notifications and the theme switch.
-In Prepare and Preview, tap **Settings** at the top to slide up the settings
-form. Tap **Slice** or **Export** to open a bottom sheet. Choose **Slice plate**
-or **Slice all** to start slicing. The Export sheet offers file downloads and
-print actions. Choosing a print action opens the print review.
+In Prepare and Preview, drag the **Settings** handle above that row up or
+tap it to open the form. Pull the handle down or tap **Done** to close it.
+The two teal icons on the canvas open action sheets. Tap the stacked layers
+(**Slice**) to choose **Slice plate** or **Slice all**. The arrow leaving the
+tray (**Export**) offers file downloads and print review. In Prepare these
+icons sit beside Pan. When editing in a short, narrow landscape view, they
+move below the plate thumbnails to keep the gizmos accessible.
 
 Use **Open** for a 3MF project or **Add** for a model. Select the plate from the
 thumbnails. Tap a model to bring Move, Rotate, Scale, Lay flat and Cut to the front
@@ -288,9 +291,8 @@ validation remain available. Infill runs from 0 to 40% with one extra stop for
 the Simple, Advanced and Expert modes work as on desktop.
 
 **Slice plate** opens the real toolpath preview. Expand the legend to inspect colors
-and use the sliders for layers and moves. The bottom-right menu switches between
-export and print actions. Select **Print plate** and tap the main button to review
-the destination and warnings. Submission requires a separate confirmation and a
+and use the sliders for layers and moves. Tap **Export** and choose **Print plate**
+to review the destination and warnings. Submission requires a separate confirmation and a
 configured destination. A queued file or storage upload does not confirm a printer
 started.
 

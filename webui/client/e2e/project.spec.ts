@@ -1744,7 +1744,7 @@ test('Save Project uploads the rendered plate before downloading editable 3MF', 
 test.describe('Phone workspace', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 
-  test('places tabs at the bottom and compact actions at the top', async ({ page }) => {
+  test('places icon actions beside the camera and the settings grip above the footer', async ({ page }) => {
     const { project } = await fakeServer(page);
     project.undo = 'Move';
     await page.goto('/prepare');
@@ -1754,10 +1754,12 @@ test.describe('Phone workspace', () => {
     await expect(header.locator('button')).toHaveCount(0);
     expect((await header.boundingBox())!.y).toBeGreaterThan(780);
     const actions = page.locator('.plate-actions');
-    await expect(actions.getByRole('button')).toHaveText(['Slice', 'Export']);
     const slice = actions.getByRole('button', { name: 'Slice' });
-    expect((await slice.boundingBox())!.y).toBeLessThan(10);
-    expect((await slice.boundingBox())!.width).toBeLessThan(100);
+    await expect(slice.locator('svg')).toHaveCount(1);
+    await expect(actions.getByRole('button', { name: 'Export' }).locator('svg')).toHaveCount(1);
+    await expect(actions.getByRole('button')).toHaveText(['', '']);
+    await expect(page.locator('.canvas-toolbar')).toBeVisible();
+    expect((await page.locator('.canvas-toolbar').boundingBox())!.y).toBe(0);
     await slice.tap();
     const sheet = page.getByRole('dialog', { name: 'Slice' });
     await expect(sheet).toBeInViewport({ ratio: 1 });
@@ -1780,14 +1782,72 @@ test.describe('Phone workspace', () => {
         '.job-notifications summary',
         '[role=switch]',
         '.plate-actions',
-        '.mobile-settings',
+        '.settings-grip',
       ]) {
         await expect(page.locator(control)).toBeInViewport({ ratio: 1 });
       }
+      const tabs = (await header.boundingBox())!;
+      expect(tabs.y + tabs.height).toBeCloseTo(height);
+      const pan = (await page.getByRole('button', { name: 'Pan camera' }).boundingBox())!;
+      const icons = (await actions.boundingBox())!;
+      expect(icons.y).toBeCloseTo(pan.y);
+      expect(icons.x + icons.width).toBeLessThan(pan.x);
+      expect(icons.x).toBeGreaterThan((await page.locator('.plate-view').boundingBox())!.x);
+      const grip = (await page.locator('.settings-grip').boundingBox())!;
+      expect(grip.y + grip.height).toBeCloseTo((await footer.boundingBox())!.y);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
     await footer.locator('summary').tap();
     await expect(page.getByText('No notifications')).toBeVisible();
+  });
+
+  test('pulls settings up and down without dragging the plate or toggling twice', async ({ page }) => {
+    const server = await fakeServer(page);
+    await fakeSettings(page, fakeConfigs());
+    await page.goto('/prepare');
+    const grip = page.getByRole('button', { name: 'Settings', exact: true });
+    const slider = page.getByRole('slider', { name: 'Layer height slider', exact: true });
+    const touch = await page.context().newCDPSession(page);
+    const drag = async (dy: number, cancel = false) => {
+      await grip.tap({ trial: true });
+      const box = (await grip.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let step = 1; step <= 5; step++) {
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y + (dy * step) / 5 }],
+        });
+      }
+      await expect.poll(async () => (await grip.boundingBox())!.y).toBeCloseTo(box.y + dy, 0);
+      await touch.send('Input.dispatchTouchEvent', {
+        type: cancel ? 'touchCancel' : 'touchEnd',
+        touchPoints: [],
+      });
+    };
+    await expect(grip).toBeVisible();
+    await drag(-100, true);
+    await expect(grip).toHaveAttribute('aria-expanded', 'false');
+    await grip.tap();
+    await expect(slider).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(slider).toBeHidden();
+    await drag(-124);
+    await expect(grip).toHaveAttribute('aria-expanded', 'true');
+    await expect(slider).toBeInViewport();
+    await page.getByRole('searchbox').fill('Layer height');
+    await drag(114);
+    await expect(grip).toHaveAttribute('aria-expanded', 'false');
+    await expect(slider).toBeHidden();
+    await page.getByRole('button', { name: 'Slice', exact: true }).tap();
+    await expect(page.getByRole('dialog', { name: 'Slice' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await grip.press('Enter');
+    await expect(page.getByRole('searchbox')).toHaveValue('Layer height');
+    await page.locator('.sheet-done').tap();
+    await expect(slider).toBeHidden();
+    expect(server.ops).toHaveLength(0);
   });
 
   test('uses the live project and preset APIs from a narrow screen', async ({ page }) => {
@@ -2113,6 +2173,8 @@ test.describe('Wide mobile viewport', () => {
     await expect(plate).toHaveAttribute('data-objects', '1');
     const reset = page.getByRole('button', { name: 'Reset view' });
     await reset.tap();
+    const tabs = (await page.getByRole('banner').boundingBox())!;
+    expect(tabs.y + tabs.height).toBeCloseTo(await page.evaluate(() => innerHeight), 0);
     await page.screenshot({ path: 'test-results/wide-phone.png' });
     await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).tap();
     const menu = page.getByRole('menu', { name: 'OrcaSlicer' });
@@ -2136,7 +2198,7 @@ test.describe('Wide mobile viewport', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(980);
     await settings.tap();
     await expect(page.getByRole('slider', { name: 'Layer height slider', exact: true })).toBeInViewport();
-    await page.locator('.mobile-settings').tap();
+    await page.locator('.settings-grip').tap();
     await expect
       .poll(async () => {
         if (!(await plate.getAttribute('data-selected'))) await plate.tap();

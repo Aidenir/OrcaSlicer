@@ -80,6 +80,7 @@ export function SliceButtons() {
     <>
       <SplitButton<SliceMode>
         compactLabel={t('Slice')}
+        compactIcon={<path d="M12 2 2 7l10 5 10-5-10-5ZM2 12l10 5 10-5M2 17l10 5 10-5" />}
         menuLabel={t('Slice plate')}
         arrowLabel={t('Options')}
         options={[
@@ -99,6 +100,7 @@ export function SliceButtons() {
       />
       <SplitButton<PrintMode>
         compactLabel={t('Export')}
+        compactIcon={<path d="M12 16V3m-5 5 5-5 5 5M3 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5" />}
         menuLabel={t('Print plate')}
         arrowLabel={t('Options')}
         options={[
