@@ -238,6 +238,19 @@ coordinate bed clearing between plates, track completion and archive processed b
 interface accepts printers served by a G-code queue. Native Bambu delivery with sliced 3MF is part
 of M5.
 
+## Phone prototypes
+
+Open `/phone.html` on the web UI server. The desktop comparison shows all three designs.
+On a phone, switch concepts using the top bar. Each keeps its own choices until you reload.
+
+- **Canvas** (`/phone.html#canvas`) keeps the plate visible. Drag the model to rotate it and tap a setting to change it.
+- **Guided** (`/phone.html#guided`) walks through plate selection, settings and preview.
+- **Batch** (`/phone.html#batch`) applies shared settings to selected plates. Review each plate with the plate picker.
+
+Tap the project name to switch sample files. Try changing the layer height, scrubbing the preview
+and selecting an AMS slot before confirming. The models, layer views, estimates and print actions
+are simulated. The prototype never uploads a file, requests a slice or contacts a printer.
+
 ## Preparing and saving projects
 
 Use **Open Project** (Ctrl+O) to open an editable 3MF in a new project. **Add** imports

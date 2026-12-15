@@ -329,14 +329,23 @@ Bambu LAN monitoring is read-only. Sending an archive to storage does not start 
 | **M9-6** | 🟡 Partial. Build and usage guides in [README.md](README.md). Add the HLSD design document. | Docs: `docs/HLSD/web-ui.md` describing the design as it stands (per AGENTS.md), user guide. |
 | **M9-7** *(later)* | ⬜ Open | Python plugins in the server (the Pages capability maps naturally to web). |
 
-### M10 — Phones and touch (depends on M2–M6; possible because of the §7 rules)
+### M10 — Phones and touch
+
+**First priority is slicing and printing on a phone (M10-4).** Start with a project and a plate,
+check the printer, filament and process, slice, inspect the layers, then review and confirm the print.
+Prepare and Preview can progress using M2–M4 while live Bambu delivery continues in M5.
+Device monitoring follows that workflow and depends on M6.
+
+Compare [three interactive concepts](client/public/phone.html) at `/phone.html` in the web UI.
+All three use sample data. Production integration should reuse the existing project, slicing and
+print-review APIs and keep the final print action explicit.
 
 | WP | Status | Task |
 |---|---|---|
-| **M10-1** | ⬜ Open | Phone layout of the **Device tab first** — checking a print from the phone is the most valuable mobile use: status, camera, pause/stop, AMS, notifications. |
+| **M10-4** | 🟡 Partial. Canvas, Guided and Batch prototypes available. Connect the chosen layout to real projects, slicing, preview and print submission. | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
+| **M10-1** | ⬜ Open | Phone layout of the Device tab after the slice and print workflow. Show status, camera, pause/stop, AMS and notifications. |
 | **M10-2** | ⬜ Open | Tablet layout of Prepare/Preview: collapsible sidebar as a bottom sheet, larger touch targets, touch camera gestures (one-finger orbit, two-finger pan/pinch zoom, double-tap to fit). |
 | **M10-3** | ⬜ Open | Touch gizmos: bigger handles, explicit mode switch instead of keyboard modifiers, numeric entry sheet. |
-| **M10-4** | ⬜ Open | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
 | **M10-5** | ⬜ Open | Settings on phones: one page at a time, search-first. |
 
 ### Dependency overview
@@ -349,7 +358,7 @@ M0 (all parallel, M0-10 Bambu spike is critical path)
          └──▶ M5 Bambu print ──▶ M6 Bambu monitor
                                    M7 other printers: any time after M1, low priority
  M9 productization runs alongside from M2 onward
- M10 phones/touch after M2–M6
+ M10 phone slicing and preview after M2–M4, print delivery with M5, monitoring with M6
 ```
 
 **Shortest path to something you can use:** M0 → M1 → M5 (with a bare-bones Prepare view from M2-1/M2-2) lets you

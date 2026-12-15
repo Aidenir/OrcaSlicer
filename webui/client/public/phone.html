@@ -1,0 +1,1475 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>OrcaSlicer · Phone concepts</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #e6e9eb;
+        color: #172125;
+        font:
+          14px/1.35 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          Arial,
+          sans-serif;
+        --hit: 44px;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        accent-color: var(--accent);
+      }
+      button,
+      select {
+        border: 0;
+        background: none;
+        min-height: var(--hit);
+        cursor: pointer;
+        padding: 0;
+        touch-action: manipulation;
+      }
+      button:disabled {
+        opacity: 0.42;
+        cursor: default;
+      }
+      button:not(:disabled):active {
+        opacity: 0.72;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #e6a544;
+        outline-offset: 1px;
+      }
+      svg {
+        width: 21px;
+        height: 21px;
+        flex: none;
+        vertical-align: middle;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 21px;
+        letter-spacing: -0.7px;
+      }
+      h2 {
+        font-size: 26px;
+        letter-spacing: -1px;
+        line-height: 1.15;
+      }
+      h3 {
+        font-size: 17px;
+        letter-spacing: -0.4px;
+      }
+      small,
+      .sub {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 400;
+      }
+      .flex,
+      .line,
+      header,
+      .primary,
+      .option,
+      .actions,
+      .step,
+      .title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .line,
+      header,
+      .title {
+        justify-content: space-between;
+      }
+      .fill {
+        flex: 1;
+        min-width: 0;
+      }
+      .title {
+        max-width: 1230px;
+        margin: auto;
+        padding: 21px 24px;
+        color: #213033;
+      }
+      .title img {
+        width: 33px;
+        height: 33px;
+      }
+      .title p {
+        font-size: 13px;
+        color: #4f6067;
+      }
+      nav {
+        display: none;
+      }
+      main {
+        max-width: 1230px;
+        margin: auto;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 26px;
+        padding: 0 24px 24px;
+      }
+      .caption {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 5px 0 13px;
+        font-size: 16px;
+        letter-spacing: -0.3px;
+        font-weight: 650;
+      }
+      .caption b {
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        background: #233338;
+        color: white;
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+      }
+      .phone {
+        --accent: #007e70;
+        --ink: #172326;
+        --bg: white;
+        --muted: #627175;
+        --soft: #f1f5f5;
+        --border: #dde5e4;
+        --cta: white;
+        isolation: isolate;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--ink);
+        height: clamp(705px, calc(100dvh - 146px), 820px);
+        border-radius: 29px;
+        box-shadow:
+          0 10px 24px #102e3415,
+          0 0 0 1px #1112;
+      }
+      .a {
+        --accent: #43debf;
+        --ink: #f3f7f7;
+        --bg: #181e22;
+        --muted: #a9b5b9;
+        --soft: #2b3338;
+        --border: #354046;
+        --cta: #092a26;
+      }
+      .c {
+        --accent: #245ad6;
+        --soft: #f0f4fc;
+        --bg: #f7f8fb;
+        --border: #dde2ed;
+        --ink: #162440;
+        --muted: #65708a;
+      }
+      header {
+        height: 60px;
+        padding: 8px 14px;
+        flex: none;
+      }
+      header strong {
+        font-size: 16px;
+        letter-spacing: -0.3px;
+      }
+      .icon {
+        width: var(--hit);
+        flex: none;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border-radius: 40px;
+        padding: 0 13px;
+        font-weight: 600;
+        background: var(--soft);
+        font-size: 13px;
+      }
+      .pill svg {
+        width: 17px;
+      }
+      .tag {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        font-weight: 700;
+        color: var(--muted);
+      }
+      .scroll {
+        min-height: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        padding: 8px 19px 16px;
+        flex: 1;
+      }
+      footer {
+        padding: 12px 18px max(16px, env(safe-area-inset-bottom));
+        background: var(--bg);
+        border-top: 1px solid var(--border);
+        flex: none;
+      }
+      .primary,
+      .secondary {
+        width: 100%;
+        min-height: 52px;
+        justify-content: center;
+        border-radius: 15px;
+        background: var(--accent);
+        color: var(--cta);
+        font-weight: 650;
+        font-size: 16px;
+        letter-spacing: -0.25px;
+      }
+      .secondary {
+        background: var(--soft);
+        color: var(--ink);
+        font-size: 14px;
+      }
+      .actions .secondary {
+        width: auto;
+        padding: 0 16px;
+      }
+      .actions .primary {
+        flex: 1;
+      }
+      .option {
+        width: 100%;
+        padding: 11px 0;
+        min-height: 59px;
+        text-align: left;
+        border-bottom: 1px solid var(--border);
+        font-weight: 600;
+        font-size: 14px;
+        gap: 12px;
+      }
+      .option small {
+        display: block;
+        font-size: 12px;
+        margin-bottom: 2px;
+      }
+      .option > svg:last-child {
+        width: 17px;
+        color: var(--muted);
+      }
+      .option:last-child {
+        border-bottom: 0;
+      }
+      .swatch {
+        width: 21px;
+        height: 21px;
+        border-radius: 50%;
+        box-shadow:
+          inset 0 0 0 1px #0001,
+          inset 0 3px 4px #fff3;
+        flex: none;
+      }
+      .stage {
+        display: grid;
+        place-items: center;
+        position: relative;
+        overflow: hidden;
+        min-height: 0;
+        flex: 1;
+        container-type: size;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+      }
+      .stage canvas {
+        position: absolute;
+        inset: 0;
+      }
+      .stage .pill,
+      .stage .icon {
+        background: #12191fba;
+        color: white;
+        border: 1px solid #ffffff24;
+      }
+      .stage .tools {
+        position: absolute;
+        right: 13px;
+        top: 50%;
+        transform: translateY(-50%);
+        display: grid;
+        gap: 8px;
+      }
+      .stage .line {
+        position: absolute;
+        top: 8px;
+        left: 15px;
+        right: 15px;
+      }
+      .stage .size {
+        position: absolute;
+        bottom: 15px;
+        left: 18px;
+        font-size: 12px;
+        color: #d4dfe3;
+        font-variant-numeric: tabular-nums;
+      }
+      .a header {
+        background: #20272c;
+      }
+      .a .stage {
+        background: radial-gradient(ellipse at 50% 40%, #424d53, #222b31 82%);
+      }
+      .a .tray {
+        background: var(--bg);
+        border-radius: 22px 22px 0 0;
+        padding: 14px 18px 4px;
+        margin-top: -3px;
+        z-index: 1;
+        max-height: 40%;
+        overflow: auto;
+      }
+      .a .tray .line {
+        margin-bottom: 6px;
+      }
+      .a .tray .option {
+        min-height: 50px;
+        padding: 4px 0;
+        font-weight: 500;
+      }
+      .a .tray .option small {
+        display: inline;
+        margin-right: 6px;
+      }
+      .a footer {
+        border: 0;
+      }
+      .b header {
+        padding: 8px 20px;
+      }
+      .step {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        gap: 7px;
+        margin: 6px 0 23px;
+      }
+      .step i {
+        display: block;
+        height: 4px;
+        border-radius: 3px;
+        background: var(--border);
+        flex: 1;
+      }
+      .step i.on {
+        background: var(--accent);
+      }
+      .b .hero {
+        border-radius: 22px;
+        background: radial-gradient(ellipse at center, #fbfaf6, #ebe9e1);
+        margin: 18px 0 14px;
+        min-height: 210px;
+        height: clamp(210px, 32dvh, 310px);
+      }
+      .hero .icon {
+        position: absolute;
+        background: #fff;
+        color: #203238;
+        box-shadow: 0 3px 10px #0001;
+        top: calc(50% - 22px);
+      }
+      .prev {
+        left: 10px;
+      }
+      .next {
+        right: 10px;
+      }
+      .center {
+        text-align: center;
+      }
+      .dots {
+        display: flex;
+        justify-content: center;
+        gap: 6px;
+        margin: 14px auto 22px;
+      }
+      .dots span {
+        width: 7px;
+        height: 7px;
+        border-radius: 5px;
+        background: var(--border);
+      }
+      .dots .on {
+        background: var(--accent);
+        width: 20px;
+      }
+      .b h2 + p,
+      .c h2 + p {
+        margin-top: 7px;
+      }
+      .b .primary {
+        border-radius: 28px;
+      }
+      .b .choice {
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        margin-top: 12px;
+        padding: 14px;
+      }
+      .b .choice.active {
+        border-color: var(--accent);
+        background: #effaf7;
+      }
+      .c header {
+        background: #fff;
+        border-bottom: 1px solid var(--border);
+      }
+      .c .scroll {
+        padding: 18px 16px;
+      }
+      .c .card {
+        border-radius: 16px;
+        background: white;
+        border: 1px solid var(--border);
+        padding: 0 14px;
+        margin-top: 14px;
+      }
+      .c .card .option {
+        min-height: 51px;
+        padding: 6px 0;
+      }
+      .c .card .option small {
+        display: inline;
+        margin-right: 7px;
+      }
+      .c footer {
+        background: white;
+      }
+      .c .primary {
+        border-radius: 12px;
+      }
+      .link {
+        color: var(--accent);
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .plate {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 8px 12px 8px 7px;
+        background: white;
+        border: 1.5px solid var(--border);
+        width: 100%;
+        border-radius: 15px;
+        text-align: left;
+        margin-bottom: 9px;
+      }
+      .plate[aria-pressed='true'] {
+        border-color: var(--accent);
+        background: #f0f5ff;
+      }
+      .tick {
+        display: grid;
+        place-items: center;
+        border: 1.5px solid #c9d2e0;
+        border-radius: 7px;
+        width: 23px;
+        height: 23px;
+      }
+      .tick svg {
+        width: 17px;
+      }
+      [aria-pressed='true'] .tick {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: white;
+      }
+      .thumb {
+        height: 68px;
+        width: 72px;
+        flex: none;
+      }
+      .thumb canvas {
+        pointer-events: none;
+      }
+      .c .sub {
+        font-size: 12px;
+      }
+      .c footer .line {
+        margin: 0 0 10px;
+      }
+      .shade {
+        position: absolute;
+        inset: 0;
+        background: #08121b70;
+        z-index: 3;
+        display: flex;
+        align-items: end;
+      }
+      .sheet {
+        max-height: 94%;
+        width: 100%;
+        background: var(--bg);
+        padding: 14px 20px max(20px, env(safe-area-inset-bottom));
+        border-radius: 25px 25px 0 0;
+        overflow: auto;
+        box-shadow: 0 -8px 30px #0002;
+      }
+      .sheet .line {
+        margin-bottom: 8px;
+      }
+      .sheet .active,
+      .option.active {
+        color: var(--accent);
+      }
+      .sheet .primary {
+        margin-top: 15px;
+      }
+      .review {
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+      }
+      .review .stage {
+        min-height: 155px;
+        border-radius: 16px;
+        background: var(--soft);
+      }
+      .review .stage .pill {
+        position: absolute;
+        left: 10px;
+        top: 10px;
+      }
+      input[type='range'] {
+        width: 100%;
+        height: var(--hit);
+        margin: 0;
+        display: block;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 9px;
+      }
+      .stats div {
+        border-radius: 13px;
+        background: var(--soft);
+        padding: 12px;
+      }
+      .stats strong {
+        display: block;
+        font-size: 21px;
+        letter-spacing: -0.6px;
+      }
+      .info {
+        padding: 13px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      .notice {
+        background: var(--soft);
+        border-radius: 13px;
+        padding: 14px;
+        margin-top: 15px;
+        font-size: 13px;
+      }
+      .confirm {
+        width: 78px;
+        height: 78px;
+        display: grid;
+        place-items: center;
+        margin: 0 auto 20px;
+        background: var(--soft);
+        color: var(--accent);
+        border-radius: 50%;
+      }
+      .confirm svg {
+        width: 40px;
+        height: 40px;
+      }
+      .finish {
+        display: grid;
+        align-content: center;
+        gap: 10px;
+      }
+      @media (max-width: 1020px) {
+        body {
+          height: 100dvh;
+          display: flex;
+          flex-direction: column;
+        }
+        .title,
+        .caption {
+          display: none;
+        }
+        nav {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: max(4px, env(safe-area-inset-top)) 6px 4px;
+          background: #101619;
+          color: #c1cdcf;
+          font-size: 12px;
+          gap: 3px;
+        }
+        nav button {
+          border-radius: 9px;
+          padding: 0 10px;
+          font-weight: 600;
+        }
+        nav button[aria-pressed='true'] {
+          background: #38464a;
+          color: white;
+        }
+        nav .tag {
+          font-size: 9px;
+          color: #99aaa9;
+          margin-right: 4px;
+        }
+        main {
+          display: block;
+          width: 100%;
+          max-width: 530px;
+          flex: 1;
+          min-height: 0;
+          padding: 0;
+        }
+        section {
+          display: none;
+          height: 100%;
+        }
+        section.active {
+          display: block;
+        }
+        .phone {
+          height: 100%;
+          border-radius: 0;
+        }
+      }
+      @media (max-height: 730px) {
+        .a .tray {
+          max-height: 42%;
+        }
+        .b .hero {
+          height: 210px;
+        }
+        .stage .tools {
+          gap: 0;
+        }
+        .stage .size {
+          bottom: 7px;
+        }
+        .a .tray .option {
+          min-height: 44px;
+        }
+      }
+      @media (max-width: 360px) {
+        nav button {
+          padding: 0 6px;
+        }
+        .option {
+          gap: 8px;
+        }
+        .a .tray .option small,
+        .c .card .option small {
+          display: none;
+        }
+        header strong {
+          font-size: 14px;
+        }
+        .scroll {
+          padding-inline: 13px;
+        }
+        .c .scroll {
+          padding-inline: 10px;
+        }
+      }
+      .switches {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        margin-top: 8px;
+      }
+      .switches label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: var(--hit);
+        font-size: 13px;
+      }
+      .switches input {
+        width: 18px;
+        height: 18px;
+        margin: 0;
+      }
+      @media (max-height: 500px) {
+        .phone {
+          overflow: auto;
+        }
+        .a .stage {
+          flex: none;
+          height: 215px;
+        }
+        .a .tray {
+          max-height: none;
+        }
+        .scroll {
+          flex: none;
+        }
+        footer {
+          position: sticky;
+          bottom: 0;
+          z-index: 2;
+        }
+        .shade {
+          position: fixed;
+        }
+        .review .stage {
+          flex: none;
+          height: 220px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="title">
+      <div class="flex">
+        <img alt="" src="icons/OrcaSlicer.svg" />
+        <h1>OrcaSlicer <span style="font-weight: 400"> / Phone concepts</span></h1>
+      </div>
+      <p>Interactive demos · Sample projects only · No printer connected</p>
+    </div>
+    <nav aria-label="Phone concepts"><span class="tag">Demo</span></nav>
+    <main></main>
+    <script>
+      const paths = {
+        folder: 'M3 19V5h7l2 3h9v11z M3 11h18',
+        printer: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1',
+        down: 'm6 9 6 6 6-6',
+        right: 'm9 6 6 6-6 6',
+        left: 'm15 6-6 6 6 6',
+        close: 'M6 6l12 12M6 18 18 6',
+        check: 'm4 12 5 5L20 6',
+        tune: 'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8zM13 10h4v4h-4zM6 16h4v4H6z',
+        layers: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+        plus: 'M4 12h16M12 4v16',
+        minus: 'M4 12h16',
+        fit: 'M4 9V4h5M15 4h5v5M4 15v5h5M15 20h5v-5',
+        cube: 'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10',
+        arrow: 'M4 12h16M14 6l6 6-6 6',
+        back: 'M20 12H4M10 6l-6 6 6 6',
+        clock: 'M12 3a9 9 0 1 0 .01 0M12 7v5l3 2',
+      };
+      const icon = (name) =>
+        '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+        paths[name] +
+        '"/></svg>';
+      const models = [
+        ['Twist vase', 94, 146, 82, 196],
+        ['Ripple bowl', 148, 57, 58, 112],
+        ['Fluted pot', 110, 95, 71, 150],
+        ['Reed vase', 80, 165, 73, 170],
+        ['Catchall', 136, 42, 45, 91],
+        ['Pencil cup', 77, 108, 49, 116],
+      ];
+      const projects = ['Ripple set', 'Desk set'];
+      const hues = [18, 169, 223, 321];
+      const options = {
+        printer: ['Bambu Lab P2S', 'Bambu Lab A1 mini', 'Bambu Lab X1 Carbon'],
+        filament: ['Apricot PLA', 'Jade PLA', 'Cobalt PETG', 'Berry PLA'],
+        profile: ['0.12 mm · Fine', '0.20 mm · Standard', '0.28 mm · Draft'],
+        infill: ['10%', '15%', '25%', '40%'],
+      };
+      const labels = { printer: 'Printer', filament: 'Filament', profile: 'Process', infill: 'Infill' };
+      const concepts = ['Canvas', 'Guided', 'Batch'];
+      const captions = ['Plate workspace', 'Step by step', 'Multi-plate queue'];
+      const $ = (s) => document.querySelector(s);
+      const button = (action, label, cls = '', attrs = '') =>
+        '<button type="button" class="' +
+        cls +
+        '" data-act="' +
+        action +
+        '" ' +
+        attrs +
+        '>' +
+        label +
+        '</button>';
+      const tool = (act, symbol, label, cls = 'icon') =>
+        button(act, icon(symbol), cls, 'aria-label="' + label + '"');
+      const swatch = (i) => '<span class="swatch" style="background:hsl(' + hues[i] + ' 76% 57%)"></span>';
+      const time = (n) => Math.floor(n / 60) + 'h ' + String(n % 60).padStart(2, '0') + 'm';
+      const num = (n) => String(n + 1).padStart(2, '0');
+
+      // Project a stack of fluted cross sections. Each height has its own radius and twist.
+      // The sample layer scrubber clips this illustration, it does not calculate toolpaths.
+      function draw(canvas, state) {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        if (!w || !h) return;
+        const d = Math.min(devicePixelRatio, 2);
+        canvas.width = w * d;
+        canvas.height = h * d;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(d, d);
+        const id = +canvas.dataset.id,
+          mini = canvas.hasAttribute('data-mini'),
+          bed = state.kind === 0 && !mini;
+        const angle = mini ? 0 : state.angle;
+        const size = Math.min(w, h),
+          cx = w / 2,
+          cy = h / 2;
+        const layer = state.screen === 'review' && !mini ? state.layer / 100 : 1;
+        const scale = (mini ? 0.98 : bed ? 0.69 : 0.83) * size * (mini ? 1 : state.zoom);
+        const W = scale * [0.64, 1, 0.96, 0.49, 1, 0.71][id],
+          H = scale * [0.89, 0.38, 0.76, 0.9, 0.29, 0.86][id];
+        const bottom = cy + H * 0.47;
+        if (bed) {
+          ctx.save();
+          ctx.translate(cx, bottom);
+          ctx.scale(1, 0.43);
+          ctx.rotate(-0.43 + angle);
+          const b = size * 0.53 * state.zoom;
+          ctx.fillStyle = '#353f46';
+          ctx.fillRect(-b, -b, b * 2, b * 2);
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = '#657077';
+          for (let i = -10; i <= 10; i++) {
+            const t = (b * i) / 10;
+            ctx.beginPath();
+            ctx.moveTo(t, -b);
+            ctx.lineTo(t, b);
+            ctx.moveTo(-b, t);
+            ctx.lineTo(b, t);
+            ctx.stroke();
+          }
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#839096';
+          ctx.strokeRect(-b, -b, b * 2, b * 2);
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.translate(cx, bottom);
+        ctx.scale(1, 0.24);
+        const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, W * 0.68);
+        shade.addColorStop(0, '#0007');
+        shade.addColorStop(1, '#0000');
+        ctx.fillStyle = shade;
+        ctx.fillRect(-W, -W, W * 2, W * 2);
+        ctx.restore();
+        const hue = hues[state.filament],
+          steps = mini ? 48 : 145,
+          points = mini ? 104 : 200;
+        const palette = Array.from({ length: 80 }, (_, i) => 'hsl(' + hue + ' 79% ' + Math.max(21, i) + '%)');
+        function ring(t) {
+          const radius =
+            W *
+            0.46 *
+            [
+              0.66 + 0.34 * Math.sin(1.42 * Math.PI * t + 0.12) - 0.13 * t + 0.14 * Math.pow(t, 6),
+              0.36 + 0.64 * Math.pow(t, 0.47),
+              0.78 + 0.22 * t,
+              0.67 + 0.26 * Math.cos((t - 0.35) * Math.PI * 1.6),
+              0.83 + 0.17 * t,
+              0.99,
+            ][id];
+          const phase = t * [1.2, 0.3, 0.04, -1.15, -0.5, 0.07][id] + angle;
+          const flutes = [16, 24, 28, 12, 26, 20][id];
+          const path = [];
+          for (let i = 0; i < points; i++) {
+            const a = (i / points) * Math.PI * 2;
+            const wave = (a - phase) * flutes;
+            const r = radius * (1 + 0.058 * Math.cos(wave));
+            path.push([cx + r * Math.cos(a), bottom - H * t + r * Math.sin(a) * 0.3, a, wave]);
+          }
+          return path;
+        }
+        const count = Math.max(1, Math.round(steps * layer));
+        for (let j = 0; j <= count; j++) {
+          const t = j / steps,
+            p = ring(t);
+          ctx.lineWidth = H / steps + 1.6;
+          ctx.lineCap = 'round';
+          for (let i = 0; i < points; i++) {
+            const [x, y, a, wave] = p[i],
+              q = p[(i + 1) % points];
+            const normal = a + Math.atan(0.86 * Math.sin(wave));
+            const light = 39 + 25 * Math.cos(normal - 2.25) + 7 * Math.cos(wave) + 6 * t;
+            ctx.strokeStyle = palette[Math.round(light)];
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(q[0], q[1]);
+            ctx.stroke();
+          }
+          if (j === count) {
+            const grad = ctx.createLinearGradient(0, bottom - H * t - W * 0.13, 0, bottom - H * t + W * 0.15);
+            grad.addColorStop(0, 'hsl(' + hue + ' 66% 31%)');
+            grad.addColorStop(1, 'hsl(' + hue + ' 78% 12%)');
+            ctx.fillStyle = grad;
+            ctx.strokeStyle = 'hsl(' + hue + ' 94% 76%)';
+            ctx.lineWidth = mini ? 1 : 2;
+            ctx.beginPath();
+            for (const [x, y] of p) ctx.lineTo(x, y);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+      }
+      function initial(kind) {
+        return {
+          kind,
+          project: 0,
+          plate: 0,
+          selected: [0, 1],
+          printer: 0,
+          profile: 1,
+          filament: 0,
+          infill: 1,
+          level: true,
+          timelapse: false,
+          source: 0,
+          screen: 'prepare',
+          sheet: '',
+          angle: 0,
+          zoom: 1,
+          layer: 100,
+        };
+      }
+      const states = concepts.map((title, i) => {
+        const section = document.createElement('section');
+        section.innerHTML =
+          '<div class="caption"><b>' +
+          String.fromCharCode(65 + i) +
+          '</b>' +
+          captions[i] +
+          '</div><div class="phone ' +
+          ['a', 'b', 'c'][i] +
+          '"></div>';
+        $('main').append(section);
+        $('nav').insertAdjacentHTML('beforeend', button(i, title));
+        return initial(i);
+      });
+      function activate(index) {
+        document.querySelectorAll('section').forEach((el, i) => el.classList.toggle('active', i === index));
+        document
+          .querySelectorAll('nav button')
+          .forEach((el, i) => el.setAttribute('aria-pressed', String(i === index)));
+      }
+      function changeTab() {
+        const index = concepts.findIndex((name) => location.hash === '#' + name.toLowerCase());
+        activate(Math.max(0, index));
+      }
+      $('nav').onclick = (e) => {
+        const btn = e.target.closest('button');
+        if (btn) location.hash = concepts[btn.dataset.act].toLowerCase();
+      };
+      window.addEventListener('hashchange', changeTab);
+      changeTab();
+
+      function phone(root, s) {
+        const kind = s.kind,
+          batch = kind === 2,
+          guided = kind === 1;
+        const ids = () => (batch ? s.selected : [s.plate]);
+        const index = (n) => s.project * 3 + n;
+        const model = (n) => models[index(n)];
+        const summary = () =>
+          ids().reduce(
+            (v, n) => {
+              const m = model(n),
+                density = [0.91, 1, 1.14, 1.34][s.infill];
+              return [
+                v[0] + Math.round(m[3] * density),
+                v[1] +
+                  Math.round(m[4] * density * [1.47, 1, 0.76][s.profile] * (s.filament === 2 ? 1.12 : 1)),
+              ];
+            },
+            [0, 0],
+          );
+        const canvas = (n, mini = false) =>
+          '<canvas data-id="' +
+          index(n) +
+          '" ' +
+          (mini
+            ? 'data-mini aria-hidden="true"'
+            : 'role="img" aria-label="' + model(n)[0] + ', drag to rotate"') +
+          '></canvas>';
+        const project = () => button('open', icon('folder') + projects[s.project] + icon('down'), 'pill');
+        const row = (id, small = false) =>
+          button(
+            'set:' + id,
+            (id === 'filament'
+              ? swatch(s.filament)
+              : icon({ printer: 'printer', profile: 'layers', infill: 'cube' }[id])) +
+              '<span class="fill"><small>' +
+              labels[id] +
+              '</small> ' +
+              options[id][s[id]] +
+              (id === 'printer' && !small ? ' · 0.4 mm' : '') +
+              '</span>' +
+              icon('right'),
+            'option',
+          );
+        const title = (back, name) =>
+          '<header>' +
+          tool(back, 'back', 'Back') +
+          '<strong>' +
+          name +
+          '</strong><span class="tag">Demo</span></header>';
+        const dots = () =>
+          '<div class="dots">' +
+          [0, 1, 2].map((n) => '<span class="' + (s.plate === n ? 'on' : '') + '"></span>').join('') +
+          '</div>';
+        const platePicker = () => button('plates', 'Plate ' + num(s.plate) + ' / 03' + icon('down'), 'pill');
+        const primary = (act, label, symbol = 'arrow') =>
+          button(
+            act,
+            (symbol === 'layers' ? icon(symbol) : '') + label + (symbol !== 'layers' ? icon(symbol) : ''),
+            'primary',
+            batch && !ids().length ? 'disabled' : '',
+          );
+        const bar = (act, label, symbol) => '<footer>' + primary(act, label, symbol) + '</footer>';
+        const steps = (n) =>
+          '<div class="step">Step ' +
+          n +
+          ' of 3 ' +
+          [1, 2, 3].map((i) => '<i class="' + (i <= n ? 'on' : '') + '"></i>').join('') +
+          '</div>';
+        const settings = () => ['printer', 'filament', 'profile', 'infill'].map((id) => row(id)).join('');
+        const stats = () => {
+          const [g, m] = summary();
+          return (
+            '<div class="stats"><div><small>Est. print time</small><strong>' +
+            time(m) +
+            '</strong></div><div><small>Filament</small><strong>' +
+            g +
+            ' g</strong></div></div>'
+          );
+        };
+        const info = (key, value) =>
+          '<div class="line info"><small>' + key + '</small><strong>' + value + '</strong></div>';
+        function plateRow(n, multi) {
+          const active = multi ? s.selected.includes(n) : n === s.plate;
+          const [name, w, h] = model(n);
+          return button(
+            (multi ? 'toggle:' : 'pick:') + n,
+            '<div class="thumb">' +
+              canvas(n, true) +
+              '</div><div class="fill"><div class="sub">Plate ' +
+              num(n) +
+              '</div><h3>' +
+              name +
+              '</h3><div class="sub">Ø ' +
+              w +
+              ' × ' +
+              h +
+              ' mm</div></div>' +
+              (multi
+                ? '<span class="tick">' + (active ? icon('check') : '') + '</span>'
+                : icon(active ? 'check' : 'right')),
+            multi ? 'plate' : 'option',
+            'aria-pressed="' + active + '"',
+          );
+        }
+        function prepare() {
+          const [name, w, h] = model(s.plate);
+          if (kind === 0)
+            return (
+              '<header>' +
+              project() +
+              '<span class="tag">Prepare</span></header>' +
+              '<div class="stage">' +
+              canvas(s.plate) +
+              '<div class="line">' +
+              platePicker() +
+              tool('fit', 'fit', 'Reset view') +
+              '</div>' +
+              '<div class="tools">' +
+              tool('plus', 'plus', 'Zoom in') +
+              tool('minus', 'minus', 'Zoom out') +
+              '</div>' +
+              '<span class="size">Ø ' +
+              w +
+              ' × ' +
+              h +
+              ' mm</span></div>' +
+              '<div class="tray"><div class="line"><h3>' +
+              name +
+              '</h3>' +
+              button('settings', icon('tune') + 'Settings', 'pill') +
+              '</div>' +
+              row('printer', true) +
+              row('filament') +
+              row('profile') +
+              '</div>' +
+              bar('slice', 'Slice plate', 'layers')
+            );
+          if (guided)
+            return (
+              '<header>' +
+              project() +
+              '<span class="tag">Quick print</span></header><div class="scroll">' +
+              steps(1) +
+              '<h2>Choose a plate</h2><p class="sub">Pick one of the three plates to print.</p>' +
+              '<div class="stage hero">' +
+              canvas(s.plate) +
+              tool('prev', 'left', 'Previous plate', 'icon prev') +
+              tool('next', 'right', 'Next plate', 'icon next') +
+              '</div>' +
+              '<div class="center"><h3>' +
+              name +
+              '</h3><small>Plate ' +
+              num(s.plate) +
+              ' · Ø ' +
+              w +
+              ' × ' +
+              h +
+              ' mm</small>' +
+              dots() +
+              '</div></div>' +
+              bar('setup', 'Choose settings')
+            );
+          return (
+            '<header><div class="flex">' +
+            icon('layers') +
+            '<strong>Print queue</strong></div>' +
+            project() +
+            '</header>' +
+            '<div class="scroll"><div class="line"><h2>Plates</h2>' +
+            button('all', ids().length === 3 ? 'Clear all' : 'Select all', 'link') +
+            '</div>' +
+            [0, 1, 2].map((n) => plateRow(n, true)).join('') +
+            '<div class="card">' +
+            row('printer', true) +
+            row('filament') +
+            button(
+              'settings',
+              icon('tune') +
+                '<span class="fill">' +
+                options.profile[s.profile] +
+                ' · ' +
+                options.infill[s.infill] +
+                '</span>' +
+                icon('right'),
+              'option',
+            ) +
+            '</div></div>' +
+            '<footer><div class="line"><strong>' +
+            ids().length +
+            ' of 3 selected</strong><small>One plate at a time</small></div>' +
+            primary('slice', 'Slice ' + ids().length + ' plate' + (ids().length === 1 ? '' : 's'), 'layers') +
+            '</footer>'
+          );
+        }
+        function setup() {
+          return (
+            title('prepare', 'Print setup') +
+            '<div class="scroll">' +
+            steps(2) +
+            '<h2>Choose settings</h2><p class="sub">' +
+            model(s.plate)[0] +
+            ' · Plate ' +
+            num(s.plate) +
+            '</p>' +
+            '<div class="choice">' +
+            row('printer') +
+            row('filament') +
+            '</div><div class="choice">' +
+            row('profile') +
+            row('infill') +
+            '</div></div>' +
+            bar('slice', 'Slice plate', 'layers')
+          );
+        }
+        const edit = guided ? 'setup' : 'prepare';
+        function review() {
+          const layers = Math.ceil(model(s.plate)[2] / [0.12, 0.2, 0.28][s.profile]);
+          return (
+            title(edit, 'Slice preview') +
+            '<div class="scroll review">' +
+            (guided ? steps(3) : '') +
+            '<div class="line"><h3>' +
+            model(s.plate)[0] +
+            '</h3>' +
+            (batch ? platePicker() : button(edit, 'Edit setup', 'link')) +
+            '</div>' +
+            '<div class="stage">' +
+            canvas(s.plate) +
+            '</div>' +
+            '<div><div class="line"><strong>Layers</strong><small data-count></small></div><input aria-label="Visible layers" type="range" min="1" max="' +
+            layers +
+            '" value="' +
+            Math.max(1, Math.round((s.layer * layers) / 100)) +
+            '"></div>' +
+            (batch ? '<strong>Total for ' + ids().length + ' selected</strong>' : '') +
+            stats() +
+            '<div class="flex">' +
+            swatch(s.filament) +
+            '<span class="fill">' +
+            options.filament[s.filament] +
+            '</span><small>' +
+            options.profile[s.profile] +
+            '</small></div></div>' +
+            bar('confirm', 'Review print', 'printer')
+          );
+        }
+        function confirm() {
+          return (
+            title('review', 'Print review') +
+            '<div class="scroll"><h2>' +
+            options.printer[s.printer] +
+            '</h2><p class="sub">0.4 mm nozzle · Sample printer</p>' +
+            ids()
+              .map(
+                (n) =>
+                  '<div class="line info"><div class="thumb">' +
+                  canvas(n, true) +
+                  '</div><div class="fill"><small>Plate ' +
+                  num(n) +
+                  '</small><h3>' +
+                  model(n)[0] +
+                  '</h3></div></div>',
+              )
+              .join('') +
+            '<label class="line info"><span class="flex">' +
+            swatch(s.filament) +
+            options.filament[s.filament] +
+            '</span><select class="pill" aria-label="Filament source" data-setting="source">' +
+            ['AMS 1', 'AMS 2', 'AMS 3', 'AMS 4', 'External']
+              .map(
+                (name, i) =>
+                  '<option value="' +
+                  i +
+                  '" ' +
+                  (i === s.source ? 'selected' : '') +
+                  '>' +
+                  name +
+                  '</option>',
+              )
+              .join('') +
+            '</select></label>' +
+            '<div class="switches"><label><input data-setting="level" type="checkbox" ' +
+            (s.level ? 'checked' : '') +
+            '>Bed leveling</label><label><input type="checkbox" data-setting="timelapse" ' +
+            (s.timelapse ? 'checked' : '') +
+            '>Timelapse</label></div>' +
+            info('Process', options.profile[s.profile]) +
+            info('Infill', options.infill[s.infill]) +
+            '<div style="margin-top:14px">' +
+            stats() +
+            '</div><p class="notice">Simulation only. No file or command will be sent.' +
+            (ids().length > 1 ? ' Clear the bed between plates.' : '') +
+            '</p></div>' +
+            bar('done', ids().length > 1 ? 'Simulate queue' : 'Simulate print', 'printer')
+          );
+        }
+        function done() {
+          return (
+            '<div class="scroll finish center"><div class="confirm">' +
+            icon('check') +
+            '</div><h2>Simulation complete</h2><p>' +
+            ids().length +
+            ' plate' +
+            (ids().length > 1 ? 's' : '') +
+            ' · ' +
+            time(summary()[1]) +
+            '</p><p class="sub">' +
+            (s.source === 4 ? 'External spool' : 'AMS ' + (s.source + 1)) +
+            (s.level ? ' · Bed leveling' : '') +
+            (s.timelapse ? ' · Timelapse' : '') +
+            '</p><p class="sub">No print was started.</p></div>' +
+            bar('prepare', 'Back to project', 'back')
+          );
+        }
+        function sheet() {
+          if (!s.sheet) return '';
+          const id = s.sheet;
+          const heading =
+            labels[id] ||
+            { open: 'Open sample project', plates: 'Choose a plate', settings: 'Print settings' }[id];
+          const list =
+            id === 'plates'
+              ? (s.screen === 'review' ? ids() : [0, 1, 2]).map((n) => plateRow(n, false)).join('')
+              : id === 'settings'
+                ? settings() + button('close', 'Done', 'primary')
+                : (id === 'open' ? projects : options[id])
+                    .map((v, n) => {
+                      const active = s[id === 'open' ? 'project' : id] === n;
+                      return button(
+                        'choose:' + n,
+                        (id === 'filament' ? swatch(n) : id === 'open' ? icon('folder') : '') +
+                          '<span class="fill">' +
+                          v +
+                          (id === 'open' ? '.3mf<small>3 plates</small>' : '') +
+                          '</span>' +
+                          (active ? icon('check') : ''),
+                        'option' + (active ? ' active' : ''),
+                        'aria-pressed="' + active + '"',
+                      );
+                    })
+                    .join('');
+          return (
+            '<div class="shade"><div class="sheet" role="dialog" aria-label="' +
+            heading +
+            '"><div class="line"><h3>' +
+            heading +
+            '</h3>' +
+            tool('close', 'close', 'Close') +
+            '</div>' +
+            list +
+            '</div></div>'
+          );
+        }
+        let frame;
+        function paint(el) {
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() => draw(el, s));
+        }
+        function layerLabel() {
+          const slider = root.querySelector('input[type=range]');
+          if (slider) root.querySelector('[data-count]').textContent = slider.value + ' / ' + slider.max;
+        }
+        const observer = new ResizeObserver((entries) => {
+          for (const entry of entries) draw(entry.target, s);
+        });
+        function render() {
+          cancelAnimationFrame(frame);
+          observer.disconnect();
+          const old = root.querySelector('.scroll')?.scrollTop || 0;
+          const prevScreen = root.dataset.screen;
+          root.dataset.screen = s.screen;
+          root.innerHTML = { prepare, setup, review, confirm, done }[s.screen]() + sheet();
+          const body = root.querySelector('.scroll');
+          if (body && prevScreen === s.screen) body.scrollTop = old;
+          if (prevScreen !== s.screen) root.scrollTop = 0;
+          if (s.sheet) {
+            for (const el of root.children) if (!el.classList.contains('shade')) el.inert = true;
+            root.querySelector('.sheet button').focus({ preventScroll: true });
+          }
+          root.querySelectorAll('canvas').forEach((c) => observer.observe(c));
+          layerLabel();
+        }
+        root.oninput = (e) => {
+          const slider = e.target;
+          if (slider.dataset.setting) {
+            s[slider.dataset.setting] = slider.type === 'checkbox' ? slider.checked : Number(slider.value);
+            return;
+          }
+          s.layer = (100 * slider.value) / slider.max;
+          layerLabel();
+          paint(root.querySelector('.stage canvas'));
+        };
+        let last;
+        root.onpointerdown = (e) => {
+          if (!e.target.matches('canvas:not([data-mini])')) return;
+          last = e.clientX;
+          e.target.setPointerCapture(e.pointerId);
+        };
+        root.onpointermove = (e) => {
+          if (last === undefined || !e.target.hasPointerCapture(e.pointerId)) return;
+          s.angle += (e.clientX - last) * 0.014;
+          last = e.clientX;
+          paint(e.target);
+        };
+        root.onpointerup = root.onpointercancel = () => {
+          last = undefined;
+        };
+        root.onkeydown = (e) => {
+          if (e.key === 'Escape' && s.sheet) {
+            s.sheet = '';
+            render();
+          }
+        };
+        root.onclick = (e) => {
+          const action =
+            e.target.closest('button')?.dataset.act || (e.target.matches('.shade') ? 'close' : '');
+          if (!action) return;
+          const [act, arg] = action.split(':'),
+            n = Number(arg);
+          switch (act) {
+            case 'plus':
+            case 'minus':
+              s.zoom = Math.min(1.65, Math.max(0.7, s.zoom + (act === 'plus' ? 0.15 : -0.15)));
+              break;
+            case 'fit':
+              s.zoom = 1;
+              s.angle = 0;
+              break;
+            case 'next':
+            case 'prev':
+              s.plate = (s.plate + (act === 'next' ? 1 : 2)) % 3;
+              s.angle = 0;
+              break;
+            case 'plates':
+            case 'open':
+            case 'settings':
+              s.sheet = act;
+              break;
+            case 'close':
+              s.sheet = '';
+              break;
+            case 'set':
+              s.fromSettings = s.sheet === 'settings';
+              s.sheet = arg;
+              break;
+            case 'choose':
+              if (s.sheet === 'open') {
+                Object.assign(s, initial(kind), { project: n });
+              } else {
+                s[s.sheet] = n;
+                s.sheet = s.fromSettings ? 'settings' : '';
+              }
+              break;
+            case 'pick':
+              s.plate = n;
+              s.angle = 0;
+              s.layer = 100;
+              s.sheet = '';
+              break;
+            case 'all':
+              s.selected = s.selected.length === 3 ? [] : [0, 1, 2];
+              break;
+            case 'toggle':
+              s.selected = s.selected.includes(n)
+                ? s.selected.filter((i) => i !== n)
+                : [...s.selected, n].sort();
+              break;
+            case 'slice':
+              s.plate = ids()[0];
+              s.layer = 100;
+              s.zoom = 1;
+              s.screen = 'review';
+              break;
+            default:
+              s.screen = act;
+          }
+          render();
+        };
+        render();
+      }
+      document.querySelectorAll('.phone').forEach((root, i) => phone(root, states[i]));
+    </script>
+  </body>
+</html>
