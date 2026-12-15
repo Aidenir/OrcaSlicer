@@ -1,0 +1,55 @@
+/* The Preview tab (PreviewArea.tsx). */
+
+/* A plate thumbnail's slice state, over its drawing: GLCanvas3D::_render_imgui_select_plate_toolbar. */
+.plate-badge-dim {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 100%;
+  background: color-mix(in srgb, var(--orca-window-bg) 55%, transparent);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.plate-badge-pill {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 8px;
+  font-size: var(--orca-font-12, 12px);
+  line-height: 1.4;
+  color: #fff;
+  background: var(--orca-accent);
+  border-radius: 999px;
+}
+
+.plate-thumb:hover .plate-badge-pill:not(.plate-badge-progress, .plate-badge-review) {
+  background: var(--orca-accent-hover);
+}
+
+.plate-badge-progress {
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+}
+
+.plate-badge-review {
+  background: var(--orca-error);
+}
+
+.plate-badge-failed {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font-weight: 700;
+  color: var(--orca-window-bg);
+  background: var(--orca-error);
+  border-radius: 50%;
+  transform: translate(-50%, -60%);
+}
+
+.preview-area .plate-thumb {
+  overflow: hidden;
+}

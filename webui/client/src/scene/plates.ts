@@ -1,0 +1,183 @@
+import * as THREE from 'three';
+
+import type { Project } from '../api/projects';
+
+/** The printer's bed, as GET /api/v1/presets gives it. */
+export interface Bed {
+  area: number[][];
+  height: number;
+}
+
+// The desktop's 3D scene colours (GLCanvas3D.cpp, PartPlate.cpp), light and dark: the canvas
+// (GLCanvas3D DEFAULT_BG_LIGHT_COLOR*), the current plate's bed (Bed3D DEFAULT_MODEL_COLOR*) and grid
+// (PartPlate LINE_TOP_SEL_*), the other plates (UNSELECT_*, LINE_TOP_*), and the plates' names and
+// numbers (PartPlate's text textures). The Prepare and Preview canvases share them, as on the desktop.
+export const SCENE_COLORS = {
+  light: {
+    background: 0xe7e7e7,
+    plate: 0x535656,
+    grid: 0x878b88,
+    otherPlate: 0xd1d1d1,
+    otherGrid: 0xe3e3e3,
+    outline: 0x8a8a8a,
+  },
+  dark: {
+    background: 0x54545a,
+    plate: 0x414148,
+    grid: 0x4c4c55,
+    otherPlate: 0x626269,
+    otherGrid: 0x6e6e76,
+    outline: 0x3a3a40,
+  },
+};
+const PLATE_TEXT = '#f2754e';
+// PartPlate.cpp's sizes, in its icon units, scaled to the bed by icon_scale_factor()
+const ICON_SIZE = 16;
+const NAME_SIZE = 9;
+const ICON_GAP_LEFT = 3;
+const TEXT_OFFSET_X2 = 1;
+const TEXT_OFFSET_Y = 1;
+const PLATE_GAP = 1 / 5;
+
+/** Removes a group's children and frees what they own. */
+export function disposeChildren(group: THREE.Group) {
+  for (const child of [...group.children]) {
+    group.remove(child);
+    child.traverse((node) => {
+      const n = node as THREE.Mesh | THREE.LineSegments;
+      // Mesh geometries are shared through the blob cache, so only the scene's own are freed.
+      if (node.userData.ownGeometry) n.geometry?.dispose();
+      const materials = Array.isArray(n.material) ? n.material : n.material ? [n.material] : [];
+      for (const m of materials) {
+        (m as THREE.MeshBasicMaterial).map?.dispose();
+        m.dispose();
+      }
+    });
+  }
+}
+
+/**
+ * A text flat on the bed, as the desktop draws a plate's name and number: `height` mm tall, its
+ * bottom left corner at (x, y), or its box filled when `width` is given.
+ */
+function bedText(text: string, x: number, y: number, height: number, width?: number): THREE.Mesh {
+  const px = 64;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d')!;
+  const font = `700 ${px}px ${getComputedStyle(document.body).fontFamily || 'sans-serif'}`;
+  ctx.font = font;
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 4;
+  canvas.height = Math.ceil(px * 1.25);
+  ctx.font = font;
+  ctx.fillStyle = PLATE_TEXT;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 2, canvas.height / 2);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  const w = width ?? (height * canvas.width) / canvas.height;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, height),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
+  );
+  mesh.userData.ownGeometry = true;
+  mesh.position.set(x + w / 2, y + height / 2, 0.01);
+  return mesh;
+}
+
+/** What framing the plates needs: a key that changes with their size and number, and their box. */
+export interface PlatesFrame {
+  key: string;
+  box: THREE.Box3;
+}
+
+/**
+ * Draws the plates into `target`, replacing what it held: the printer's bed at each plate's offset,
+ * with its 10 mm grid, its number at its front right and, over the current one, the plate's name.
+ */
+export function buildPlates(
+  target: THREE.Group,
+  bed: Bed,
+  plates: Project['plates'],
+  current: number,
+  name: string,
+  dark: boolean,
+): PlatesFrame | undefined {
+  const colors = dark ? SCENE_COLORS.dark : SCENE_COLORS.light;
+  disposeChildren(target);
+  if (bed.area.length < 3) return undefined;
+
+  const xs = bed.area.map((p) => p[0]!);
+  const ys = bed.area.map((p) => p[1]!);
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const shape = new THREE.Shape(bed.area.map(([x, y]) => new THREE.Vector2(x, y)));
+  // PartPlate::icon_scale_factor()
+  const factor = Math.min((maxY - minY) / 200, ((maxX - minX) * PLATE_GAP) / (ICON_SIZE + 2 * ICON_GAP_LEFT));
+
+  for (const plate of plates) {
+    const selected = plate.index === current;
+    const [ox, oy] = plate.offset as [number, number];
+    const group = new THREE.Group();
+    group.position.set(ox, oy, 0);
+
+    const surface = new THREE.Mesh(
+      new THREE.ShapeGeometry(shape),
+      new THREE.MeshBasicMaterial({
+        color: selected ? colors.plate : colors.otherPlate,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+      }),
+    );
+    surface.userData.ownGeometry = true;
+    surface.position.z = -0.02;
+    group.add(surface);
+
+    const points: number[] = [];
+    for (let x = Math.ceil(minX / 10) * 10; x <= maxX; x += 10) points.push(x, minY, 0, x, maxY, 0);
+    for (let y = Math.ceil(minY / 10) * 10; y <= maxY; y += 10) points.push(minX, y, 0, maxX, y, 0);
+    const grid = new THREE.BufferGeometry();
+    grid.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    const lines = new THREE.LineSegments(
+      grid,
+      new THREE.LineBasicMaterial({ color: selected ? colors.grid : colors.otherGrid }),
+    );
+    lines.userData.ownGeometry = true;
+    group.add(lines);
+
+    // PartPlate::calc_vertex_for_number(): "01" beside the front right corner
+    const size = ICON_SIZE * factor;
+    const inset = TEXT_OFFSET_X2 * factor;
+    const number = String(plate.index + 1).padStart(2, '0');
+    group.add(
+      bedText(
+        number,
+        maxX + ICON_GAP_LEFT * factor + inset,
+        minY + TEXT_OFFSET_Y * factor,
+        size - 2 * TEXT_OFFSET_Y * factor,
+        size - 2 * inset,
+      ),
+    );
+    // PartPlate::generate_plate_name_texture(): the name along the back left edge
+    if (selected) group.add(bedText(name, minX, maxY + TEXT_OFFSET_Y * factor, NAME_SIZE * factor));
+    const outline = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(bed.area.map(([x, y]) => new THREE.Vector3(x, y, 0.01))),
+      new THREE.LineBasicMaterial({ color: colors.outline }),
+    );
+    outline.userData.ownGeometry = true;
+    group.add(outline);
+    target.add(group);
+  }
+
+  const box = new THREE.Box3();
+  for (const plate of plates) {
+    const [ox, oy] = plate.offset as [number, number];
+    // with room for the plate's number at its right and its name behind it, on both sides so that
+    // the plate stays in the middle
+    const mx = (ICON_GAP_LEFT + ICON_SIZE) * factor;
+    const my = NAME_SIZE * factor;
+    box.expandByPoint(new THREE.Vector3(minX + ox - mx, minY + oy - my, 0));
+    box.expandByPoint(new THREE.Vector3(maxX + ox + mx, maxY + oy + my, 0));
+  }
+  return { key: `${minX},${maxX},${minY},${maxY},${plates.length}`, box };
+}

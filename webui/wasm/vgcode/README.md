@@ -21,6 +21,21 @@ sizes the synthetic toolpaths it starts with, and a file in the toolpath format
 ([`../../protocol/binary.md`](../../protocol/binary.md)) can be opened in it.
 `node scripts/vgcode-smoke.mjs <build-wasm>` in `webui/client` checks a build in headless Chromium.
 
+## In the client
+
+The client ships a copy of the build in `webui/client/src/preview/vgcode/` (`vgcode.js`, `vgcode.wasm`,
+and `inputs.sha256`, a hash of the Emscripten version and the sources above) and loads it the first time
+the Preview tab opens. It is checked in rather than built by the client's build, so that building the
+client, its Docker stage included, needs neither the Emscripten SDK (about 1 GB) nor a CI artifact, which
+expire and which these sessions cannot download. The build is reproducible, so the copy is exactly what
+the sources give:
+
+- the client's unit tests fail when the hash no longer matches the sources (an upstream merge changed
+  libvgcode, or the binding changed);
+- `npm run build:vgcode` in `webui/client`, with Emscripten 7.0.5 active, rebuilds the copy and the
+  hash; commit the three files;
+- the workflow's wasm job compares its build with the copy byte for byte.
+
 ## The binding
 
 `Binding.cpp` exposes `VGCodeViewer` (embind). It owns a WebGL2 context on a canvas and the libvgcode
@@ -35,7 +50,17 @@ viewer.setLayersViewRange(min, max);
 viewer.setViewType(type);              // libvgcode's EViewType
 viewer.toggleExtrusionRoleVisibility(role);
 viewer.setShadows(true);
+viewer.render(view, projection, width, height, null); // over the frame already drawn, its depth too
 ```
+
+`render` with a `null` background draws over what the frame holds: the client draws the bed with three.js
+into the same WebGL2 context first, as GLCanvas3D draws the bed before the G-code. libvgcode saves and
+restores the GL state it changes, and three.js forgets its cached state (`resetState`) around it. The
+legend and the sliders read the rest: the roles and options present with their colours and times
+(`getExtrusionRoles`, `getExtrusionRoleColor`, `getExtrusionRoleEstimatedTime`, `getOptions`,
+`getOptionColor`), a view type's colour range (`getColorRange`), the layers' heights and times
+(`getLayersZs`, `getLayersEstimatedTimes`), the move slider's stops (`getMoveStops`, one per G-code line
+as `GCodeViewer::update_moves_slider` builds them) and one vertex (`getVertex`).
 
 and the rest of the viewer's state: view ranges, option visibility, bounding box, memory use.
 `DemoToolpaths.cpp` makes synthetic toolpaths for trying it without a server.

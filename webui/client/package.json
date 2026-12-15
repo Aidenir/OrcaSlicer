@@ -19,6 +19,7 @@
     "dev": "vite",
     "prebuild": "npm run generate",
     "build": "tsc --build && vite build",
+    "build:vgcode": "node scripts/vgcode-build.mjs",
     "preview": "vite preview",
     "pretypecheck": "npm run gen:api && npm run gen:theme && npm run gen:icons && npm run gen:layout",
     "typecheck": "tsc --build",

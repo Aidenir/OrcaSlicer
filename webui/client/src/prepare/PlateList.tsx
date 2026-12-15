@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import type { ModelObject, Project } from '../api/projects';
 import { useT } from '../i18n/store';
 import type { Bed } from './sceneView';
@@ -9,13 +11,15 @@ interface PlateListProps {
   colors: readonly string[];
   current: number;
   onSelect(plate: number): void;
+  /** What a thumbnail shows over its plate: the Preview tab's slice state. */
+  badge?(plate: number): ReactNode;
 }
 
 /**
  * The desktop's plate thumbnails, down the left of the canvas (the preview's plate list): one per
  * plate, the current one outlined. Each draws its objects' footprints from above.
  */
-export function PlateList({ bed, plates, objects, colors, current, onSelect }: PlateListProps) {
+export function PlateList({ bed, plates, objects, colors, current, onSelect, badge }: PlateListProps) {
   const { t } = useT();
   const xs = bed.area.map((p) => p[0]!);
   const ys = bed.area.map((p) => p[1]!);
@@ -60,6 +64,7 @@ export function PlateList({ bed, plates, objects, colors, current, onSelect }: P
                   }),
               )}
             </svg>
+            {badge?.(plate.index)}
           </button>
         );
       })}

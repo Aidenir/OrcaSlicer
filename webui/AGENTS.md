@@ -53,6 +53,12 @@ npm run lint && npm run typecheck && npm test && npx playwright test --trace off
   Restart a running vite afterwards, or it serves HTML in place of the icons.
 - The Playwright config uses port 5180. Other agents may be running vite there, so when several work at
   once, run with a copy of the config on a spare port.
+- The Preview's WebAssembly viewer is checked in (`client/src/preview/vgcode/`). When a unit test says
+  it no longer matches its sources (libvgcode or `wasm/vgcode` changed, an upstream merge included),
+  install emsdk 7.0.5 (`git clone https://github.com/emscripten-core/emsdk.git && ./emsdk install 7.0.5 &&
+  ./emsdk activate 7.0.5`; it downloads from github.com and storage.googleapis.com), `source
+  emsdk_env.sh`, run `npm run build:vgcode` in `client/` and commit the result
+  ([wasm/vgcode/README.md](wasm/vgcode/README.md)).
 
 ## Screenshots
 

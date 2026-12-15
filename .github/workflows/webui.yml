@@ -151,6 +151,11 @@ jobs:
           emcmake cmake -S webui/wasm/vgcode -B build-wasm -DCMAKE_BUILD_TYPE=Release
           cmake --build build-wasm --parallel
           ls -l build-wasm/vgcode.js build-wasm/vgcode.wasm
+      - name: Compare with the client's copy
+        # The build is reproducible: the copy the client ships (src/preview/vgcode) must be this build.
+        run: |
+          cmp build-wasm/vgcode.js webui/client/src/preview/vgcode/vgcode.js
+          cmp build-wasm/vgcode.wasm webui/client/src/preview/vgcode/vgcode.wasm
       - uses: actions/setup-node@v7
         with:
           node-version: 22

@@ -146,3 +146,26 @@ export function applyProjectEvent(type: string, data: unknown): void {
     void queryClient.invalidateQueries({ queryKey: ['slice', d.info.project] });
   }
 }
+
+/**
+ * The toolpaths of a plate's latest slice (binary.md), when `result` says there is one. They can be
+ * large, so they are dropped as soon as nothing shows them.
+ */
+export function useToolpaths(id: string | undefined, plate: number, result: SliceResult | undefined) {
+  const sliced = id !== undefined && result?.state === 'done';
+  return useQuery({
+    // A new slice of the plate changes at least one of these.
+    queryKey: ['toolpaths', id, plate, result?.revision, result?.toolpaths_size, result?.print_time],
+    queryFn: async ({ signal }) => {
+      const response = await fetch(
+        `${import.meta.env.BASE_URL}api/v1/projects/${encodeURIComponent(id!)}/plates/${plate + 1}/toolpaths`,
+        { signal },
+      );
+      if (!response.ok) throw new ApiError(response.status, undefined, `HTTP ${response.status}`);
+      return new Uint8Array(await response.arrayBuffer());
+    },
+    enabled: sliced,
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+}

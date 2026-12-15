@@ -15,7 +15,7 @@ export function App() {
     <div className="shell">
       <TopBar />
       <main className="page" data-tab={tab} aria-label={label(tab)}>
-        {tab === 'prepare' && <PreparePage />}
+        {(tab === 'prepare' || tab === 'preview') && <PreparePage preview={tab === 'preview'} />}
       </main>
       <StatusBar />
     </div>

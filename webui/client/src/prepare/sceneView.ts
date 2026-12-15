@@ -1,45 +1,12 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import type { ModelObject, Project } from '../api/projects';
+import { CameraRig } from '../scene/camera';
+import { buildPlates, disposeChildren, SCENE_COLORS, type Bed } from '../scene/plates';
 import { decodeMesh } from './meshBlob';
 
-/** The printer's bed, as GET /api/v1/presets gives it. */
-export interface Bed {
-  area: number[][];
-  height: number;
-}
+export type { Bed };
 
-// The desktop's 3D scene colours (GLCanvas3D.cpp, PartPlate.cpp), light and dark.
-// The desktop's colours: the canvas (GLCanvas3D DEFAULT_BG_LIGHT_COLOR*), the current plate's bed
-// (Bed3D DEFAULT_MODEL_COLOR*) and grid (PartPlate LINE_TOP_SEL_*), the other plates (UNSELECT_*,
-// LINE_TOP_*), and the plates' names and numbers (PartPlate's text textures).
-const COLORS = {
-  light: {
-    background: 0xe7e7e7,
-    plate: 0x535656,
-    grid: 0x878b88,
-    otherPlate: 0xd1d1d1,
-    otherGrid: 0xe3e3e3,
-    outline: 0x8a8a8a,
-  },
-  dark: {
-    background: 0x54545a,
-    plate: 0x414148,
-    grid: 0x4c4c55,
-    otherPlate: 0x626269,
-    otherGrid: 0x6e6e76,
-    outline: 0x3a3a40,
-  },
-};
-const PLATE_TEXT = '#f2754e';
-// PartPlate.cpp's sizes, in its icon units, scaled to the bed by icon_scale_factor()
-const ICON_SIZE = 16;
-const NAME_SIZE = 9;
-const ICON_GAP_LEFT = 3;
-const TEXT_OFFSET_X2 = 1;
-const TEXT_OFFSET_Y = 1;
-const PLATE_GAP = 1 / 5;
 const DRAG_THRESHOLD = 4; // px a pointer may move and still pick
 const LONG_PRESS = 500; // ms a touch rests to open the context menu
 // The layer of the selected objects' meshes, which the outline pass draws.
@@ -169,51 +136,6 @@ function matrix(values: readonly number[]): THREE.Matrix4 {
   return new THREE.Matrix4().fromArray(values);
 }
 
-function disposeChildren(group: THREE.Group) {
-  for (const child of [...group.children]) {
-    group.remove(child);
-    child.traverse((node) => {
-      const n = node as THREE.Mesh | THREE.LineSegments;
-      // Mesh geometries are shared through the blob cache, so only the scene's own are freed.
-      if (node.userData.ownGeometry) n.geometry?.dispose();
-      const materials = Array.isArray(n.material) ? n.material : n.material ? [n.material] : [];
-      for (const m of materials) {
-        (m as THREE.MeshBasicMaterial).map?.dispose();
-        m.dispose();
-      }
-    });
-  }
-}
-
-/**
- * A text flat on the bed, as the desktop draws a plate's name and number: `height` mm tall, its
- * bottom left corner at (x, y), or its box filled when `width` is given.
- */
-function bedText(text: string, x: number, y: number, height: number, width?: number): THREE.Mesh {
-  const px = 64;
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d')!;
-  const font = `700 ${px}px ${getComputedStyle(document.body).fontFamily || 'sans-serif'}`;
-  ctx.font = font;
-  canvas.width = Math.ceil(ctx.measureText(text).width) + 4;
-  canvas.height = Math.ceil(px * 1.25);
-  ctx.font = font;
-  ctx.fillStyle = PLATE_TEXT;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 2, canvas.height / 2);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  const w = width ?? (height * canvas.width) / canvas.height;
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(w, height),
-    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
-  );
-  mesh.userData.ownGeometry = true;
-  mesh.position.set(x + w / 2, y + height / 2, 0.01);
-  return mesh;
-}
-
 /**
  * The Prepare tab's 3D view: the plates of the project's printer, its objects, and a camera that
  * orbits with the left button and pans with the right one, as the desktop's. Pointer events only, so
@@ -228,13 +150,11 @@ export class SceneView {
   private readonly host: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
-  private readonly controls: OrbitControls;
+  private readonly rig: CameraRig;
   private readonly plates = new THREE.Group();
   private readonly objects = new THREE.Group();
   private readonly resize: ResizeObserver;
   private frame = 0;
-  private fitted = '';
   private generation = 0;
   private readonly outline = new SelectionOutline();
   private selected = false;
@@ -248,16 +168,7 @@ export class SceneView {
     this.renderer.domElement.className = 'plate-canvas';
     host.appendChild(this.renderer.domElement);
 
-    THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
-    this.camera.up.set(0, 0, 1);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.mouseButtons = {
-      LEFT: THREE.MOUSE.ROTATE,
-      MIDDLE: THREE.MOUSE.PAN,
-      RIGHT: THREE.MOUSE.PAN,
-    };
-    this.controls.screenSpacePanning = true;
-    this.controls.addEventListener('change', () => this.render());
+    this.rig = new CameraRig(this.renderer.domElement, () => this.render());
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x606060, 2.2));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -281,7 +192,7 @@ export class SceneView {
     this.cancelLongPress();
     this.resize.disconnect();
     this.outline.dispose();
-    this.controls.dispose();
+    this.rig.dispose();
     disposeChildren(this.plates);
     disposeChildren(this.objects);
     this.renderer.dispose();
@@ -293,92 +204,9 @@ export class SceneView {
    * its front right and, over the current one, the plate's name.
    */
   setPlates(bed: Bed, plates: Project['plates'], current: number, name: string, dark: boolean): void {
-    const colors = dark ? COLORS.dark : COLORS.light;
-    this.scene.background = new THREE.Color(colors.background);
-    disposeChildren(this.plates);
-    if (bed.area.length < 3) return this.render();
-
-    const xs = bed.area.map((p) => p[0]!);
-    const ys = bed.area.map((p) => p[1]!);
-    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const shape = new THREE.Shape(bed.area.map(([x, y]) => new THREE.Vector2(x, y)));
-    // PartPlate::icon_scale_factor()
-    const factor = Math.min(
-      (maxY - minY) / 200,
-      ((maxX - minX) * PLATE_GAP) / (ICON_SIZE + 2 * ICON_GAP_LEFT),
-    );
-
-    for (const plate of plates) {
-      const selected = plate.index === current;
-      const [ox, oy] = plate.offset as [number, number];
-      const group = new THREE.Group();
-      group.position.set(ox, oy, 0);
-
-      const surface = new THREE.Mesh(
-        new THREE.ShapeGeometry(shape),
-        new THREE.MeshBasicMaterial({
-          color: selected ? colors.plate : colors.otherPlate,
-          polygonOffset: true,
-          polygonOffsetFactor: 1,
-          polygonOffsetUnits: 1,
-        }),
-      );
-      surface.userData.ownGeometry = true;
-      surface.position.z = -0.02;
-      group.add(surface);
-
-      const points: number[] = [];
-      for (let x = Math.ceil(minX / 10) * 10; x <= maxX; x += 10) points.push(x, minY, 0, x, maxY, 0);
-      for (let y = Math.ceil(minY / 10) * 10; y <= maxY; y += 10) points.push(minX, y, 0, maxX, y, 0);
-      const grid = new THREE.BufferGeometry();
-      grid.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-      const lines = new THREE.LineSegments(
-        grid,
-        new THREE.LineBasicMaterial({ color: selected ? colors.grid : colors.otherGrid }),
-      );
-      lines.userData.ownGeometry = true;
-      group.add(lines);
-
-      // PartPlate::calc_vertex_for_number(): "01" beside the front right corner
-      const size = ICON_SIZE * factor;
-      const inset = TEXT_OFFSET_X2 * factor;
-      const number = String(plate.index + 1).padStart(2, '0');
-      group.add(
-        bedText(
-          number,
-          maxX + ICON_GAP_LEFT * factor + inset,
-          minY + TEXT_OFFSET_Y * factor,
-          size - 2 * TEXT_OFFSET_Y * factor,
-          size - 2 * inset,
-        ),
-      );
-      // PartPlate::generate_plate_name_texture(): the name along the back left edge
-      if (selected) group.add(bedText(name, minX, maxY + TEXT_OFFSET_Y * factor, NAME_SIZE * factor));
-      const outline = new THREE.LineLoop(
-        new THREE.BufferGeometry().setFromPoints(bed.area.map(([x, y]) => new THREE.Vector3(x, y, 0.01))),
-        new THREE.LineBasicMaterial({ color: colors.outline }),
-      );
-      outline.userData.ownGeometry = true;
-      group.add(outline);
-      this.plates.add(group);
-    }
-
-    // Frame the plates the first time, and again when they change size or number.
-    const key = `${minX},${maxX},${minY},${maxY},${plates.length}`;
-    if (key !== this.fitted) {
-      this.fitted = key;
-      const box = new THREE.Box3();
-      for (const plate of plates) {
-        const [ox, oy] = plate.offset as [number, number];
-        // with room for the plate's number at its right and its name behind it, on both sides so
-        // that the plate stays in the middle
-        const mx = (ICON_GAP_LEFT + ICON_SIZE) * factor;
-        const my = NAME_SIZE * factor;
-        box.expandByPoint(new THREE.Vector3(minX + ox - mx, minY + oy - my, 0));
-        box.expandByPoint(new THREE.Vector3(maxX + ox + mx, maxY + oy + my, 0));
-      }
-      this.frameBox(box);
-    }
+    this.scene.background = new THREE.Color((dark ? SCENE_COLORS.dark : SCENE_COLORS.light).background);
+    const frame = buildPlates(this.plates, bed, plates, current, name, dark);
+    if (frame) this.rig.frame(frame.key, frame.box);
     this.render();
   }
 
@@ -436,28 +264,11 @@ export class SceneView {
     return this.renderer.domElement.toDataURL('image/png');
   }
 
-  private frameBox(box: THREE.Box3) {
-    const centre = box.getCenter(new THREE.Vector3());
-    // The plates' diagonal, with room above them for the objects.
-    const size = box.getSize(new THREE.Vector3()).length() * 0.85;
-    const distance = (size / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)))) * 0.9;
-    // From the front and above, as the desktop's default view.
-    this.camera.position
-      .copy(centre)
-      .add(new THREE.Vector3(0, -0.72, 0.7).normalize().multiplyScalar(distance));
-    this.camera.near = distance / 100;
-    this.camera.far = distance * 20;
-    this.camera.updateProjectionMatrix();
-    this.controls.target.copy(centre);
-    this.controls.update();
-  }
-
   private layout() {
     const { clientWidth: w, clientHeight: h } = this.host;
     if (w === 0 || h === 0) return;
     this.renderer.setSize(w, h);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.rig.setAspect(w / h);
     this.render();
   }
 
@@ -470,8 +281,8 @@ export class SceneView {
   }
 
   private draw() {
-    this.renderer.render(this.scene, this.camera);
-    if (this.selected) this.outline.render(this.renderer, this.scene, this.camera);
+    this.renderer.render(this.scene, this.rig.camera);
+    if (this.selected) this.outline.render(this.renderer, this.scene, this.rig.camera);
   }
 
   private pick(e: {
@@ -487,7 +298,7 @@ export class SceneView {
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
     );
     const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(pointer, this.camera);
+    raycaster.setFromCamera(pointer, this.rig.camera);
     this.objects.updateMatrixWorld(true);
     const hit = raycaster.intersectObjects(this.objects.children, true)[0];
     return {

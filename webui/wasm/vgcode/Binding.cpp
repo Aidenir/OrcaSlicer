@@ -5,6 +5,7 @@
 #include "DemoToolpaths.hpp"
 #include "ToolpathFormat.hpp"
 
+#include "ColorRange.hpp"
 #include "GCodeInputData.hpp"
 #include "Types.hpp"
 #include "Viewer.hpp"
@@ -133,7 +134,9 @@ public:
     }
 
     // Draws one frame: view and projection are column-major 4x4 matrices, width and height the
-    // drawing buffer's size, background an [r, g, b] in 0..1.
+    // drawing buffer's size, background an [r, g, b] in 0..1. With background null the toolpaths are
+    // drawn over what the frame holds, depth included: the client draws the bed first with three.js
+    // in the same WebGL context, as GLCanvas3D draws the bed before the G-code.
     void render(const val& view, const val& projection, int width, int height, const val& background)
     {
         make_current();
@@ -160,8 +163,10 @@ public:
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, width, height);
-        glClearColor(background[0].as<float>(), background[1].as<float>(), background[2].as<float>(), 1.f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        if (!background.isNull() && !background.isUndefined()) {
+            glClearColor(background[0].as<float>(), background[1].as<float>(), background[2].as<float>(), 1.f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        }
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LESS);
         glDepthMask(GL_TRUE);
@@ -228,6 +233,124 @@ public:
         return out;
     }
 
+    unsigned get_time_mode() const { return unsigned(m_viewer.get_time_mode()); }
+    void     set_time_mode(unsigned mode) { m_viewer.set_time_mode(checked<libvgcode::ETimeMode>(mode, libvgcode::TIME_MODES_COUNT)); }
+    bool     is_spiral_vase_mode() const { return m_viewer.is_spiral_vase_mode(); }
+
+    // What the legend lists (GCodeViewer::render_legend): the roles and options the toolpaths have,
+    // their colours as [r, g, b] in 0..255, and their share of the estimated time.
+    val get_extrusion_roles() const
+    {
+        val out = val::array();
+        for (libvgcode::EGCodeExtrusionRole role : m_viewer.get_extrusion_roles())
+            out.call<void>("push", unsigned(role));
+        return out;
+    }
+    val get_extrusion_role_color(unsigned role) const
+    {
+        return color(m_viewer.get_extrusion_role_color(checked<libvgcode::EGCodeExtrusionRole>(role, libvgcode::GCODE_EXTRUSION_ROLES_COUNT)));
+    }
+    float get_extrusion_role_estimated_time(unsigned role) const
+    {
+        return m_viewer.get_extrusion_role_estimated_time(checked<libvgcode::EGCodeExtrusionRole>(role, libvgcode::GCODE_EXTRUSION_ROLES_COUNT));
+    }
+    float get_travels_estimated_time() const { return m_viewer.get_travels_estimated_time(); }
+    val   get_options() const
+    {
+        val out = val::array();
+        for (libvgcode::EOptionType option : m_viewer.get_options())
+            out.call<void>("push", unsigned(option));
+        return out;
+    }
+    val get_option_color(unsigned option) const
+    {
+        return color(m_viewer.get_option_color(checked<libvgcode::EOptionType>(option, libvgcode::OPTION_TYPES_COUNT)));
+    }
+    // {values, palette}: the values the legend lists for a view type, from the lowest, and the
+    // colour of each (libvgcode's ColorRange, read as GCodeViewer's append_range reads it).
+    val get_color_range(unsigned type) const
+    {
+        const libvgcode::ColorRange& range = m_viewer.get_color_range(checked<libvgcode::EViewType>(type, libvgcode::VIEW_TYPES_COUNT));
+        val values  = val::array();
+        val palette = val::array();
+        for (float v : range.get_values())
+            values.call<void>("push", v);
+        for (const libvgcode::Color& c : range.get_palette())
+            palette.call<void>("push", color(c));
+        val out = val::object();
+        out.set("values", values);
+        out.set("palette", palette);
+        out.set("logarithmic", range.get_type() == libvgcode::EColorRangeType::Logarithmic);
+        return out;
+    }
+    val get_used_extruders_ids() const
+    {
+        val out = val::array();
+        for (uint8_t id : m_viewer.get_used_extruders_ids())
+            out.call<void>("push", unsigned(id));
+        return out;
+    }
+    val get_tool_colors() const
+    {
+        val out = val::array();
+        for (const libvgcode::ColorWithAlpha& c : m_viewer.get_tool_colors()) {
+            val rgba = val::array();
+            for (uint8_t v : c)
+                rgba.call<void>("push", unsigned(v));
+            out.call<void>("push", rgba);
+        }
+        return out;
+    }
+
+    // The layers' heights and estimated times, for the layer slider's labels.
+    val get_layers_zs() const { return floats(m_viewer.get_layers_zs()); }
+    val get_layers_estimated_times() const { return floats(m_viewer.get_layers_estimated_times()); }
+
+    // The move slider's stops in the enabled range, as GCodeViewer::update_moves_slider builds them: one
+    // per G-code line, at the last vertex of that line (the moves an arc is split into count once).
+    // A Uint32Array of vertex ids.
+    val get_move_stops() const
+    {
+        std::vector<uint32_t> stops;
+        if (m_viewer.get_vertices_count() > 0) {
+            const libvgcode::Interval& range = m_viewer.get_view_enabled_range();
+            uint32_t last_gcode_id = m_viewer.get_vertex_at(range[0]).gcode_id;
+            for (size_t i = range[0]; i <= range[1]; ++i) {
+                const uint32_t gcode_id = m_viewer.get_vertex_at(i).gcode_id;
+                if (i > range[0] && gcode_id == last_gcode_id)
+                    stops.back() = uint32_t(i);
+                else {
+                    stops.push_back(uint32_t(i));
+                    last_gcode_id = gcode_id;
+                }
+            }
+        }
+        val out = val::global("Uint32Array").new_(stops.size());
+        out.call<void>("set", val(emscripten::typed_memory_view(stops.size(), stops.data())));
+        return out;
+    }
+
+    // One vertex's properties, for the move slider's tool position readout.
+    val get_vertex(unsigned id) const
+    {
+        if (id >= m_viewer.get_vertices_count())
+            throw std::out_of_range("vertex out of range");
+        const libvgcode::PathVertex& v = m_viewer.get_vertex_at(id);
+        val out = val::object();
+        out.set("position", floats(std::vector<float>(v.position.begin(), v.position.end())));
+        out.set("height", v.height);
+        out.set("width", v.width);
+        out.set("feedrate", v.feedrate);
+        out.set("fanSpeed", v.fan_speed);
+        out.set("temperature", v.temperature);
+        out.set("gcodeId", v.gcode_id);
+        out.set("layerId", v.layer_id);
+        out.set("role", unsigned(v.role));
+        out.set("type", unsigned(v.type));
+        out.set("extruderId", unsigned(v.extruder_id));
+        return out;
+    }
+
     unsigned get_vertices_count() const { return unsigned(m_viewer.get_vertices_count()); }
     double   get_used_cpu_memory() const { return double(m_viewer.get_used_cpu_memory()); }
     double   get_used_gpu_memory() const { return double(m_viewer.get_used_gpu_memory()); }
@@ -242,6 +365,21 @@ private:
     }
 
     void make_current() { emscripten_webgl_make_context_current(m_context); }
+
+    static val color(const libvgcode::Color& c)
+    {
+        val out = val::array();
+        for (uint8_t v : c)
+            out.call<void>("push", unsigned(v));
+        return out;
+    }
+
+    static val floats(const std::vector<float>& values)
+    {
+        val out = val::global("Float32Array").new_(values.size());
+        out.call<void>("set", val(emscripten::typed_memory_view(values.size(), values.data())));
+        return out;
+    }
 
     // What the shadow casters depend on, as GCodeViewer::shadow_casters_signature.
     size_t casters_signature() const
@@ -404,6 +542,22 @@ EMSCRIPTEN_BINDINGS(vgcode)
         .function("isOptionVisible", &VGCodeViewer::is_option_visible)
         .function("toggleOptionVisibility", &VGCodeViewer::toggle_option_visibility)
         .function("getBoundingBox", &VGCodeViewer::get_bounding_box)
+        .function("getTimeMode", &VGCodeViewer::get_time_mode)
+        .function("setTimeMode", &VGCodeViewer::set_time_mode)
+        .function("isSpiralVaseMode", &VGCodeViewer::is_spiral_vase_mode)
+        .function("getExtrusionRoles", &VGCodeViewer::get_extrusion_roles)
+        .function("getExtrusionRoleColor", &VGCodeViewer::get_extrusion_role_color)
+        .function("getExtrusionRoleEstimatedTime", &VGCodeViewer::get_extrusion_role_estimated_time)
+        .function("getTravelsEstimatedTime", &VGCodeViewer::get_travels_estimated_time)
+        .function("getOptions", &VGCodeViewer::get_options)
+        .function("getOptionColor", &VGCodeViewer::get_option_color)
+        .function("getColorRange", &VGCodeViewer::get_color_range)
+        .function("getUsedExtrudersIds", &VGCodeViewer::get_used_extruders_ids)
+        .function("getToolColors", &VGCodeViewer::get_tool_colors)
+        .function("getLayersZs", &VGCodeViewer::get_layers_zs)
+        .function("getLayersEstimatedTimes", &VGCodeViewer::get_layers_estimated_times)
+        .function("getMoveStops", &VGCodeViewer::get_move_stops)
+        .function("getVertex", &VGCodeViewer::get_vertex)
         .function("getVerticesCount", &VGCodeViewer::get_vertices_count)
         .function("getUsedCpuMemory", &VGCodeViewer::get_used_cpu_memory)
         .function("getUsedGpuMemory", &VGCodeViewer::get_used_gpu_memory)

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { usePresets, useSelectPreset } from '../api/presets';
 import { openProject } from '../api/projects';
 import { useT } from '../i18n/store';
+import { PreviewArea } from '../preview/PreviewArea';
 import { Icon } from '../ui/Icon';
 import { PlateArea } from './PlateArea';
 import { PresetCombo } from './PresetCombo';
@@ -13,8 +14,12 @@ import { ProcessPanel } from './ProcessPanel';
 import { SlicedInfo } from './SlicedInfo';
 import './prepare.css';
 
-/** The Prepare tab: the preset sidebar beside the plate, as the desktop lays them out. */
-export function PreparePage() {
+/**
+ * The Prepare and Preview tabs: the preset sidebar beside the plate, as the desktop lays them out. The
+ * desktop shows the same sidebar on both; here too it stays as the tabs switch, and only the canvas
+ * beside it changes.
+ */
+export function PreparePage({ preview = false }: { preview?: boolean }) {
   const { t } = useT();
   const presets = usePresets();
   const select = useSelectPreset();
@@ -83,7 +88,14 @@ export function PreparePage() {
         <SlicedInfo />
       </aside>
 
-      {state ? (
+      {state && preview ? (
+        <PreviewArea
+          bed={state.bed}
+          colors={state.filament.colors}
+          sidebar={sidebar}
+          onToggleSidebar={() => setSidebar((s) => !s)}
+        />
+      ) : state ? (
         <PlateArea
           bed={state.bed}
           colors={state.filament.colors}

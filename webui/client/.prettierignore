@@ -8,3 +8,4 @@ src/settings/*.gen.*
 test-results/
 playwright-report/
 package-lock.json
+src/preview/vgcode/vgcode.js
