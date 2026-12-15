@@ -910,7 +910,21 @@ test('checks simulated AMS mapping without submitting a print', async ({ page })
   const calls: unknown[] = [];
   let queued = false;
   await page.route('**/api/v1/bambu/devices', (route) =>
-    route.fulfill({ json: [{ id: 'replay', model_id: 'N7', simulated: true, state: { slots } }] }),
+    route.fulfill({
+      json: [
+        {
+          id: 'replay',
+          model_id: 'N7',
+          simulated: true,
+          state: { slots },
+          print_options: {
+            bed_leveling: ['off', 'on', 'auto'],
+            flow_calibration: ['off', 'on', 'auto'],
+            timelapse: true,
+          },
+        },
+      ],
+    }),
   );
   await page.route('**/api/v1/projects/1/print-plan', (route) => route.fulfill({ json: plan }));
   await page.route('**/api/v1/projects/1/print', (route) => {
@@ -938,10 +952,29 @@ test('checks simulated AMS mapping without submitting a print', async ({ page })
   await expect(check).toBeDisabled();
   await second.selectOption('1');
   await expect(dialog.getByText(/loaded color differs/)).toHaveCount(2);
+  await expect(dialog.getByLabel('Bed leveling')).toHaveValue('auto');
+  await dialog.getByLabel('Flow calibration').selectOption('on');
+  await dialog.getByLabel('Timelapse').check();
   await check.click();
   await expect(dialog.getByRole('status')).toContainText('Mapping verified in simulation');
-  expect(calls).toEqual([{ plan, device: 'replay', slots, mapping: { 0: 0, 1: 1 } }]);
+  expect(calls).toEqual([
+    {
+      plan,
+      device: 'replay',
+      slots,
+      mapping: { 0: 0, 1: 1 },
+      options: {
+        bed_leveling: 'auto',
+        flow_calibration: 'on',
+        timelapse: true,
+      },
+    },
+  ]);
   await page.screenshot({ path: 'test-results/ams.png' });
+  await dialog.getByLabel('Bed leveling').selectOption('off');
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await check.click();
+  await expect(dialog.getByRole('status')).toBeVisible();
   slots.splice(0, 1);
   await server.emit({ seq: 1, type: 'bambu.status', data: { patch: { slots } } });
   await expect(dialog.getByRole('status')).toHaveCount(0);

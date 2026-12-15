@@ -34,6 +34,49 @@ void BambuService::add_routes(HttpServer& server)
     });
 }
 
+// The replay has no firmware version, so only advertise the model baseline.
+static json print_options(const json& profile)
+{
+    const auto& print = profile.at("00.00.00.00").at("print");
+    const auto modes = [](int level) {
+        auto values = json::array({"off"});
+        if (level >= 1)
+            values.push_back("on");
+        if (level >= 2)
+            values.push_back("auto");
+        return values;
+    };
+    const int flow = !print.value("support_flow_calibration", false) ? 0 :
+                     print.value("support_auto_flow_calibration", false) ? 2 : 1;
+    return {{"bed_leveling", modes(print.value("support_bed_leveling", 0))},
+            {"flow_calibration", modes(flow)}, {"timelapse", print.value("support_timelapse", false)}};
+}
+
+// SelectMachine.cpp: PrintOption::getValueInt and set_print_config.
+// Keep this a partial PrintParams for rehearsal only. No transport or credentials.
+static json rehearsal_params(const json& supported, const json& options)
+{
+    if (!options.is_object())
+        throw std::invalid_argument("Expected print options.");
+    for (const auto& field : options.items())
+        if (!supported.contains(field.key()))
+            throw std::invalid_argument("Unknown print option.");
+    auto mode = [&](const char* name) {
+        const auto value = options.value(name, std::string("off"));
+        for (const auto& allowed : supported.at(name))
+            if (allowed == value)
+                return value == "auto" ? 2 : value == "on" ? 1 : 0;
+        throw std::invalid_argument("This printer does not support the selected calibration mode.");
+    };
+    const int bed = mode("bed_leveling");
+    const int flow = mode("flow_calibration");
+    const bool timelapse = options.value("timelapse", false);
+    if (timelapse && !supported.at("timelapse").get<bool>())
+        throw std::invalid_argument("This printer does not support timelapse.");
+    return {{"task_use_ams", true}, {"task_bed_leveling", bed == 1}, {"auto_bed_leveling", bed},
+            {"task_flow_cali", flow == 1}, {"auto_flow_cali", flow}, {"task_record_timelapse", timelapse}};
+}
+
 json BambuService::check_mapping(const json& plan, const json& request)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -52,6 +95,7 @@ json BambuService::check_mapping(const json& plan, const json& request)
         if (slot.value("remaining", 100) != 0)
             loaded.emplace(slot.at("slot").get<int>(), slot.at("type").get<std::string>());
 
+    auto params = rehearsal_params(m_device.at("print_options"), request.value("options", json::object()));
     auto plates = json::array();
     for (const auto& item : plan.at("items")) {
         if (item.contains("issue") || !item.contains("materials") || item.at("materials").empty())
@@ -74,7 +118,11 @@ json BambuService::check_mapping(const json& plan, const json& request)
                 slots.resize(filament + 1, -1);
             slots[filament] = slot;
         }
-        plates.push_back({{"plate", item.at("plate")}, {"ams_mapping", slots}});
+        // PrintJob and the exported archive use one-based plate numbers.
+        params["plate"] = item.at("plate");
+        params["plate_index"] = item.at("plate").get<int>() + 1;
+        params["ams_mapping"] = slots;
+        plates.push_back(params);
     }
     return {{"simulated", true}, {"plates", plates}};
 }
@@ -96,6 +144,7 @@ void BambuService::load_replay(const std::filesystem::path& file)
     }
     std::lock_guard<std::mutex> lock(m_mutex);
     m_device = {{"id", "replay"}, {"simulated", true}, {"model_id", fixture.at("model_id")},
+                {"print_options", print_options(m_models.at(fixture.at("model_id").get<std::string>()))},
                 {"state", json::object()}, {"revision", 0}};
     m_frames = std::move(frames);
     m_next = 0;

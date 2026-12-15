@@ -101,6 +101,13 @@ the same material, preferring exact color matches. It flags different colors and
 override the suggestions. Filaments on the same plate need distinct slots. Different plates
 can reuse a spool.
 
+The simulation uses the model's baseline capabilities for bed leveling, flow calibration
+and timelapse. Calibration defaults to **Auto** where supported and **Off** otherwise.
+Timelapse starts off. Settings apply to every selected plate. Changing a setting clears
+the verification result. The check returns the one-based archive plate index and desktop
+calibration modes (0 for off, 1 for on, 2 for auto). It cannot verify firmware overrides
+or available recording storage.
+
 **Check mapping** compares the reviewed plan and tray inventory with the server's current
 state and shows the assignments for each plate. The simulation never creates a print job or
 writes to the queue. The separate **Print queue** destination still submits plain G-code,

@@ -96,7 +96,7 @@ export function PrintDialog({
             )}
             {loadingDevices ? (
               <p>{t('Loading')}…</p>
-            ) : devices.error && submit.isIdle ? null : simulation ? (
+            ) : (devices.error && submit.isIdle) || (simulation && plan.queue) ? null : simulation ? (
               <p>
                 {t('Simulated printer')} · {replay.model_id}
               </p>
@@ -135,9 +135,10 @@ export function PrintDialog({
             ))}
             {simulation && (
               <AmsMapping
-                key={JSON.stringify(replay.state.slots)}
+                key={JSON.stringify([replay.state.slots, replay.print_options])}
                 id={id}
                 plan={plan}
+                capabilities={replay.print_options}
                 device={replay.id}
                 model={replay.model_id}
                 slots={replay.state.slots ?? []}

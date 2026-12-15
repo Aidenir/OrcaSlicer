@@ -1,16 +1,22 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, unwrap } from '../api/client';
+import type { components } from '../api/schema.gen';
 import { useT } from '../i18n/store';
 import { compatible, conflict, requirements, suggest, type Plan, type Slot } from './ams';
 
+type Mode = components['schemas']['CalibrationMode'];
+type Capabilities = components['schemas']['BambuCapabilities'];
+
 export function AmsMapping({
+  capabilities,
   id,
   plan,
   slots,
   device,
   model,
 }: {
+  capabilities?: Capabilities;
   id: string;
   plan: Plan;
   slots: Slot[];
@@ -22,12 +28,21 @@ export function AmsMapping({
     'AMS ' + (Math.floor(slot / 4) + 1) + ' · ' + t('Slot') + ' ' + ((slot % 4) + 1);
   const { materials, peers } = requirements(plan);
   const [mapping, setMapping] = useState(() => suggest(plan, slots));
+  const [options, setOptions] = useState(() => {
+    const initial = (modes?: Mode[]): Mode => (modes?.includes('auto') ? 'auto' : 'off');
+    return {
+      bed_leveling: initial(capabilities?.bed_leveling),
+      flow_calibration: initial(capabilities?.flow_calibration),
+      timelapse: false,
+    };
+  });
+  const labels = { off: t('Off'), on: t('On'), auto: t('Auto') };
   const check = useMutation({
     mutationFn: () =>
       unwrap(
         api.POST('/api/v1/projects/{id}/bambu/check', {
           params: { path: { id } },
-          body: { device, plan, slots, mapping },
+          body: { device, plan, slots, mapping, options },
         }),
       ),
     retry: false,
@@ -109,6 +124,46 @@ export function AmsMapping({
           </div>
         );
       })}
+      {capabilities && (
+        <div className="bambu-options">
+          {(['bed_leveling', 'flow_calibration'] as const).map(
+            (field) =>
+              capabilities[field].length > 1 && (
+                <label key={field}>
+                  {field === 'bed_leveling' ? t('Bed leveling') : t('Flow calibration')}
+                  <select
+                    disabled={check.isPending}
+                    value={options[field]}
+                    onChange={(event) => {
+                      setOptions({ ...options, [field]: event.target.value });
+                      check.reset();
+                    }}
+                  >
+                    {capabilities[field].map((mode) => (
+                      <option key={mode} value={mode}>
+                        {labels[mode]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ),
+          )}
+          {capabilities.timelapse && (
+            <label>
+              <input
+                type="checkbox"
+                disabled={check.isPending}
+                checked={options.timelapse}
+                onChange={(event) => {
+                  setOptions({ ...options, timelapse: event.target.checked });
+                  check.reset();
+                }}
+              />
+              {t('Timelapse')}
+            </label>
+          )}
+        </div>
+      )}
       {check.error && (
         <p role="alert" className="dialog-error">
           {check.error.message}

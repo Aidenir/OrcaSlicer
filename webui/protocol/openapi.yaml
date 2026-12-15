@@ -89,6 +89,8 @@ paths:
                     id: { type: string }
                     model_id: { type: string }
                     simulated: { type: boolean }
+                    print_options:
+                      $ref: "#/components/schemas/BambuCapabilities"
                     revision: { type: integer, minimum: 0 }
                     state:
                       $ref: "#/components/schemas/BambuStatus"
@@ -889,6 +891,16 @@ paths:
                   type: array
                   items:
                     $ref: "#/components/schemas/AmsSlot"
+                options:
+                  description: Omitted settings are off. Modes must be supported by this device.
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    bed_leveling:
+                      $ref: "#/components/schemas/CalibrationMode"
+                    flow_calibration:
+                      $ref: "#/components/schemas/CalibrationMode"
+                    timelapse: { type: boolean }
                 mapping:
                   description: Zero-based filament number to AMS slot.
                   type: object
@@ -907,8 +919,15 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [plate, ams_mapping]
+                      required: [plate, ams_mapping, plate_index, task_use_ams, task_bed_leveling, auto_bed_leveling, task_flow_cali, auto_flow_cali, task_record_timelapse]
                       properties:
+                        plate_index: { type: integer, minimum: 1, description: One-based archive plate number }
+                        task_use_ams: { type: boolean }
+                        task_bed_leveling: { type: boolean }
+                        auto_bed_leveling: { type: integer, enum: [0, 1, 2] }
+                        task_flow_cali: { type: boolean }
+                        auto_flow_cali: { type: integer, enum: [0, 1, 2] }
+                        task_record_timelapse: { type: boolean }
                         plate: { type: integer }
                         ams_mapping:
                           type: array
@@ -1298,6 +1317,22 @@ components:
           filament: { type: integer, minimum: 0 }
           type: { type: string }
           color: { type: string }
+    CalibrationMode:
+      type: string
+      enum: ["off", "on", "auto"]
+    BambuCapabilities:
+      type: object
+      required: [bed_leveling, flow_calibration, timelapse]
+      properties:
+        bed_leveling:
+          type: array
+          items:
+            $ref: "#/components/schemas/CalibrationMode"
+        flow_calibration:
+          type: array
+          items:
+            $ref: "#/components/schemas/CalibrationMode"
+        timelapse: { type: boolean }
     BambuStatus:
       type: object
       description: Only reported values are present. Temperatures are degrees Celsius.
