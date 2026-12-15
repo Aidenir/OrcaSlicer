@@ -29,6 +29,7 @@ import {
   type Shape,
   type VolumeType,
 } from './addVolumeMenu';
+import { alignMenu } from './alignMenu';
 import { changeFilament } from './filamentMenu';
 import { PlateList } from './PlateList';
 import { PlateView } from './PlateView';
@@ -386,6 +387,11 @@ export function PlateArea({
                 mirror('z', t('Along Z Axis'), t('Mirror along the Z axis')),
               ],
             },
+          ]
+        : []),
+      alignMenu(t, objects, targets, run),
+      ...(single
+        ? [
             {
               label: t('Modify'),
               submenu: [
@@ -650,6 +656,7 @@ export function PlateArea({
           key={`${shownGizmo}:${selected[0]!}`}
           gizmo={shownGizmo}
           object={single}
+          objects={objects}
           index={selected[0]!}
           plate={plate}
           canDrop={canDrop(objects, selected)}

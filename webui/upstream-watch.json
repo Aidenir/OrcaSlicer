@@ -1,19 +1,27 @@
 {
   "format": 1,
   "ports": {
+    "server/ported/Alignment.cpp": {
+      "sources": {
+        "src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp": {
+          "sha256": "c1c6b0199964a2b32bb0e73c02c9d08c901652b19eda483898831c4fbfbd2cda",
+          "commit": "72ea5aeff7babedf6aa1fb0a62066c14fab1ca21"
+        }
+      }
+    },
     "server/ported/BambuReports.cpp": {
       "sources": {
         "src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp": {
           "sha256": "acb4564743b52b5e5f31c7a23c94c5e05302edc82adb4a4a05b7710b999c3b3f",
           "commit": "6d1bdd8ed0c6e9e1631a83dfb2355c6d2ead70d2"
         },
-        "src/slic3r/GUI/DeviceManager.cpp": {
-          "sha256": "31d216fd8ae87a2af9215bb13dd9ca358f4d0849f34753068e5a80fb259351c0",
-          "commit": "6d1bdd8ed0c6e9e1631a83dfb2355c6d2ead70d2"
-        },
         "src/slic3r/GUI/DeviceCore/DevHMS.cpp": {
           "sha256": "b87f5d42f62e638d001f660ad49a9c500cd02442b064111d4daf202e5832a6ac",
           "commit": "430e5c6ac74697070cc6667ec83a778caaf658c9"
+        },
+        "src/slic3r/GUI/DeviceManager.cpp": {
+          "sha256": "31d216fd8ae87a2af9215bb13dd9ca358f4d0849f34753068e5a80fb259351c0",
+          "commit": "6d1bdd8ed0c6e9e1631a83dfb2355c6d2ead70d2"
         }
       }
     },
@@ -98,6 +106,16 @@
             }
           ],
           "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
+        },
+        "src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp": {
+          "sha256": "c0547080f48db0a399dfa4514b2369e060140bedf5f21151ff80c1d7cbfa2142",
+          "regions": [
+            {
+              "from": "void GLGizmoFlatten::update_planes()",
+              "to": "}"
+            }
+          ],
+          "commit": "3ce96d3ef94b20284d9910c161b40026ac473c9e"
         },
         "src/slic3r/GUI/Jobs/OrientJob.cpp": {
           "sha256": "321a36a6ce4b345aa51b9d98f8b479b02a52d279da0f1373bc6fe9427a7cfe5f",
@@ -204,16 +222,6 @@
             }
           ],
           "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
-        },
-        "src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp": {
-          "sha256": "c0547080f48db0a399dfa4514b2369e060140bedf5f21151ff80c1d7cbfa2142",
-          "regions": [
-            {
-              "from": "void GLGizmoFlatten::update_planes()",
-              "to": "}"
-            }
-          ],
-          "commit": "3ce96d3ef94b20284d9910c161b40026ac473c9e"
         }
       }
     },

@@ -1470,6 +1470,37 @@ button.object-list-filament {
   font-size: 14px;
 }
 
+.manipulation-align-row {
+  padding-top: 2px;
+}
+
+.manipulation-align-mode {
+  text-align: left;
+}
+
+.manipulation-align-group {
+  display: flex;
+  justify-content: center;
+}
+
+.manipulation-align {
+  display: flex;
+  padding: 2px;
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.manipulation-align:hover:not(:disabled) {
+  background: var(--orca-button-bg-hover);
+}
+
+.manipulation-align:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
 .manipulation-check {
   display: flex;
   gap: 6px;

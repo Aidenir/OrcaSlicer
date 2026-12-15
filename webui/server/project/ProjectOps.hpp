@@ -2,6 +2,7 @@
 // The operations that change a project's objects (POST /api/v1/projects/{id}/ops), each the desktop's
 // action of the same name. An operation is a value: parsed from the request, checked against the
 // model, then applied as one change, so that one operation can become one undo step.
+#include "ObjectOps.hpp"
 #include "libslic3r/Point.hpp"
 
 #include <Eigen/Geometry>
@@ -214,13 +215,22 @@ struct AddPrimitive
     std::vector<double> size;
     std::string         name;
 };
+// "object.align": Align/Distribute > Align left (-X), …, Distribute left-right (X), … (MenuFactory::
+// append_menu_item_align_distribute(), the Move gizmo's align buttons), of every instance of the objects;
+// with `to_plate`, the selection moves together within the plate holding it.
+struct AlignObjects
+{
+    std::vector<size_t> objects;
+    AlignType           type     = AlignType::X_MIN;
+    bool                to_plate = false;
+};
 struct Calibrate { nlohmann::json args; };
 struct AdvancedEdit { nlohmann::json args; };
 using ProjectOp = std::variant<DeleteObjects, CloneObjects, CenterObjects, DropObjects, MirrorObjects, TransformInstance,
                                ArrangeObjects, MoveToPlate, OrientObjects, SetInstances, SplitObject, SetPrintable, SetAutoDrop,
                                RenameObject, AddPlate, DeletePlate, TransformInstances, SetObjectFilament, SetVolumeFilament,
                                RenameVolume, DeleteVolume, AddPrimitive, RenamePlate, AdvancedEdit, Calibrate, LockPlate,
-                               MovePlateToFront, SplitToParts>;
+                               MovePlateToFront, SplitToParts, AlignObjects>;
 
 // The undo step an op makes, named as the desktop names its snapshot.
 std::string op_name(const ProjectOp& op);

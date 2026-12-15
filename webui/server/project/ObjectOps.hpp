@@ -104,4 +104,21 @@ ModelVolume* add_primitive(ModelObject& object, size_t instance, ModelVolumeType
 // the file places it relative to the object's first part (ObjectList::load_modifier()).
 ModelVolume* add_volume_from(ModelObject& object, Model& model, ModelVolumeType type, const std::string& input_file, size_t object_index);
 
+// Align/Distribute (server/ported/Alignment.cpp, from GLGizmoAlignment), of whole instances on the world axes.
+enum class AlignType { NONE = -1, CENTER_X, CENTER_Y, CENTER_Z, Y_MAX, Y_MIN, X_MAX, X_MIN, Z_MAX, Z_MIN, DISTRIBUTE_X, DISTRIBUTE_Y, DISTRIBUTE_Z };
+struct AlignItem
+{
+    size_t object   = 0;
+    size_t instance = 0;
+};
+// The number of instances that can move, or 0 with the reason in `why_not`.
+size_t align_items_count(const Model& model, const std::vector<AlignItem>& items, AlignType type, bool align_parent, std::string* why_not);
+// Align needs two instances, or one to align to the plate; Distribute three.
+bool can_align(const Model& model, const std::vector<AlignItem>& items, AlignType type, bool align_parent, std::string* why_not);
+// The box that aligning to plate `plate` (its printable box) aligns to.
+BoundingBoxf3 align_parent_box(const Model& model, const std::vector<AlignItem>& items, const BoundingBoxf& plate);
+// Whether an instance moved.
+bool align_instances(Model& model, const std::vector<AlignItem>& items, AlignType type, const std::optional<BoundingBoxf3>& parent_box);
+bool distribute_instances(Model& model, const std::vector<AlignItem>& items, AlignType type);
+
 }} // namespace Slic3r::Web

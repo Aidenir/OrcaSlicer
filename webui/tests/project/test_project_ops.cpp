@@ -368,6 +368,52 @@ TEST_CASE("Split to parts makes one part per shell of the object, which stays wh
     CHECK(apply(server, id, {{"op", "object.split_to_parts"}, {"object", 0}, {"volume", 0}}) == OpStatus::Refused);
 }
 
+TEST_CASE("Align and Distribute move the objects' boxes as the desktop's Align/Distribute menu does", "[ProjectOps]")
+{
+    Server                 server;
+    const std::string      id     = server.import("20mm_cube.obj");
+    std::string            error;
+    REQUIRE(server.projects.import_file(id, "20mm_cube.obj", test_model("20mm_cube.obj"), error));
+    REQUIRE(server.projects.import_file(id, "20mm_cube.obj", test_model("20mm_cube.obj"), error));
+    const Web::PlateLayout layout = Web::plate_layout(server.presets.full_config(), 1);
+    const Vec2d            middle = layout.center(0);
+    // Three cubes, 20 mm wide, at x - 40, x + 10 and x + 50, at different depths.
+    const double xs[] = {middle.x() - 40., middle.x() + 10., middle.x() + 50.};
+    const double ys[] = {middle.y() - 30., middle.y(), middle.y() + 25.};
+    for (int o = 0; o < 3; ++o)
+        REQUIRE(apply(server, id, {{"op", "instance.transform"}, {"object", o}, {"position", {xs[o], ys[o], 10.}}}) == OpStatus::Changed);
+    auto at = [&](int o, int axis) { return centre(bbox(scene(server, id), o), axis); };
+
+    // One object has nothing to align with, but aligns to its plate.
+    CHECK(apply(server, id, {{"op", "object.align"}, {"objects", {0}}, {"type", "x_min"}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.align"}, {"objects", {0, 1}}, {"type", "distribute_x"}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.align"}, {"objects", {0}}, {"type", "x_min"}, {"to_plate", true}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["undo"] == "align to parent node Align X Min");
+    CHECK(bbox(scene(server, id), 0)["min"][0].get<double>() == Approx(layout.box.min.x() + 0.1));
+    REQUIRE(apply(server, id, {{"op", "instance.transform"}, {"object", 0}, {"position", {xs[0], ys[0], 10.}}}) == OpStatus::Changed);
+
+    // Distribute evens out the middle one's centre between the outer two.
+    CHECK(apply(server, id, {{"op", "object.align"}, {"objects", {0, 1, 2}}, {"type", "distribute_x"}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["undo"] == "Distribute X");
+    CHECK(at(0, 0) == Approx(xs[0]));
+    CHECK(at(1, 0) == Approx(middle.x() + 5.));
+    CHECK(at(2, 0) == Approx(xs[2]));
+    CHECK(apply(server, id, {{"op", "object.align"}, {"objects", {0, 1, 2}}, {"type", "distribute_x"}}) == OpStatus::Unchanged);
+
+    // Align back lines the back faces up with the backmost; the centre aligns to the selection's centre.
+    CHECK(apply(server, id, {{"op", "object.align"}, {"objects", {0, 1}}, {"type", "y_max"}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["undo"] == "Align Y Max");
+    CHECK(at(0, 1) == Approx(ys[1]));
+    CHECK(at(1, 1) == Approx(ys[1]));
+    CHECK(apply(server, id, {{"op", "object.align"}, {"objects", {1, 2}}, {"type", "x_center"}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["undo"] == "Align Objects CenterX");
+    CHECK(at(1, 0) == Approx(at(2, 0)));
+
+    // Auto-Drop would undo a move in Z; the plate gives no Z target.
+    CHECK(apply(server, id, {{"op", "object.align"}, {"objects", {0, 1}}, {"type", "z_max"}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.align"}, {"objects", {0}}, {"type", "z_min"}, {"to_plate", true}}) == OpStatus::Refused);
+}
+
 TEST_CASE("A split whose pieces float asks whether to keep their height", "[ProjectOps]")
 {
     Server            server;

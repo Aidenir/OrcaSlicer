@@ -371,6 +371,7 @@ test("right-clicking an object opens the desktop's object menu", async ({ page }
     'Center',
     'Drop',
     'Transform',
+    'Align/Distribute',
     'Modify',
     'Rename',
     'Plate',
@@ -624,6 +625,46 @@ test("the canvas toolbar's tools act on the selection or the plates", async ({ p
   await expect(page.getByRole('button', { name: 'Split to parts' })).toBeDisabled();
 });
 
+test('Align/Distribute, from the object menu and the Move window', async ({ page }) => {
+  const server = await fakeServer(page);
+  const cube = object('cube.stl', 125, 125, 0);
+  server.project.objects.push(cube);
+  await page.goto('/');
+  // One instance: nothing to align with in the menu; the Move window aligns it to the plate.
+  await openMenuOnCube(page);
+  await expect(page.getByRole('menuitem', { name: 'Align/Distribute' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('m');
+  const panel = page.getByRole('group', { name: 'Object operations' });
+  const mode = panel.getByRole('combobox', { name: 'Reference for alignment' });
+  await expect(mode).toHaveValue('plate');
+  await expect(mode.getByRole('option')).toHaveText(['Plate']);
+  await expect(panel.getByRole('button', { name: 'Align top (+Z)' })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Align left (-X)' }).click();
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'object.align', objects: [0], type: 'x_min', to_plate: true });
+  await panel.getByRole('button', { name: 'Done' }).click();
+
+  // Two instances align with each other; distributing needs three.
+  cube.instances.push({ ...cube.instances[0]!, id: 99 });
+  server.project.revision += 1;
+  await page.reload();
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: 'Align/Distribute' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Distribute left-right (X)' })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'Align top (+Z)' })).toBeDisabled();
+  await page.getByRole('menuitem', { name: 'Align back (+Y)' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.align', objects: [0], type: 'y_max' });
+  await page.keyboard.press('m');
+  await expect(mode).toHaveValue('selection');
+  await panel.getByRole('button', { name: 'Align front-back center (Y)' }).click();
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'object.align', objects: [0], type: 'y_center', to_plate: false });
+  await expect(panel.getByRole('button', { name: 'Distribute front-back (Y)' })).toBeDisabled();
+});
+
 test('Split to parts, from the object menu and the toolbar', async ({ page }) => {
   const server = await fakeServer(page);
   const two = { ...object('cube.stl', 125, 125, 0), parts_splittable: true };
@@ -720,7 +761,7 @@ test('the Move, Rotate and Scale gizmos show the object operations of the select
   await expect
     .poll(() => server.ops.at(-1))
     .toEqual({ op: 'instance.transform', object: 0, instance: 0, position: [100, 125, 10] });
-  await expect(panel.getByRole('button', { name: 'Center' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Center', exact: true })).toBeDisabled();
   await panel.getByRole('button', { name: 'Drop' }).click();
   await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.drop', objects: [0] });
 

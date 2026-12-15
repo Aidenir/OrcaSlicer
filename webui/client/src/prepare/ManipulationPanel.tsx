@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { ModelObject, ProjectOp } from '../api/projects';
 import { useT } from '../i18n/store';
+import { Icon } from '../ui/Icon';
+import { ALIGN_ITEMS, DISTRIBUTE_ITEMS, alignLabel, whyNotAlign, type AlignItem } from './alignMenu';
 import { rotateRelative, vec3, round, type Vec3 } from './rotation';
 import type { Gizmo } from './sceneView';
 
@@ -11,6 +13,7 @@ import type { Gizmo } from './sceneView';
 export function ManipulationPanel({
   gizmo,
   object,
+  objects,
   index,
   plate,
   canDrop,
@@ -21,6 +24,7 @@ export function ManipulationPanel({
 }: {
   gizmo: Extract<Gizmo, 'move' | 'rotate' | 'scale'>;
   object: ModelObject;
+  objects: readonly ModelObject[];
   index: number;
   plate: number;
   canDrop: boolean;
@@ -69,6 +73,7 @@ export function ManipulationPanel({
           }}
         />
       )}
+      {gizmo === 'move' && <AlignRows objects={objects} targets={[index]} busy={busy} run={run} />}
       {gizmo === 'rotate' && (
         <>
           <Row
@@ -158,6 +163,76 @@ export function ManipulationPanel({
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The Move window's align section: a reference, the selection or the plate holding it, then per axis the align
+ * buttons, and with the selection as the reference the distribute buttons.
+ */
+function AlignRows({
+  objects,
+  targets,
+  busy,
+  run,
+}: {
+  objects: readonly ModelObject[];
+  targets: number[];
+  busy: boolean;
+  run(op: ProjectOp): void;
+}) {
+  const { t } = useT();
+  // Selecting enough items to align within them makes that the default, as when the tool opens.
+  const withinPossible = whyNotAlign(t, objects, targets, 'x_min', false) === undefined;
+  const [choice, setChoice] = useState<boolean>();
+  const toPlate = !withinPossible || (choice ?? false);
+  const button = (a: AlignItem) => {
+    const why = whyNotAlign(t, objects, targets, a.type, toPlate);
+    const tip = alignLabel(t, a);
+    return (
+      <button
+        key={a.type}
+        type="button"
+        className="manipulation-align"
+        aria-label={tip}
+        title={why ? `${tip}\n${why}` : tip}
+        disabled={busy || why !== undefined}
+        onClick={() => run({ op: 'object.align', objects: targets, type: a.type, to_plate: toPlate })}
+      >
+        <Icon name={a.icon} />
+      </button>
+    );
+  };
+  return (
+    <>
+      <div className="manipulation-row manipulation-align-row">
+        <select
+          className="manipulation-field manipulation-align-mode"
+          title={t('Reference for alignment')}
+          aria-label={t('Reference for alignment')}
+          value={toPlate ? 'plate' : 'selection'}
+          onChange={(e) => setChoice(e.target.value === 'plate')}
+        >
+          {withinPossible && <option value="selection">{t('Selection')}</option>}
+          <option value="plate">{t('Plate')}</option>
+        </select>
+        {ALIGN_ITEMS.map((group, axis) => (
+          <span key={axis} className="manipulation-align-group">
+            {group.map(button)}
+          </span>
+        ))}
+      </div>
+      {!toPlate && (
+        <div className="manipulation-row manipulation-align-row">
+          <span>{t('Distribute')}</span>
+          {DISTRIBUTE_ITEMS.map((a) => (
+            <span key={a.type} className="manipulation-align-group">
+              {button(a)}
+            </span>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

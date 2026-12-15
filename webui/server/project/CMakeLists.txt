@@ -17,6 +17,7 @@ add_library(orca_web_project STATIC
     ProjectService.cpp
     ProjectService.hpp
     PlateGrid.hpp
+    ../ported/Alignment.cpp
     ../ported/ObjectOps.cpp
     ../ported/PlateGrid.cpp
     )

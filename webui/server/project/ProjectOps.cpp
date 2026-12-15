@@ -11,8 +11,10 @@
 #include "libslic3r/libslic3r.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -427,6 +429,51 @@ int filament_count(const DynamicPrintConfig& config)
     return colours ? int(colours->size()) : 1;
 }
 
+const std::pair<const char*, AlignType> ALIGN_TYPES[] = {
+    {"x_min", AlignType::X_MIN},        {"x_center", AlignType::CENTER_X},  {"x_max", AlignType::X_MAX},
+    {"y_min", AlignType::Y_MIN},        {"y_center", AlignType::CENTER_Y},  {"y_max", AlignType::Y_MAX},
+    {"z_min", AlignType::Z_MIN},        {"z_center", AlignType::CENTER_Z},  {"z_max", AlignType::Z_MAX},
+    {"distribute_x", AlignType::DISTRIBUTE_X}, {"distribute_y", AlignType::DISTRIBUTE_Y}, {"distribute_z", AlignType::DISTRIBUTE_Z},
+};
+
+OpResult align_objects(const AlignObjects& op, Model& model, int plates, const DynamicPrintConfig& config, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    std::vector<AlignItem> items;
+    for (size_t o : op.objects)
+        for (size_t i = 0; i < model.objects[o]->instances.size(); ++i)
+            items.push_back({o, i});
+    const bool distribute = op.type >= AlignType::DISTRIBUTE_X;
+    const bool to_plate   = op.to_plate && !distribute;
+    std::string why_not;
+    if (!can_align(model, items, op.type, to_plate, &why_not)) {
+        // The Move gizmo's tooltip: too few items when there are items to move.
+        error = why_not.empty() ? (distribute ? "Select at least 3 parts or objects" : "Select at least 2 parts or objects") : why_not;
+        return OpResult::Refused;
+    }
+    if (distribute)
+        return distribute_instances(model, items, op.type) ? OpResult::Changed : OpResult::Unchanged;
+    std::optional<BoundingBoxf3> parent_box;
+    if (to_plate) {
+        // GLGizmoAlignment::get_items_count(): the plate holding the selection is the target, so it must hold all of it.
+        const PlateLayout layout = plate_layout(config, plates);
+        int               plate  = -1;
+        for (const AlignItem& item : items) {
+            const int idx = plate_of(*model.objects[item.object]->instances[item.instance], layout);
+            if (idx == -1 || (plate != -1 && idx != plate)) {
+                error = "All selected objects must be on the same plate";
+                return OpResult::Refused;
+            }
+            plate = idx;
+        }
+        BoundingBoxf box = layout.box;
+        box.translate(layout.offset(plate));
+        parent_box = align_parent_box(model, items, box);
+    }
+    return align_instances(model, items, op.type, parent_box) ? OpResult::Changed : OpResult::Unchanged;
+}
+
 OpResult split_to_parts(const SplitToParts& op, Model& model, const DynamicPrintConfig& config, std::string& error)
 {
     if (op.object >= model.objects.size()) {
@@ -831,6 +878,19 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
                 return op;
             }
         }
+    } else if (name == "object.align") {
+        AlignObjects op;
+        const std::string type = body.contains("type") && body["type"].is_string() ? body["type"].get<std::string>() : "";
+        const auto it = std::find_if(std::begin(ALIGN_TYPES), std::end(ALIGN_TYPES), [&](const auto& t) { return type == t.first; });
+        if (it == std::end(ALIGN_TYPES))
+            error = "\"type\" is \"x_min\", \"x_center\", \"x_max\", the same of y and z, or \"distribute_x\", \"distribute_y\" or \"distribute_z\".";
+        else if (body.contains("to_plate") && !body["to_plate"].is_boolean())
+            error = "\"to_plate\" is true or false.";
+        else if (read_objects(body, op.objects, error)) {
+            op.type     = it->second;
+            op.to_plate = body.value("to_plate", false);
+            return op;
+        }
     } else if (name == "object.split_to_parts") {
         SplitToParts op;
         int          object = -1, volume = -1;
@@ -1048,6 +1108,7 @@ OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const std::set
         OpResult operator()(const AdvancedEdit& op) { return advanced_edit(op, model, config, filament_count(config), error); }
         OpResult operator()(const SplitObject& op) { return split_to_objects(op, model, error); }
         OpResult operator()(const SplitToParts& op) { return split_to_parts(op, model, config, error); }
+        OpResult operator()(const AlignObjects& op) { return align_objects(op, model, plates, config, error); }
         OpResult operator()(const SetPrintable& op) { return set_printable(op, model, error); }
         OpResult operator()(const SetAutoDrop& op) { return set_auto_drop(op, model, error); }
         OpResult operator()(const RenameObject& op) { return rename_object(op, model, error); }
@@ -1092,6 +1153,26 @@ std::string op_name(const ProjectOp& op)
         std::string operator()(const AdvancedEdit&) const { return "Edit model"; }
         std::string operator()(const SplitObject&) const { return "Split to Objects"; }
         std::string operator()(const SplitToParts&) const { return "Split to parts"; }
+        // GLGizmoAlignment's snapshot names.
+        std::string operator()(const AlignObjects& op) const
+        {
+            static const char* const axes[] = {"X", "Y", "Z"};
+            switch (op.type) {
+            case AlignType::DISTRIBUTE_X: return "Distribute X";
+            case AlignType::DISTRIBUTE_Y: return "Distribute Y";
+            case AlignType::DISTRIBUTE_Z: return "Distribute Z";
+            case AlignType::CENTER_X:
+            case AlignType::CENTER_Y:
+            case AlignType::CENTER_Z: {
+                const char* axis = axes[int(op.type) - int(AlignType::CENTER_X)];
+                return op.to_plate ? std::string("Align to parent center ") + axis : std::string("Align Objects Center") + axis;
+            }
+            default: break;
+            }
+            const auto it = std::find_if(std::begin(ALIGN_TYPES), std::end(ALIGN_TYPES), [&](const auto& t) { return t.second == op.type; });
+            std::string name = std::string("Align ") + char(std::toupper(it->first[0])) + (std::string(it->first + 1) == "_max" ? " Max" : " Min");
+            return op.to_plate ? "align to parent node " + name : name;
+        }
         std::string operator()(const SetPrintable&) const { return "Set Printable"; }
         std::string operator()(const SetAutoDrop& op) const
         {

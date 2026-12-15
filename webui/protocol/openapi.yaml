@@ -2335,6 +2335,7 @@ components:
         - $ref: "#/components/schemas/SetInstancesOp"
         - $ref: "#/components/schemas/SplitObjectOp"
         - $ref: "#/components/schemas/SplitToPartsOp"
+        - $ref: "#/components/schemas/AlignObjectsOp"
         - $ref: "#/components/schemas/SetPrintableOp"
         - $ref: "#/components/schemas/SetAutoDropOp"
         - $ref: "#/components/schemas/RenameObjectOp"
@@ -2367,6 +2368,7 @@ components:
           object.set_instances: "#/components/schemas/SetInstancesOp"
           object.split: "#/components/schemas/SplitObjectOp"
           object.split_to_parts: "#/components/schemas/SplitToPartsOp"
+          object.align: "#/components/schemas/AlignObjectsOp"
           object.printable: "#/components/schemas/SetPrintableOp"
           object.auto_drop: "#/components/schemas/SetAutoDropOp"
           object.rename: "#/components/schemas/RenameObjectOp"
@@ -2575,6 +2577,30 @@ components:
         volume:
           type: integer
           minimum: 0
+    AlignObjectsOp:
+      description: >
+        Align/Distribute, of every instance of the objects along the world axes. Align needs two instances: each
+        moves so that its box's side (min, max) or centre lines up with the outermost side, or with the centre of
+        their box. With `to_plate`, the instances move together to the side or centre of the plate holding them
+        all (X and Y only). Distribute needs three: their centres spread evenly between the outermost two. In Z,
+        an object that drops to the bed by itself (auto_drop) refuses.
+      type: object
+      required: [op, objects, type]
+      properties:
+        op:
+          type: string
+          enum: [object.align]
+        objects:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+        type:
+          type: string
+          enum: [x_min, x_center, x_max, y_min, y_center, y_max, z_min, z_center, z_max, distribute_x, distribute_y,
+                 distribute_z]
+        to_plate:
+          type: boolean
     SetPrintableOp:
       description: The Printable check of every instance of the objects.
       type: object
