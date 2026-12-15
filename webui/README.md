@@ -249,15 +249,36 @@ On a phone, switch concepts using the top bar. Each keeps its own choices until 
 
 Open **Explore Canvas** (`/phone.html?canvas`) for six independent starting points. On a
 phone the top menu switches examples. To carry settings through a single example, start in
-Prepare, tap the model name for scale and rotation, then use the filament and process rows.
+Prepare, use the toolbar above the plate, then use the filament and process rows.
 Tap **Slice plate** to scrub layers, switch between filament and speed, and review the print.
 The speed colors and cost ($20/kg) are illustrative.
+
+Open `/phone.html?tools` for the five model tools and a cut result. In Prepare, dragging
+orbits the camera. Choose a tool to edit the sample on the plate.
+
+- **Move** drags across the bed. The X and Y offsets are relative to its center.
+- **Rotate** maps a drag to X and Z. All three axes have sliders and numeric fields.
+- **Scale** resizes with a vertical drag. Uncheck uniform scaling to edit each axis separately.
+- **Lay flat** aligns a tapped triangle's normal downward, then lowers the model onto the bed.
+  Base, Rim and Side provide quick orientations. Curved surfaces can touch at another point.
+- **Cut** lets you drag a horizontal plane or type a height. Keep the lower part, upper part or
+  both. Apply the cut before changing tools. The demo clips the display and estimates material
+  by height. It does not generate printable meshes or check whether both parts fit.
+
+Done or Apply cut keeps edits for this plate until you reload or switch projects. Cancel
+discards the current edit. The demo supports one cut per sample, with both pieces sharing
+the same transform.
 
 Compare **Simple**, **Advanced** and **Expert** at `/phone.html?modes`. Within one phone,
 use the tabs under the model to change mode while keeping edits. Simple has preset shortcuts.
 Advanced opens Quick settings with sliders and precise input. Use the category menu or search
 for other fields. Expert includes the remaining non-developer process settings. Tap the chevron
 to expand the editor or the orange arrow to reset a changed value.
+
+Sliders use common ranges for a sample 0.4 mm nozzle. Layer height spans 0.04–0.40 mm.
+Sparse infill runs from 0 to 40% in whole percentages, then jumps to 100%. Tap **100%**
+for solid infill. Type a custom value such as 65% to keep it without stretching the slider.
+These ranges are editing shortcuts. The number field still accepts the schema's range.
 
 The demo reads an offline snapshot of the six print pages. To refresh it, save the local server's
 `GET /api/v1/schema/config` response and run `python3 webui/tools/phone_process.py path/to/config.json`

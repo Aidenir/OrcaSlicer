@@ -1230,14 +1230,14 @@
       .param.modified > span {
         color: #ff936c;
       }
-      .param button {
+      .param > span button {
         min-height: 38px;
         width: 32px;
         flex: none;
         color: #ff936c;
         font-size: 22px;
       }
-      .param:not(.modified) button {
+      .param:not(.modified) > span button {
         display: none;
       }
       .param select {
@@ -1318,6 +1318,197 @@
       .fields .param {
         grid-template-columns: minmax(0, 1fr) max-content;
       }
+      .scale {
+        grid-column: 1/-1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .param .scale input {
+        min-width: 0;
+        flex: 1;
+      }
+      .scale .solid {
+        min-width: 52px;
+        color: var(--accent);
+        font-weight: bold;
+        position: relative;
+      }
+      .scale .solid:before {
+        content: '';
+        position: absolute;
+        inset: 6px 0;
+        border-radius: 5px;
+        border: 1px solid #49817b;
+      }
+      .scale .solid[aria-pressed='true']:before {
+        background: #00817255;
+      }
+      .param.custom .scale {
+        accent-color: var(--muted);
+      }
+      .param.custom .scale input {
+        accent-color: var(--muted);
+      }
+      .param.custom small:empty:after {
+        content: 'Custom value';
+        color: var(--muted);
+      }
+      .model-tools {
+        display: flex;
+        flex: none;
+        align-items: center;
+        padding: 3px 8px;
+        gap: 3px;
+        background: #36363c;
+        border-bottom: 1px solid var(--border);
+      }
+      .model-tools button,
+      .faces button {
+        flex: 1;
+        display: grid;
+        place-items: center;
+        gap: 2px;
+        min-height: 54px;
+        font-size: 12px;
+        border-radius: 6px;
+        color: #dedee2;
+      }
+      .model-tools img {
+        width: 26px;
+        height: 26px;
+      }
+      .model-tools [aria-pressed='true'],
+      .faces [aria-pressed='true'],
+      .keep [aria-pressed='true'] {
+        color: var(--accent);
+        background: #223c3c;
+        box-shadow: inset 0 0 0 1px #34867c;
+      }
+      .model-fit {
+        position: absolute;
+        right: 12px;
+        top: 10px;
+      }
+      .edit-actions,
+      .faces,
+      .keep,
+      .lock,
+      .transform-line label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .edit-actions .secondary {
+        width: 32%;
+        background: var(--soft);
+        border-radius: 6px;
+        min-height: 48px;
+      }
+      .edit-actions .primary {
+        flex: 1;
+      }
+      .a .edit-panel {
+        padding-top: 6px;
+      }
+      .a .edit-panel .line {
+        margin: 0;
+      }
+      .a .edit-panel input[type='range'] {
+        margin: 0;
+        display: block;
+      }
+      .transform-line {
+        margin: 5px 0;
+      }
+      .transform-line label {
+        justify-content: space-between;
+      }
+      .transform-line b {
+        font-size: 14px;
+      }
+      .transform-line .axis-x {
+        color: #ffa392;
+      }
+      .transform-line .axis-y {
+        color: #91d995;
+      }
+      .transform-line .axis-z {
+        color: #89cafa;
+      }
+      .lock {
+        font-size: 14px;
+        min-height: 40px;
+      }
+      .lock input {
+        width: 20px;
+        height: 20px;
+      }
+      .keep button {
+        padding: 0 10px;
+        font-size: 14px;
+        border-radius: 6px;
+      }
+      .keep button:first-child {
+        color: #f8acef;
+      }
+      .keep button:last-child {
+        color: #69f1eb;
+      }
+      .faces {
+        margin: 14px 0;
+      }
+      .faces button {
+        background: var(--soft);
+        min-height: 70px;
+      }
+      .a .stage .size {
+        background: #242428d9;
+        padding: 5px 8px;
+        border-radius: 4px;
+      }
+      @media (min-height: 501px) {
+        .a[data-screen='object'] .stage {
+          min-height: 110px;
+        }
+        .a .edit-panel {
+          flex-shrink: 1;
+        }
+        .a[data-screen='prepare'] .tray {
+          max-height: 36%;
+        }
+      }
+      @media (max-height: 700px) {
+        .a[data-screen='prepare'] .tray {
+          max-height: 32%;
+        }
+        .a[data-screen='prepare'] .stage .tools {
+          top: 60%;
+        }
+        .a[data-screen='prepare'] .stage .size {
+          bottom: 4px;
+        }
+        .a .transform-line {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .transform-line label {
+          flex: none;
+        }
+        .transform-line .number-box input {
+          width: 44px;
+        }
+        .transform-line b {
+          max-width: 62px;
+        }
+        .a .transform-line input[type='range'] {
+          min-width: 0;
+        }
+      }
     </style>
   </head>
   <body>
@@ -1330,6 +1521,7 @@
     </div>
     <nav aria-label="Phone concepts"><span class="tag">Demo</span></nav>
     <main></main>
+    <script src="phone-model.js"></script>
     <script src="phone-process.gen.js"></script>
     <script>
       const modes = ['Simple', 'Advanced', 'Expert'];
@@ -1422,45 +1614,21 @@
         canvas.height = h * d;
         const ctx = canvas.getContext('2d');
         ctx.scale(d, d);
+        if (state.kind === 0) {
+          sampleScene.draw(canvas, state, ctx, w, h, d);
+          return;
+        }
         const id = +canvas.dataset.id,
-          mini = canvas.hasAttribute('data-mini'),
-          bed = state.kind === 0 && !mini;
+          mini = canvas.hasAttribute('data-mini');
         const angle = mini ? 0 : state.angle;
         const size = Math.min(w, h),
           cx = w / 2,
           cy = h / 2;
         const layer = state.screen === 'review' && !mini ? state.layer / 100 : 1;
-        const scale =
-          (mini ? 0.98 : bed ? 0.69 : 0.83) *
-          size *
-          (mini ? 1 : (state.zoom * state.scalePct[state.plate]) / 100);
+        const scale = (mini ? 0.98 : 0.83) * size * (mini ? 1 : state.zoom);
         const W = scale * [0.64, 1, 0.96, 0.49, 1, 0.71][id],
           H = scale * [0.89, 0.38, 0.76, 0.9, 0.29, 0.86][id];
         const bottom = cy + H * 0.47;
-        if (bed) {
-          ctx.save();
-          ctx.translate(cx, bottom);
-          ctx.scale(1, 0.43);
-          ctx.rotate(-0.43 + angle);
-          const b = size * 0.53 * state.zoom;
-          ctx.fillStyle = '#353f46';
-          ctx.fillRect(-b, -b, b * 2, b * 2);
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = '#657077';
-          for (let i = -10; i <= 10; i++) {
-            const t = (b * i) / 10;
-            ctx.beginPath();
-            ctx.moveTo(t, -b);
-            ctx.lineTo(t, b);
-            ctx.moveTo(-b, t);
-            ctx.lineTo(b, t);
-            ctx.stroke();
-          }
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = '#839096';
-          ctx.strokeRect(-b, -b, b * 2, b * 2);
-          ctx.restore();
-        }
         ctx.save();
         ctx.translate(cx, bottom);
         ctx.scale(1, 0.24);
@@ -1486,8 +1654,7 @@
               0.83 + 0.17 * t,
               0.99,
             ][id];
-          const phase =
-            t * [1.2, 0.3, 0.04, -1.15, -0.5, 0.07][id] + angle + (state.turn[id % 3] * Math.PI) / 180;
+          const phase = t * [1.2, 0.3, 0.04, -1.15, -0.5, 0.07][id] + angle;
           const flutes = [16, 24, 28, 12, 26, 20][id];
           const path = [];
           for (let i = 0; i < points; i++) {
@@ -1552,8 +1719,9 @@
           source: 0,
           screen: 'prepare',
           sheet: '',
-          scalePct: [100, 100, 100],
-          turn: [0, 0, 0],
+          parts: Array.from({ length: 3 }, sampleScene.fresh),
+          tool: 'Scale',
+          draft: null,
           mode: 1,
           category: 'Quick',
           query: '',
@@ -1565,21 +1733,41 @@
           layer: 100,
         };
       }
+      const modelTools = ['Move', 'Rotate', 'Scale', 'Lay flat', 'Cut'];
+      function startTool(s, name) {
+        if (!s.draft) s.draft = { ...s.parts[s.plate] };
+        const m = s.draft;
+        if (s.screen === 'object' && s.tool === 'Cut' && name !== 'Cut' && s.beforeCut)
+          Object.assign(m, s.beforeCut);
+        if (name === 'Cut' && (s.tool !== 'Cut' || s.screen !== 'object'))
+          s.beforeCut = { cut: m.cut, keep: m.keep };
+        if (name === 'Cut' && m.cut === null)
+          m.cut = sampleScene.round(sampleScene.geometry(s.project * 3 + s.plate, m).height / 2);
+        s.tool = name;
+        s.screen = 'object';
+        s.zoom = 1;
+      }
       const params = new URLSearchParams(location.search);
+      const compareTools = params.has('tools');
       const compareModes = params.has('modes');
-      const gallery = params.has('canvas') || compareModes;
-      const panels = compareModes
-        ? modes.map((m) => m.toLowerCase())
-        : ['prepare', 'object', 'process', 'material', 'review', 'confirm'];
-      const panelNames = compareModes
-        ? modes
-        : ['Prepare', 'Adjust model', 'Process settings', 'Filament', 'Layer preview', 'Print review'];
+      const gallery = params.has('canvas') || compareModes || compareTools;
+      const panels = compareTools
+        ? ['move', 'rotate', 'scale', 'flat', 'cut', 'result']
+        : compareModes
+          ? modes.map((m) => m.toLowerCase())
+          : ['prepare', 'object', 'process', 'material', 'review', 'confirm'];
+      const panelNames = compareTools
+        ? [...modelTools, 'Cut result']
+        : compareModes
+          ? modes
+          : ['Prepare', 'Adjust model', 'Process settings', 'Filament', 'Layer preview', 'Print review'];
       if (gallery) {
         document.body.classList.add('gallery');
         $('.title h1').innerHTML = 'OrcaSlicer <span style="font-weight:400"> / Canvas</span>';
         $('.title p').innerHTML =
           'Interactive samples · No printer connected ' +
           (compareModes ? '<a href="?canvas">All views</a>' : '<a href="?modes">Compare modes</a>') +
+          (compareTools ? '<a href="?canvas">All views</a>' : '<a href="?tools">Model tools</a>') +
           '<a href="?compare">A / B / C</a>';
         $('nav').innerHTML =
           '<label class="canvas-nav"><span class="tag">Demo</span><select aria-label="Explore Canvas screens">' +
@@ -1605,6 +1793,21 @@
         if (!gallery) $('nav').insertAdjacentHTML('beforeend', button(i, title));
         const state = initial(gallery ? 0 : i);
         if (gallery) {
+          if (compareTools) {
+            if (i === 5) state.parts[0].cut = 72;
+            else {
+              if (i === 2) state.plate = 2;
+              startTool(state, modelTools[i]);
+              if (i === 0) {
+                state.draft.x = -24;
+                state.draft.y = 18;
+              }
+              if (i === 1) state.draft.ry = 40;
+              if (i === 2) state.draft.sx = state.draft.sy = state.draft.sz = 85;
+              if (i === 3) state.draft.rx = 90;
+            }
+            return state;
+          }
           if (compareModes) {
             state.screen = 'process';
             state.mode = i;
@@ -1615,7 +1818,10 @@
             return state;
           }
           state.screen = panels[i];
-          if (i === 1) state.plate = 2;
+          if (i === 1) {
+            state.plate = 2;
+            startTool(state, 'Scale');
+          }
           if (i === 2) state.plate = 1;
           if (i === 3) state.filament = 1;
           if (i === 4) {
@@ -1645,7 +1851,172 @@
       window.addEventListener('hashchange', changeTab);
       changeTab();
 
+      // Common editing windows for the demo's 0.4 mm nozzle. The number field
+      // remains authoritative and keeps the schema limits even outside a window.
+      function sliderWindow(key, unit) {
+        if (unit === '%') {
+          if (key === 'sparse_infill_density') return [0, 41, 1]; // Stop 41 means solid.
+          if (key.endsWith('ironing_flow')) return [0, 30, 1];
+          if (key.endsWith('infill_wall_overlap')) return [0, 50, 1];
+          if (key.endsWith('line_width')) return [50, 150, 1];
+          if (key === 'infill_anchor') return [0, 600, 10];
+          if (key === 'min_width_top_surface') return [0, 500, 10];
+          if (key === 'spiral_mode_max_xy_smoothing') return [0, 300, 5];
+          if (key === 'prime_tower_infill_gap') return [50, 250, 5];
+          if (key === 'internal_bridge_speed') return [10, 200, 5];
+          if (key.endsWith('density') || key.endsWith('overlap') || key === 'seam_gap') return [0, 100, 1];
+          if (fields[key].type.includes('or_percent')) return [5, 150, 5];
+          return null;
+        }
+        if (unit === 'mm/s') {
+          if (key.endsWith('_jerk')) return [0, 25, 0.5];
+          if (key === 'travel_speed' || key === 'initial_layer_travel_speed') return [10, 600, 10];
+          if (key === 'ironing_speed') return [5, 80, 1];
+          if (/^(initial_layer|bridge|internal_bridge|overhang|small_|skirt)/.test(key)) return [0, 120, 1];
+          if (key === 'outer_wall_speed' || key === 'top_surface_speed') return [5, 250, 5];
+          return [5, 400, 5];
+        }
+        if (unit === 'mm/s²') return key === 'initial_layer_acceleration' ? [0, 3000, 100] : [0, 20000, 250];
+        if (unit === 'mm³/s') return [1, 40, 0.5];
+        if (unit === 'layers') return [fields[key].min ?? 0, key.includes('shell') ? 12 : 8, 1];
+        if (unit === '°') {
+          const { min = 0, max = 360 } = fields[key];
+          return [min, max, key === 'interlocking_orientation' ? 2.5 : min === 0 && max === 360 ? 5 : 1];
+        }
+        if (key === 'wall_loops' || key === 'skirt_loops') return [0, 8, 1];
+        if (
+          (key.endsWith('_flow_ratio') && !key.startsWith('spiral_')) ||
+          key === 'bridge_flow' ||
+          key === 'internal_bridge_flow'
+        )
+          return [0.8, 1.2, 0.005];
+        if (unit !== 'mm') return null;
+        if (key.endsWith('line_width')) return [0, 0.8, 0.01];
+        if (key.endsWith('shell_thickness')) return [0, 2, 0.05];
+        if (key.endsWith('ironing_spacing')) return [0, 0.4, 0.005];
+        if (key.endsWith('brim_width')) return [fields[key].min ?? 0, 15, 0.25];
+        if (key.endsWith('tower_width')) return [10, 100, 1];
+        if (key.startsWith('tree_support_branch_')) return [1, 10, 0.1];
+        if (key.endsWith('perimeter_threshold')) return [0, 30, 0.5];
+        switch (key) {
+          case 'layer_height':
+          case 'initial_layer_print_height':
+          case 'infill_combination_max_layer_height':
+            return [0.04, 0.4, 0.005];
+          case 'xy_hole_compensation':
+          case 'xy_contour_compensation':
+            return [-0.3, 0.3, 0.005];
+          case 'support_expansion':
+            return [-2, 2, 0.05];
+          case 'wall_maximum_deviation':
+            return [0.005, 0.05, 0.001];
+          case 'resolution':
+          case 'slice_closing_radius':
+          case 'default_junction_deviation':
+          case 'hole_to_polyhole_threshold':
+            return [0, 0.1, 0.001];
+          case 'wall_maximum_resolution':
+            return [0.005, 0.5, 0.005];
+          case 'support_top_z_distance':
+          case 'support_bottom_z_distance':
+          case 'raft_contact_distance':
+          case 'elefant_foot_compensation':
+          case 'brim_object_gap':
+          case 'seam_gap':
+          case 'fuzzy_skin_thickness':
+          case 'seam_slope_start_height':
+          case 'zaa_min_z':
+            return [0, 0.5, 0.01];
+          case 'support_object_xy_distance':
+          case 'support_object_first_layer_gap':
+          case 'support_interface_spacing':
+          case 'support_bottom_interface_spacing':
+          case 'fuzzy_skin_point_distance':
+          case 'infill_shift_step':
+          case 'exclude_object_tolerance':
+          case 'wipe_inward_distance':
+            return [0, 1, 0.01];
+          case 'min_skirt_length':
+            return [0, 250, 5];
+          case 'skirt_distance':
+          case 'support_base_pattern_spacing':
+          case 'leading_brim_length':
+            return [0, 10, 0.1];
+          case 'max_bridge_length':
+          case 'max_travel_detour_distance':
+          case 'seam_slope_min_length':
+            return [0, 50, 1];
+          case 'infill_anchor':
+          case 'infill_anchor_max':
+          case 'wipe_tower_bridging':
+          case 'wipe_tower_rib_width':
+          case 'wipe_tower_extra_rib_length':
+            return [0, 30, 0.5];
+          case 'tree_support_tip_diameter':
+            return [0.2, 2, 0.05];
+          default:
+            return [0, 5, 0.05];
+        }
+      }
+      function processSlider(key, unit, label, numeric) {
+        const stops = sliderWindow(key, unit);
+        if (!stops) return '';
+        const [low, high, step] = stops,
+          field = fields[key];
+        // Clip to complete stops within the schema bounds.
+        const min = +(low + Math.max(0, Math.ceil(((field.min ?? low) - low) / step)) * step).toFixed(6);
+        const max = +(
+          low +
+          Math.floor((Math.min(high, field.max ?? high) - low) / step + 1e-8) * step
+        ).toFixed(6);
+        if (max <= min) return '';
+        const infill = key === 'sparse_infill_density';
+        return (
+          '<div class="scale"><span>' +
+          min +
+          '</span><input type="range" aria-label="' +
+          label +
+          ' slider" min="' +
+          min +
+          '" max="' +
+          max +
+          '" step="' +
+          step +
+          '" value="' +
+          sliderPosition(key, numeric) +
+          '" data-suffix="' +
+          escapeHTML(unit) +
+          '"><span>' +
+          (infill ? '40%' : max) +
+          '</span>' +
+          (infill ? button('solid', '100%', 'solid', 'aria-label="Solid infill 100%"') : '') +
+          '</div>'
+        );
+      }
+      function sliderPosition(key, value) {
+        return key === 'sparse_infill_density' ? (value === 100 ? 41 : Math.min(value, 40)) : value;
+      }
+      function syncSlider(range, key, value) {
+        range.value = sliderPosition(key, value);
+        const solid = key === 'sparse_infill_density' && value === 100;
+        range.parentElement.querySelector('.solid')?.setAttribute('aria-pressed', String(solid));
+        const custom = !solid && range.valueAsNumber !== value;
+        range.closest('.param').classList.toggle('custom', custom);
+        range.setAttribute('aria-valuetext', value + range.dataset.suffix + (custom ? ' (custom)' : ''));
+      }
+
       function phone(root, s) {
+        function initializeSliders() {
+          for (const range of root.querySelectorAll('.scale input')) {
+            const key = range.closest('.param').dataset.key;
+            syncSlider(range, key, parseFloat(s.values[key]));
+          }
+        }
+        function replaceParam(row, key) {
+          row.outerHTML = parameter(key);
+          initializeSliders();
+        }
+
         const kind = s.kind,
           batch = kind === 2,
           guided = kind === 1;
@@ -1711,31 +2082,7 @@
               '">' +
               units +
               '</div>';
-            // Sliders cover common values. The adjacent input accepts the schema's full range.
-            const span =
-              {
-                layer_height: [0.04, 0.4, 0.001],
-                initial_layer_print_height: [0.04, 0.4, 0.001],
-                wall_loops: [0, 12, 1],
-                sparse_infill_density: [0, 100, 0.1],
-                outer_wall_speed: [1, 400, 1],
-              }[key] ||
-              (unit === 'mm'
-                ? [min ?? 0, Math.min(max ?? 5, Math.max(1, parseFloat(f.default) * 2)), 0.01]
-                : null);
-            if (span && span[1] > span[0])
-              control +=
-                '<input type="range" aria-label="' +
-                label +
-                ' slider" min="' +
-                Math.min(span[0], numeric) +
-                '" max="' +
-                Math.max(span[1], numeric) +
-                '" step="' +
-                span[2] +
-                '" value="' +
-                numeric +
-                '">';
+            control += processSlider(key, unit, label, numeric);
           }
           return (
             '<div class="param ' +
@@ -1805,7 +2152,8 @@
             number = row.querySelector('[type=number]'),
             range = row.querySelector('[type=range]');
           if (number) {
-            if (target === range) number.value = range.value;
+            if (target === range)
+              number.value = key === 'sparse_infill_density' && range.value === '41' ? '100' : range.value;
             number.required = true;
             row.querySelector('small').textContent = number.validationMessage;
             if (!number.validity.valid) {
@@ -1816,22 +2164,21 @@
             const percent = unit ? unit.value === '%' : fields[key].type === 'percent';
             if (target === unit) {
               s.values[key] = String(number.valueAsNumber) + (percent ? '%' : '');
-              row.outerHTML = parameter(key);
+              replaceParam(row, key);
               return;
             }
             s.values[key] = String(number.valueAsNumber) + (percent ? '%' : '');
-            if (range && target !== range) {
-              range.max = Math.max(+range.max, +number.value);
-              range.min = Math.min(+range.min, +number.value);
-              range.value = number.value;
-            }
+            if (range) syncSlider(range, key, number.valueAsNumber);
           } else s.values[key] = target.type === 'checkbox' ? String(Number(target.checked)) : target.value;
           row.classList.toggle('modified', s.values[key] !== defaults[key]);
         }
         const model = (n) => {
-          const [name, w, h, g, m] = models[index(n)],
-            k = s.scalePct[n] / 100;
-          return [name, Math.round(w * k), Math.round(h * k), g * k ** 3, m * k ** 3];
+          if (kind !== 0) return models[index(n)];
+          const [name, , , grams, minutes] = models[index(n)];
+          const m = s.parts[n],
+            dim = sampleScene.sizes(index(n), m),
+            ratio = ((m.sx * m.sy * m.sz) / 1e6) * dim.fraction;
+          return [name, dim.width, Math.round(dim.height * 100) / 100, grams * ratio, minutes * ratio];
         };
         const summary = () =>
           ids().reduce(
@@ -1984,47 +2331,170 @@
             )
             .join('') +
           '</div>';
+        const current = () => (s.screen === 'object' ? s.draft : s.parts[s.plate]);
         const dimensions = () => {
-          const [, w, h] = model(s.plate);
-          return 'Ø ' + w + ' × ' + h + ' mm';
+          const m = current();
+          if (m.rx === 0 && m.ry === 0 && m.sx === m.sy && m.cut === null) {
+            const [, w, h] = models[index(s.plate)];
+            return (
+              'Ø ' + sampleScene.round((w * m.sx) / 100) + ' × ' + sampleScene.round((h * m.sz) / 100) + ' mm'
+            );
+          }
+          const dim =
+            s.tool === 'Cut' && s.screen === 'object'
+              ? sampleScene.geometry(index(s.plate), m)
+              : sampleScene.sizes(index(s.plate), m);
+          return [dim.width, dim.depth, dim.height].join(' × ') + ' mm';
         };
-        const range = (key, label, min, max, step, suffix) =>
-          '<div class="line"><strong>' +
-          label +
-          '</strong><strong class="live" data-value="' +
-          key +
-          '">' +
-          s[key][s.plate] +
-          suffix +
-          '</strong></div><input type="range" aria-label="' +
-          label +
-          '" min="' +
-          min +
-          '" max="' +
-          max +
-          '" step="' +
-          step +
-          '" value="' +
-          s[key][s.plate] +
-          '" data-transform="' +
-          key +
-          '" data-unit="' +
-          suffix +
-          '">';
+        function toolbar() {
+          return (
+            '<div class="model-tools">' +
+            modelTools
+              .map((label, i) =>
+                button(
+                  'tool:' + i,
+                  '<img alt="" src="icons/toolbar_' +
+                    ['move', 'rotate', 'scale', 'flatten', 'cut'][i] +
+                    '_dark.svg">' +
+                    label,
+                  '',
+                  pressed(s.screen === 'object' && s.tool === label),
+                ),
+              )
+              .join('') +
+            '</div>'
+          );
+        }
+        function transformField(key, label, unit, min, max, step) {
+          const value = s.draft[key];
+          const bounds = ' min="' + min + '" max="' + max + '"';
+          const axis = key.slice(-1);
+          return (
+            '<div class="transform-line"><label><b class="axis-' +
+            axis +
+            '">' +
+            label +
+            '</b><span class="number-box"><input type="number" required inputmode="decimal" aria-label="' +
+            label +
+            ' value" data-transform="' +
+            key +
+            '"' +
+            bounds +
+            ' step="any" value="' +
+            value +
+            '">' +
+            unit +
+            '</span></label>' +
+            '<input type="range" aria-label="' +
+            label +
+            '" data-transform="' +
+            key +
+            '"' +
+            bounds +
+            ' step="' +
+            step +
+            '" value="' +
+            value +
+            '"></div>'
+          );
+        }
+        function toolContent() {
+          const m = s.draft;
+          switch (s.tool) {
+            case 'Move':
+              return (
+                '<small>Drag on the plate or enter offsets from center.</small>' +
+                transformField('x', 'Move X', 'mm', -100, 100, 1) +
+                transformField('y', 'Move Y', 'mm', -100, 100, 1)
+              );
+            case 'Rotate':
+              return (
+                '<small>Drag the model to rotate X and Z.</small>' +
+                ['x', 'y', 'z']
+                  .map((axis) =>
+                    transformField('r' + axis, 'Rotation ' + axis.toUpperCase(), '°', -180, 180, 1),
+                  )
+                  .join('')
+              );
+            case 'Scale':
+              return (
+                (m.linked ? '<small>Drag up or down to resize.</small>' : '') +
+                '<label class="lock"><input type="checkbox" data-lock ' +
+                (m.linked ? 'checked' : '') +
+                '>Uniform scaling</label>' +
+                (m.linked
+                  ? transformField('sx', 'Uniform scale', '%', 1, 200, 1)
+                  : ['x', 'y', 'z']
+                      .map((axis) =>
+                        transformField('s' + axis, 'Scale ' + axis.toUpperCase(), '%', 1, 200, 1),
+                      )
+                      .join(''))
+              );
+            case 'Lay flat':
+              return (
+                '<small>Tap a face on the model or pick an orientation.</small><div class="faces">' +
+                ['Base', 'Rim', 'Side']
+                  .map((name, i) =>
+                    button(
+                      'face:' + i,
+                      icon(['layers', 'cube', 'fit'][i]) + name,
+                      '',
+                      pressed(m.rx === [0, 180, 90][i] && m.ry === 0),
+                    ),
+                  )
+                  .join('') +
+                '</div>'
+              );
+            case 'Cut': {
+              const height = sampleScene.geometry(index(s.plate), m).height;
+              return (
+                '<small>Drag vertically to move the horizontal plane.</small>' +
+                transformField('cut', 'Cut height', 'mm', 0.01, sampleScene.round(height - 0.01), 0.01) +
+                '<div class="line"><strong>Keep</strong><div class="keep">' +
+                ['Lower', 'Both', 'Upper']
+                  .map((part) => button('keep:' + part, part, '', pressed(m.keep === part)))
+                  .join('') +
+                '</div></div>'
+              );
+            }
+          }
+        }
         function objectView() {
           return (
-            title('prepare', 'Adjust model') +
-            stage('<span class="size">' + dimensions() + '</span>') +
-            '<div class="panel"><div class="line"><h3>' +
-            model(s.plate)[0] +
+            title('cancelEdit', models[index(s.plate)][0]) +
+            toolbar() +
+            stage(
+              '<span class="size">' +
+                dimensions() +
+                '</span>' +
+                tool('fit', 'fit', 'Reset view', 'icon model-fit'),
+            ) +
+            '<div class="panel edit-panel"><div class="line"><h3>' +
+            s.tool +
             '</h3>' +
-            button('resetModel', 'Reset', 'link') +
+            button('resetModel', 'Reset model', 'link') +
             '</div>' +
-            range('scalePct', 'Uniform scale', 50, 108, 1, '%') +
-            range('turn', 'Rotation Z', -180, 180, 1, '°') +
-            '</div>' +
-            bar('prepare', 'Done', 'check')
+            toolContent() +
+            '</div><footer class="edit-actions">' +
+            button('cancelEdit', 'Cancel', 'secondary') +
+            primary('applyEdit', s.tool === 'Cut' ? 'Apply cut' : 'Done', 'check') +
+            '</footer>'
           );
+        }
+        function updateEdit(key, value, source) {
+          const m = s.draft;
+          const oldHeight =
+            m.cut !== null && key !== 'cut' ? sampleScene.geometry(index(s.plate), m).height : 0;
+          m[key] = value;
+          if (key === 'sx' && m.linked) m.sy = m.sz = value;
+          if (oldHeight) {
+            const height = sampleScene.geometry(index(s.plate), m).height;
+            m.cut = sampleScene.round(Math.min(height - 0.01, Math.max(0.01, (m.cut * height) / oldHeight)));
+          }
+          for (const input of root.querySelectorAll('[data-transform="' + key + '"]'))
+            if (input !== source) input.value = value;
+          root.querySelector('.size').textContent = dimensions();
+          paint(root.querySelector('.stage canvas'));
         }
         function simpleView() {
           return (
@@ -2130,6 +2600,7 @@
               project() +
               (gallery ? '<span class="tag">Prepare</span>' : '<a href="?canvas">Explore Canvas →</a>') +
               '</header>' +
+              toolbar() +
               '<div class="stage">' +
               canvas(s.plate) +
               '<div class="line">' +
@@ -2140,15 +2611,11 @@
               tool('plus', 'plus', 'Zoom in') +
               tool('minus', 'minus', 'Zoom out') +
               '</div>' +
-              '<span class="size">Ø ' +
-              w +
-              ' × ' +
-              h +
-              ' mm</span></div>' +
+              '<span class="size">' +
+              dimensions() +
+              '</span></div>' +
               '<div class="tray"><div class="line">' +
-              (kind === 0
-                ? button('object', icon('cube') + name + icon('right'), 'edit-name')
-                : '<h3>' + name + '</h3>') +
+              button('object', icon('cube') + name + icon('right'), 'edit-name') +
               button('settings', icon('tune') + 'Settings', 'pill') +
               '</div>' +
               row('printer', true) +
@@ -2236,7 +2703,7 @@
         }
         const edit = guided ? 'setup' : 'prepare';
         function review() {
-          const layers = Math.ceil(model(s.plate)[2] / layerHeight());
+          const layers = Math.max(1, Math.ceil(model(s.plate)[2] / layerHeight() - 1e-9));
           if (kind === 0) return previewView(layers);
           return (
             title(edit, 'Slice preview') +
@@ -2383,7 +2850,10 @@
               material: materialView,
             }[s.screen]() + sheet();
           const list = root.querySelector('.fields');
-          if (list) list.scrollTop = fieldScroll;
+          if (list) {
+            initializeSliders();
+            list.scrollTop = fieldScroll;
+          }
           const body = root.querySelector('.scroll');
           if (body && prevScreen === s.screen) body.scrollTop = old;
           if (prevScreen !== s.screen) root.scrollTop = 0;
@@ -2416,6 +2886,7 @@
             }
             const list = root.querySelector('.fields');
             list.innerHTML = fieldList();
+            initializeSliders();
             list.scrollTop = 0;
             return;
           }
@@ -2423,12 +2894,16 @@
             s.values.enable_support = String(Number(slider.checked));
             return;
           }
+          if (slider.hasAttribute('data-lock')) {
+            s.draft.linked = slider.checked;
+            if (s.draft.linked) {
+              updateEdit('sx', s.draft.sx);
+            }
+            render();
+            return;
+          }
           if (slider.dataset.transform) {
-            const key = slider.dataset.transform;
-            s[key][s.plate] = Number(slider.value);
-            root.querySelector('[data-value="' + key + '"]').textContent = slider.value + slider.dataset.unit;
-            root.querySelector('.size').textContent = dimensions();
-            paint(root.querySelector('.stage canvas'));
+            if (slider.validity.valid) updateEdit(slider.dataset.transform, slider.valueAsNumber, slider);
             return;
           }
           if (slider.dataset.setting) {
@@ -2439,20 +2914,61 @@
           layerLabel();
           paint(root.querySelector('.stage canvas'));
         };
-        let last;
+        let drag;
         root.onpointerdown = (e) => {
           if (!e.target.matches('canvas:not([data-mini])')) return;
-          last = e.clientX;
+          drag = {
+            x: e.clientX,
+            y: e.clientY,
+            angle: s.angle,
+            view: sampleScene.view.get(e.target),
+            ...(s.draft ? { model: { ...s.draft } } : {}),
+          };
           e.target.setPointerCapture(e.pointerId);
         };
         root.onpointermove = (e) => {
-          if (last === undefined || !e.target.hasPointerCapture(e.pointerId)) return;
-          s.angle += (e.clientX - last) * 0.014;
-          last = e.clientX;
-          paint(e.target);
+          if (!drag || !e.target.hasPointerCapture(e.pointerId)) return;
+          const dx = e.clientX - drag.x,
+            dy = e.clientY - drag.y;
+          const view = drag.view;
+          if (view && drag.model && s.tool === 'Move') {
+            const bound = (n) => Math.min(100, Math.max(-100, sampleScene.round(n)));
+            updateEdit('x', bound(drag.model.x + (dx * view.cs + (dy * view.sn) / view.tilt) / view.k));
+            updateEdit('y', bound(drag.model.y + (dx * view.sn - (dy * view.cs) / view.tilt) / view.k));
+          } else if (drag.model && s.tool === 'Rotate') {
+            const wrap = (degrees) => Math.round(((((degrees + 180) % 360) + 360) % 360) - 180);
+            updateEdit('rz', wrap(drag.model.rz + dx * 0.75));
+            updateEdit('rx', wrap(drag.model.rx - dy * 0.75));
+          } else if (drag.model?.linked && s.tool === 'Scale') {
+            updateEdit('sx', Math.max(1, Math.min(200, Math.round(drag.model.sx - dy * 0.5))));
+          } else if (view && drag.model && s.tool === 'Cut') {
+            const max = sampleScene.geometry(index(s.plate), s.draft).height - 0.01;
+            updateEdit(
+              'cut',
+              sampleScene.round(Math.min(max, Math.max(0.01, drag.model.cut - dy / (view.up * view.k)))),
+            );
+          } else {
+            s.angle = drag.angle + dx * 0.014;
+            paint(e.target);
+          }
         };
-        root.onpointerup = root.onpointercancel = () => {
-          last = undefined;
+        root.onpointerup = (e) => {
+          if (
+            drag?.model &&
+            s.tool === 'Lay flat' &&
+            Math.hypot(drag.x - e.clientX, drag.y - e.clientY) < 5
+          ) {
+            const angles = sampleScene.layFace(e.target, s.draft, e.clientX, e.clientY);
+            if (angles) {
+              updateEdit('rx', angles[0]);
+              updateEdit('ry', angles[1]);
+              render();
+            }
+          }
+          drag = undefined;
+        };
+        root.onpointercancel = () => {
+          drag = undefined;
         };
         root.onkeydown = (e) => {
           if (e.key === 'Escape' && s.sheet) {
@@ -2466,7 +2982,10 @@
           if (!action) return;
           const [act, arg] = action.split(':'),
             n = Number(arg);
-          if (s.screen === 'process' && act !== 'restore') {
+          if (
+            (s.screen === 'process' && act !== 'restore') ||
+            (s.screen === 'object' && !['cancelEdit', 'resetModel'].includes(act))
+          ) {
             const invalid = root.querySelector(':invalid');
             if (invalid) {
               invalid.reportValidity();
@@ -2474,10 +2993,17 @@
             }
           }
           switch (act) {
+            case 'solid': {
+              const row = e.target.closest('.param');
+              const range = row.querySelector('input[type=range]');
+              range.value = range.max;
+              editParam(range, row);
+              return;
+            }
             case 'restore': {
               const row = e.target.closest('.param');
               s.values[arg] = defaults[arg];
-              row.outerHTML = parameter(arg);
+              replaceParam(row, arg);
               return;
             }
             case 'expand':
@@ -2507,9 +3033,31 @@
             case 'close':
               s.sheet = '';
               break;
+            case 'object':
+            case 'tool':
+              startTool(s, act === 'object' ? 'Scale' : modelTools[n]);
+              break;
             case 'resetModel':
-              s.scalePct[s.plate] = 100;
-              s.turn[s.plate] = 0;
+              s.draft = sampleScene.fresh();
+              s.beforeCut = null;
+              startTool(s, s.tool);
+              break;
+            case 'face':
+              updateEdit('rx', [0, 180, 90][n]);
+              updateEdit('ry', 0);
+              break;
+            case 'keep':
+              s.draft.keep = arg;
+              break;
+            case 'applyEdit': {
+              s.parts[s.plate] = s.draft;
+              s.draft = null;
+              s.screen = 'prepare';
+              break;
+            }
+            case 'cancelEdit':
+              s.draft = null;
+              s.screen = 'prepare';
               break;
             case 'profile':
               s.values.layer_height = String(heights[n]);

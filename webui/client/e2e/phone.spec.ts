@@ -54,10 +54,11 @@ test('Canvas keeps model and slicing choices through print review', async ({ pag
   const tap = (name: string | RegExp) =>
     phone.getByRole('button', { name, exact: typeof name === 'string' }).tap();
   await tap('Twist vase');
-  await phone.getByLabel('Uniform scale').fill('80');
-  await phone.getByLabel('Rotation Z').fill('45');
+  await phone.getByRole('slider', { name: 'Uniform scale' }).fill('80');
+  await tap('Rotate');
+  await phone.getByRole('slider', { name: 'Rotation Z' }).fill('45');
   await tap('Done');
-  await expect(phone.getByText('Ø 75 × 117 mm')).toBeVisible();
+  await expect(phone.getByText('Ø 75.2 × 116.8 mm')).toBeVisible();
   await tap(/Standard/);
   await tap('Simple');
   await tap('Fine');
@@ -71,7 +72,7 @@ test('Canvas keeps model and slicing choices through print review', async ({ pag
   await tap('Slice plate');
   await tap('Speed');
   await phone.getByLabel('Visible layers').fill('200');
-  await expect(phone.locator('[data-count]')).toHaveText('200 / 975');
+  await expect(phone.locator('[data-count]')).toHaveText('200 / 974');
   await tap('Review print');
   await expect(phone.getByText('Jade PLA')).toBeVisible();
   await expect(phone.getByText(/0.12 mm/)).toBeVisible();
@@ -86,7 +87,7 @@ test('Canvas gallery fits narrow screens', async ({ page }) => {
   for (const [i, name] of ['prepare', 'object', 'process', 'material', 'review', 'confirm'].entries()) {
     await page.getByLabel('Explore Canvas screens').selectOption(String(i));
     await expect(page.locator('section.active .phone')).toHaveAttribute('data-screen', name);
-    await expect(page.locator('section.active footer button')).toBeInViewport();
+    await expect(page.locator('section.active footer button.primary')).toBeInViewport();
     expect(
       await page
         .locator('section.active *')
@@ -151,4 +152,124 @@ test('All process categories fit a narrow phone and expose valid defaults', asyn
       keys.add(key);
   }
   expect(keys.size).toBe(397);
+});
+
+test('Canvas keeps common slider stops separate from exact values', async ({ page }) => {
+  await page.goto('/phone.html?canvas#process');
+  const root = page.locator('section.active');
+  const field = (name: string) => root.getByLabel(name, { exact: true });
+  const slider = field('Sparse infill density slider');
+  const value = field('Sparse infill density');
+  await slider.fill('40');
+  await slider.press('ArrowRight');
+  await expect(value).toHaveValue('100');
+  await expect(slider).toHaveAttribute('aria-valuetext', '100%');
+  await slider.press('ArrowLeft');
+  await expect(value).toHaveValue('40');
+  await root.getByRole('button', { name: 'Solid infill 100%' }).tap();
+  await expect(value).toHaveValue('100');
+  await value.fill('65');
+  await field('Layer height').fill('0.45');
+  await root.getByRole('button', { name: 'Expert' }).tap();
+  await expect(value).toHaveValue('65');
+  await expect(field('Layer height slider')).toHaveAttribute('max', '0.4');
+  await expect(field('Layer height')).toHaveValue('0.45');
+  await expect(field('Wall loops slider')).toHaveAttribute('max', '8');
+  await field('Search settings').fill('xy_hole_compensation');
+  const compensation = root.locator('[data-key=xy_hole_compensation]');
+  await compensation.getByRole('slider').fill('-0.15');
+  await expect(compensation.getByRole('spinbutton')).toHaveValue('-0.15');
+});
+
+test('Model tools use a per-plate draft and the kept cut controls review height', async ({ page }) => {
+  await page.goto('/phone.html?canvas');
+  const root = page.locator('section.active');
+  const tap = (name: string) => root.getByRole('button', { name, exact: true }).tap();
+  const number = (name: string) => root.getByRole('spinbutton', { name: name + ' value' });
+  await tap('Move');
+  await number('Move X').fill('12.5');
+  await tap('Rotate');
+  await number('Rotation X').fill('25');
+  await tap('Scale');
+  await root.getByRole('checkbox').uncheck();
+  await number('Scale Z').fill('120');
+  await tap('Done');
+  await tap('Move');
+  await expect(number('Move X')).toHaveValue('12.5');
+  await tap('Rotate');
+  await expect(number('Rotation X')).toHaveValue('25');
+  await tap('Lay flat');
+  await tap('Base');
+  await tap('Cut');
+  await expect(number('Cut height')).toHaveValue('87.6');
+  await number('Cut height').fill('40');
+  await tap('Lower');
+  await tap('Apply cut');
+  await tap('Cut');
+  await expect(number('Cut height')).toHaveValue('40');
+  await tap('Reset model');
+  await tap('Cancel');
+  await tap('Slice plate');
+  await expect(root.locator('[data-count]')).toHaveText('200 / 200');
+  await tap('Back');
+  await tap('Plate 01 / 03');
+  await root.getByRole('button', { name: /Ripple bowl/ }).tap();
+  await tap('Move');
+  await expect(number('Move X')).toHaveValue('0');
+});
+
+test('All tool examples fit narrow phones', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/phone.html?tools');
+  for (let i = 0; i < 6; i++) {
+    await page.getByLabel('Explore Canvas screens').selectOption(String(i));
+    const phone = page.locator('section').nth(i);
+    await expect(phone.locator('footer .primary')).toBeInViewport();
+    expect(
+      await phone
+        .locator('*')
+        .evaluateAll((nodes) =>
+          nodes.filter((n) => n.getBoundingClientRect().right > 321).map((n) => n.className),
+        ),
+    ).toEqual([]);
+  }
+});
+
+test('Canvas responds to direct manipulation and a picked face', async ({ page }) => {
+  await page.goto('/phone.html?canvas');
+  const root = page.locator('section.active');
+  const tap = (name: string) => root.getByRole('button', { name, exact: true }).tap();
+  const drag = async (dx: number, dy: number) => {
+    const box = (await root.locator('.stage canvas').boundingBox())!;
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  const number = (name: string) => root.getByRole('spinbutton', { name: name + ' value' });
+  await tap('Rotate');
+  await drag(40, -20);
+  await expect(number('Rotation Z')).toHaveValue('30');
+  await expect(number('Rotation X')).toHaveValue('15');
+  await tap('Scale');
+  await drag(0, 40);
+  await expect(number('Uniform scale')).toHaveValue('80');
+  await tap('Cancel');
+  await tap('Lay flat');
+  await root.locator('.stage canvas').tap();
+  await tap('Rotate');
+  await expect(number('Rotation X')).not.toHaveValue('0');
+  await tap('Cancel');
+  await tap('Cut');
+  await drag(0, 30);
+  expect(Number(await number('Cut height').inputValue())).toBeLessThan(73);
+  await tap('Apply cut');
+  await tap('Move');
+  await drag(25, 0);
+  await expect(number('Move X')).not.toHaveValue('0');
+  await tap('Done');
+  await tap('Cut');
+  expect(Number(await number('Cut height').inputValue())).toBeLessThan(73);
 });
