@@ -993,7 +993,7 @@ paths:
       - $ref: "#/components/parameters/ProjectId"
     post:
       operationId: checkBambuMapping
-      summary: Rehearse AMS selection against a simulated device without sending a print.
+      summary: Check AMS selection against replay or current LAN reports without sending a print.
       requestBody:
         required: true
         content:
