@@ -63,3 +63,15 @@ finished first.
 |---|---|
 | `project.changed` | `id`, `revision`. A project was opened or changed; `GET /api/v1/projects/{id}` has its scene graph. |
 | `project.removed` | `id`. A project was closed. |
+
+### Bambu printers
+
+`bambu.status` carries a device `id`, `simulated`, a per-device `revision` and a flat `patch`
+of changed [BambuStatus](openapi.yaml) fields. Subscribe before fetching
+`GET /api/v1/bambu/devices`. Ignore revisions already in the snapshot, update its state with
+each consecutive patch and fetch a fresh snapshot on a gap or reconnect. Missing fields keep
+their previous values. Identical reports do not increment the revision.
+
+```json
+{"seq":3,"type":"bambu.status","data":{"id":"replay","simulated":true,"revision":3,"patch":{"gcode_state":"RUNNING","percent":20,"remaining_seconds":240,"layer_num":10,"total_layer_num":50}}}
+```

@@ -26,6 +26,10 @@ on:
       - 'src/libvgcode/**'
       # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
       - 'src/slic3r/GUI/LibVGCode/**'
+      - 'src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp'
+      - 'src/slic3r/GUI/DeviceManager.cpp'
+      - 'src/slic3r/Utils/bambu_networking.hpp'
+      - 'resources/printers/**'
       - 'src/slic3r/GUI/3DScene.*'
       - 'src/slic3r/Utils/PresetUpdater.cpp'
       - 'src/slic3r/GUI/GLModel.hpp'
@@ -58,6 +62,10 @@ on:
       - 'src/libvgcode/**'
       # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
       - 'src/slic3r/GUI/LibVGCode/**'
+      - 'src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp'
+      - 'src/slic3r/GUI/DeviceManager.cpp'
+      - 'src/slic3r/Utils/bambu_networking.hpp'
+      - 'resources/printers/**'
       - 'src/slic3r/GUI/3DScene.*'
       - 'src/slic3r/Utils/PresetUpdater.cpp'
       - 'src/slic3r/GUI/GLModel.hpp'

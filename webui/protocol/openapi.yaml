@@ -9,6 +9,89 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/bambu/models:
+    get:
+      operationId: listBambuModels
+      summary: Bundled printer models, keyed by model ID even when display names coincide.
+      responses:
+        "200":
+          description: Models with a baseline profile
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [model_id, display_name]
+                  properties:
+                    model_id: { type: string }
+                    display_name: { type: string }
+  /api/v1/bambu/models/{model}:
+    get:
+      operationId: getBambuModel
+      summary: Baseline capabilities and firmware-specific overrides as shipped by OrcaSlicer.
+      parameters:
+        - name: model
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Map of firmware versions to profile data. The baseline key is 00.00.00.00.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+                  additionalProperties: true
+        "404":
+          description: Unknown model ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/bambu/plugin:
+    get:
+      operationId: getBambuPluginInventory
+      summary: Supported networking plugin series and matching filenames on this host.
+      responses:
+        "200":
+          description: Version strings only. File presence does not indicate a verified or loaded plugin.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [series, latest, files]
+                  properties:
+                    series: { type: string }
+                    latest: { type: boolean }
+                    files:
+                      type: array
+                      items: { type: string }
+  /api/v1/bambu/devices:
+    get:
+      operationId: listBambuDevices
+      summary: Read-only device snapshots. Replay devices are always marked as simulated.
+      responses:
+        "200":
+          description: Empty unless a replay is active
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, model_id, simulated, revision, state]
+                  properties:
+                    id: { type: string }
+                    model_id: { type: string }
+                    simulated: { type: boolean }
+                    revision: { type: integer, minimum: 0 }
+                    state:
+                      $ref: "#/components/schemas/BambuStatus"
   /api/v1/health:
     get:
       operationId: getHealth
@@ -1099,6 +1182,21 @@ components:
           schema:
             $ref: "#/components/schemas/UnsavedChanges"
   schemas:
+    BambuStatus:
+      type: object
+      description: Only reported values are present. Temperatures are degrees Celsius.
+      properties:
+        gcode_state: { type: string }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+        remaining_seconds: { type: integer, minimum: 0 }
+        print_error: { type: integer }
+        layer_num: { type: integer }
+        total_layer_num: { type: integer }
+        bed_temper: { type: number }
+        bed_target_temper: { type: number }
+        nozzle_temper: { type: number }
+        nozzle_target_temper: { type: number }
+        chamber_temper: { type: number }
     Matrix4:
       description: A 4×4 transformation matrix, column-major, as WebGL takes it.
       type: array
