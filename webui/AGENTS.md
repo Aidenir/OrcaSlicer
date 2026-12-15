@@ -4,6 +4,19 @@ The plan and the work packages are in [ROADMAP.md](ROADMAP.md); how the parts fi
 [README.md](README.md). The root [AGENTS.md](../AGENTS.md) applies too. This file covers how to build,
 test and check a change.
 
+## Keep the roadmap current
+
+- Before starting, read the relevant [work packages](ROADMAP.md#6-milestones-and-work-packages)
+  and compare their status with the code and tests on `webui/main`.
+- Update affected rows in the same commit as the change. Preserve IDs, dependencies and acceptance
+  criteria. Add a stable ID for new scope. Use ✅ Done only when the task and its acceptance checks
+  are satisfied. For 🟡 Partial, name what works and the remaining work or verification. Reopen
+  rows when a regression or revert removes functionality.
+- Distinguish simulations, local queues, storage uploads and physical printer tests. Record the
+  actual verification in the commit or PR. Keep [README.md](README.md) in sync with user-visible changes.
+- Before pushing, reconcile concurrent roadmap edits with the latest branch and review the diff
+  for stale status, duplicate IDs and broken Markdown tables.
+
 ## Branch, commits and CI
 
 - Work lands on `webui/main`. Commit titles start with the work package id (`[M2-3] …`).
