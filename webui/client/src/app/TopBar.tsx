@@ -118,6 +118,8 @@ export function TopBar() {
             key={tab}
             href={tabPath(tab)}
             className="topbar-tab"
+            aria-label={label(tab)}
+            data-tab={tab}
             aria-current={tab === current ? 'page' : undefined}
             onClick={follow(tab)}
           >
@@ -127,7 +129,9 @@ export function TopBar() {
         ))}
       </nav>
       <div className="topbar-tools">
-        <SliceButtons />
+        <div className="plate-actions">
+          <SliceButtons />
+        </div>
         <DarkModeToggle />
       </div>
     </header>

@@ -1,3 +1,4 @@
+import { compactQuery } from '../app/useCompact';
 import * as THREE from 'three';
 import { PlateHandles } from '../scene/plateHandles';
 
@@ -161,6 +162,46 @@ export class SceneView {
   private readonly objects = new THREE.Group();
   private readonly resize: ResizeObserver;
   private frame = 0;
+  private fingers = new Set<number>();
+  private rotationStep?: number;
+  private ringSpan = 0;
+
+  setRotationStep(step: number | undefined) {
+    if (this.rotationStep === step) return;
+    this.rotationStep = step;
+    if (this.gizmo === 'rotate') {
+      this.placeGizmo();
+      this.render();
+    }
+  }
+
+  private ringSize() {
+    if (!this.transform.compact) return 0;
+    const camera = this.rig.camera;
+    const span =
+      camera instanceof THREE.PerspectiveCamera
+        ? camera.position.distanceTo(this.pivot.position) *
+          2 *
+          Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+        : 2 / camera.zoom;
+    return (span * 65) / Math.max(1, this.host.clientHeight);
+  }
+
+  // A second finger changes the gesture to camera control. Discard local previews
+  // before TransformControls can emit mouseUp and send a project operation.
+  private cancelDrag() {
+    this.cancelLongPress();
+    this.down = undefined;
+    if (!this.rotating && !this.moving && !this.transform.dragging) return;
+    this.rotating = false;
+    this.moving = undefined;
+    this.transform.dragging = false;
+    this.transform.axis = null;
+    this.rotate.end();
+    this.rig.controls.enabled = true;
+    this.showTooltip();
+    this.cancelPreview();
+  }
   private generation = 0;
   private readonly outline = new SelectionOutline();
   private selected = false;
@@ -264,11 +305,9 @@ export class SceneView {
 
     this.rig = new CameraRig(this.renderer.domElement, () => this.render());
 
-    // The gizmo hears a press before the camera does, so that dragging a handle does not also turn the view.
-    const element = this.renderer.domElement;
-    this.rig.controls.disconnect();
-    this.transform = new PlateHandles(this.rig.camera, element);
-    this.rig.controls.connect(element);
+    // OrbitControls records the first finger before a handle disables camera motion.
+    // It can then take over a two-finger gesture without losing the first contact.
+    this.transform = new PlateHandles(this.rig.camera, this.renderer.domElement);
     this.transform.setSize(1.1);
     this.transform.addEventListener('dragging-changed', (e) => {
       this.rig.controls.enabled = !e.value;
@@ -295,25 +334,33 @@ export class SceneView {
     canvas.addEventListener('pointerdown', this.pointerDown);
     canvas.addEventListener('pointerup', this.pointerUp);
     canvas.addEventListener('pointermove', this.pointerMove);
-    canvas.addEventListener('pointercancel', () => {
-      this.cancelLongPress();
-      if (this.rotating) {
-        this.rotating = false;
-        this.rotate.end();
-        this.rig.controls.enabled = true;
-        this.pivot.quaternion.identity();
-        this.showTooltip();
-        this.cancelPreview();
-      }
-      if (!this.moving) return;
-      this.moving = undefined;
-      this.rig.controls.enabled = true;
-      this.cancelPreview();
-    });
+    canvas.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (event.pointerType !== 'touch') {
+          this.transform.enabled = !this.rig.panMode;
+          return;
+        }
+        this.fingers.add(event.pointerId);
+        if (this.fingers.size > 1) this.cancelDrag();
+        this.transform.enabled = !this.rig.panMode && this.fingers.size === 1;
+      },
+      true,
+    );
+    const release = (event: PointerEvent) => {
+      if (event.type === 'pointercancel') this.cancelDrag();
+      this.fingers.delete(event.pointerId);
+      if (!this.fingers.size) this.transform.enabled = true;
+    };
+    canvas.addEventListener('pointercancel', release, true);
+    canvas.addEventListener('pointerup', release, true);
     canvas.addEventListener('pointerleave', this.pointerLeave);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('dblclick', (e) => {
-      if (!this.editing && !this.transform.dragging) this.onDoublePick(this.pick(e));
+      if (this.editing || this.transform.dragging) return;
+      const pick = this.pick(e);
+      if (this.transform.compact && pick.object === undefined) this.rig.fit();
+      else if (!this.rig.panMode) this.onDoublePick(pick);
     });
     this.resize = new ResizeObserver(() => this.layout());
     this.resize.observe(host);
@@ -495,7 +542,14 @@ export class SceneView {
       this.transform.detach();
       const size = box.getSize(new THREE.Vector3());
       // Selection::get_bounding_sphere(), as near as the box gives it.
-      this.rotate.place(this.pivot.position, size.length() / 2, Math.max(size.x, size.y, size.z));
+      this.ringSpan = this.ringSize();
+      this.rotate.place(
+        this.pivot.position,
+        size.length() / 2,
+        Math.max(size.x, size.y, size.z),
+        this.ringSpan,
+        this.rotationStep,
+      );
       return;
     }
     this.rotate.hide();
@@ -694,6 +748,11 @@ export class SceneView {
     this.renderer.setSize(w, h, false);
     this.rotate.setResolution(w, h);
     this.rig.setAspect(w / h);
+    const compact = matchMedia(compactQuery).matches;
+    if (compact !== this.transform.compact) {
+      this.transform.compact = compact;
+      this.placeGizmo();
+    }
     this.render();
   }
 
@@ -706,6 +765,13 @@ export class SceneView {
   }
 
   private draw() {
+    // A mobile ring needs a minimum screen radius even after a pinch.
+    if (
+      this.rotate.visible &&
+      !this.rotating &&
+      Math.abs(this.ringSize() - this.ringSpan) > this.ringSpan * 0.05
+    )
+      this.placeGizmo();
     this.transform.camera = this.rig.camera;
     this.transform.updateHandles();
     this.renderer.render(this.scene, this.rig.camera);
@@ -755,7 +821,12 @@ export class SceneView {
 
   private rotateGrabberAt(e: { clientX: number; clientY: number }): Axis | undefined {
     const rect = this.renderer.domElement.getBoundingClientRect();
-    return this.rotate.grabberAt(e.clientX - rect.left, e.clientY - rect.top, (p) => this.toCanvas(p));
+    return this.rotate.grabberAt(
+      e.clientX - rect.left,
+      e.clientY - rect.top,
+      (p) => this.toCanvas(p),
+      this.transform.compact ? 23 : undefined,
+    );
   }
 
   /** The rotate gizmo's tooltip beside the pointer, or none. */
@@ -790,9 +861,16 @@ export class SceneView {
     this.longPress = 0;
   };
 
+  private edgeStart?: number;
+  private screenAngle(e: PointerEvent) {
+    const rect = this.host.getBoundingClientRect();
+    const [x, y] = this.toCanvas(this.pivot.position);
+    return Math.atan2(y + rect.top - e.clientY, e.clientX - rect.left - x);
+  }
+
   private readonly pointerDown = (e: PointerEvent) => {
     this.highlight();
-    if (this.editing) return;
+    if (this.editing || this.rig.panMode || this.fingers.size > 1) return;
     this.cancelLongPress();
     // A press on a gizmo's handle drags it, and picks nothing.
     this.down =
@@ -806,6 +884,15 @@ export class SceneView {
       this.rotating = true;
       this.pivotStart.copy(this.pivot.matrix);
       this.rotate.begin(grabbed);
+      // An edge-on rotation plane has no unique ray intersection. Use a
+      // screen-space turn from the initial contact for that projection.
+      this.edgeStart = undefined;
+      if (
+        this.transform.compact &&
+        Math.abs(this.rig.camera.getWorldDirection(new THREE.Vector3()).getComponent(grabbed)) < 0.12
+      ) {
+        this.edgeStart = this.screenAngle(e);
+      }
       this.rig.controls.enabled = false;
       this.renderer.domElement.setPointerCapture(e.pointerId);
       this.showTooltip(e);
@@ -842,7 +929,9 @@ export class SceneView {
   private readonly pointerMove = (e: PointerEvent) => {
     if (this.editing) return;
     if (this.rotating) {
-      this.rotate.drag(this.raycaster(e).ray);
+      if (this.edgeStart !== undefined)
+        this.rotate.turn(this.screenAngle(e) - this.edgeStart, this.rotationStep);
+      else this.rotate.drag(this.raycaster(e).ray, this.rotationStep);
       this.pivot.quaternion.copy(this.rotate.rotation());
       this.preview();
       this.showTooltip(e);

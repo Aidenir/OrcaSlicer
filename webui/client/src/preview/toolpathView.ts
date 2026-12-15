@@ -1,3 +1,4 @@
+import { compactQuery } from '../app/useCompact';
 import * as THREE from 'three';
 
 import type { Project } from '../api/projects';
@@ -59,7 +60,7 @@ export class ToolpathView {
   // The desktop's gouraud_light: a light from the camera's direction and an ambient part.
   private readonly markerLight = new THREE.DirectionalLight(0xffffff, 2.2);
   private markerAt: ArrayLike<number> | undefined;
-  private readonly rig: CameraRig;
+  readonly rig: CameraRig;
   private readonly resize: ResizeObserver;
   /** Where the sliced plate's origin is in the scene: G-code coordinates are the plate's. */
   private readonly origin = new THREE.Matrix4();
@@ -89,6 +90,9 @@ export class ToolpathView {
       this.shells,
     );
     this.rig = new CameraRig(this.canvas, () => this.render());
+    this.canvas.addEventListener('dblclick', () => {
+      if (matchMedia(compactQuery).matches) this.rig.fit();
+    });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.resize = new ResizeObserver(() => this.layout());
     this.resize.observe(host);

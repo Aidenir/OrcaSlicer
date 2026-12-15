@@ -41,6 +41,18 @@ export function resetSharedView(): void {
 export class CameraRig {
   camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = new THREE.PerspectiveCamera(fov, 1, 1, 20000);
   private aspect = 1;
+  private bounds?: THREE.Box3;
+
+  get panMode() {
+    return this.controls.touches.ONE === THREE.TOUCH.PAN;
+  }
+  setPanMode(pan: boolean) {
+    this.controls.touches.ONE = pan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    this.controls.mouseButtons.LEFT = pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  }
+  setTouchZoom(enabled: boolean) {
+    this.controls.zoomToCursor = enabled;
+  }
   readonly controls: OrbitControls;
   /** The plates this view was framed for. */
   private framed = '';
@@ -125,12 +137,19 @@ export class CameraRig {
 
   /** Frames the plates the first time, and again when they change size or number. */
   frame(key: string, box: THREE.Box3): void {
+    this.bounds = box.clone();
     if (key === this.framed) return;
     this.framed = key;
+    this.fit();
+  }
+
+  fit() {
+    const box = this.bounds;
+    if (!box) return;
     const centre = box.getCenter(new THREE.Vector3());
     // The plates' diagonal, with room above them for the objects.
     const size = box.getSize(new THREE.Vector3()).length() * 0.85;
-    const distance = (size / span) * 0.9;
+    const distance = ((size / span) * 0.9) / Math.min(1, this.aspect);
     // From the front and above, as the desktop's default view.
     this.camera.position
       .copy(centre)

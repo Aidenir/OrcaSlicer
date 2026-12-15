@@ -1,3 +1,5 @@
+import { useCompact } from '../app/useCompact';
+import { CameraButtons } from '../scene/CameraButtons';
 import { useIsMutating } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -154,6 +156,7 @@ export function PreviewArea({
   const result = useSliceResult(id, plate);
   const job = useSliceJob(id, plate);
   const slice = useSlicePlate();
+  const compact = useCompact();
   const [view, setView] = useState<ToolpathView>();
   // Bumped when the viewer changes, so the legend reads it again.
   const [, setVersion] = useState(0);
@@ -343,6 +346,7 @@ export function PreviewArea({
           {t('Could not load all object shells.')}
         </div>
       )}
+      {compact && view && <CameraButtons rig={view.rig} />}
       <div className="canvas-left">
         <button
           type="button"

@@ -1,3 +1,4 @@
+import { useCompact } from '../app/useCompact';
 import { useState, type ReactNode } from 'react';
 
 import type { SliceResult } from '../api/projects';
@@ -118,7 +119,7 @@ export function Legend({
   onToggleShells(): void;
 }) {
   const { t } = useT();
-  const [folded, setFolded] = useState(false);
+  const [folded, setFolded] = useState(useCompact());
   const viewer = view.viewer;
   const type = viewer.getViewType() as ViewType;
   const legend = result.legend;

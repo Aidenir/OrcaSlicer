@@ -13,6 +13,7 @@ import {
   visibleGroups,
   type SettingMode,
 } from './layout';
+import { useCompact } from '../app/useCompact';
 import { SettingField } from './SettingField';
 import { isVector } from './values';
 import './settings.css';
@@ -29,6 +30,7 @@ interface Props {
  * page tabs, then the selected page's groups of settings. Changes go to the server as they are made.
  */
 export function SettingsTabs({ type, mode, label }: Props) {
+  const compact = useCompact();
   const { t } = useT();
   const schema = useConfigSchema();
   const config = useEditedConfig(type);
@@ -204,6 +206,7 @@ export function SettingsTabs({ type, mode, label }: Props) {
                             : option.label;
                         return (
                           <SettingField
+                            showSlider={compact && type === 'print'}
                             key={`${o.key}:${index ?? ''}`}
                             name={o.key}
                             {...(option.is_code || (option.multiline && o.key.endsWith('_gcode'))

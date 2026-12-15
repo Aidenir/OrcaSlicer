@@ -1737,3 +1737,95 @@ test('Save Project uploads the rendered plate before downloading editable 3MF', 
   expect((await download).suggestedFilename()).toMatch(/\.3mf$/);
   expect(rendered).toBe(true);
 });
+
+test.describe('Phone workspace', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+
+  test('uses the live project and preset APIs from a narrow screen', async ({ page }) => {
+    const server = await fakeServer(page);
+    const configs = fakeConfigs();
+    await fakeSettings(page, configs);
+    await page.goto('/prepare');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const chooser = page.waitForEvent('filechooser');
+    await button('Add').tap();
+    await (await chooser).setFiles({ name: 'cube.stl', mimeType: 'model/stl', buffer: Buffer.from('solid') });
+    await expect(button('Slice plate')).toBeEnabled();
+    await button('Settings').tap();
+    const height = page.getByRole('slider', { name: 'Layer height slider', exact: true });
+    await expect(height).toHaveAttribute('max', '0.4');
+    await height.press('ArrowRight');
+    await expect.poll(() => configs.print.values.layer_height).toBe('0.205');
+    await page.getByRole('tab', { name: 'Strength' }).tap();
+    const infill = page.getByRole('slider', { name: /infill density slider/i });
+    await infill.press('End');
+    await expect.poll(() => configs.print.values.sparse_infill_density).toBe('100%');
+    const exact = page.getByRole('textbox', { name: /infill density/i });
+    await exact.fill('65%');
+    await exact.blur();
+    await expect.poll(() => configs.print.values.sparse_infill_density).toBe('65%');
+    await page.locator('.mobile-settings').tap();
+    for (const width of [320, 390, 430]) {
+      await page.setViewportSize({ width, height: 720 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      await expect(button('Slice plate')).toBeInViewport({ ratio: 1 });
+      await expect(button('Export G-code file')).toBeInViewport({ ratio: 1 });
+    }
+    await button('Slice plate').tap();
+    await expect.poll(() => server.sliceRequests()).toBe(1);
+    await expect(page.locator('.preview-area')).toBeVisible();
+    await page.getByRole('group', { name: 'Print plate' }).getByRole('button', { name: 'Options' }).tap();
+    await expect(page.getByRole('menuitemradio', { name: 'Print plate', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+  });
+
+  test('pinching a grabber cancels the draft, then a one-finger turn commits a snapped transform', async ({
+    page,
+  }) => {
+    const server = await fakeServer(page);
+    server.project.objects.push(object('cube.stl', 125, 125, 0));
+    await page.goto('/prepare');
+    const plate = page.locator('.plate-view');
+    await expect(plate).toHaveAttribute('data-objects', '1');
+    await expect
+      .poll(async () => {
+        if (!(await plate.getAttribute('data-selected'))) await plate.tap();
+        return plate.getAttribute('data-selected');
+      })
+      .toBe('0');
+    await page.getByRole('button', { name: /^Rotate \[/ }).tap();
+    await page.getByRole('button', { name: '90°', exact: true }).tap();
+    const points = () =>
+      plate.evaluate((el) => {
+        const scene = el as HTMLElement & { gizmoAt(): number[]; rotateGrabber(axis: number): number[] };
+        const { x, y } = el.getBoundingClientRect();
+        const at = (p: number[]) => ({ x: x + p[0]!, y: y + p[1]!, id: 1 });
+        return { center: at(scene.gizmoAt()), handle: at(scene.rotateGrabber(2)) };
+      });
+    const touch = await page.context().newCDPSession(page);
+    const send = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      ...touchPoints: { x: number; y: number; id: number }[]
+    ) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const { center, handle } = await points();
+    const moved = { ...handle, y: handle.y - 44 };
+    await send('touchStart', handle);
+    await send('touchMove', moved);
+    await send('touchStart', moved, { ...center, id: 2 });
+    await send('touchMove', { ...moved, x: moved.x - 24 }, { ...center, x: center.x - 52, id: 2 });
+    await send('touchEnd');
+    await expect.poll(async () => (await points()).center.x).toBeLessThan(center.x - 15);
+    expect(server.ops).toHaveLength(0);
+    await page.getByRole('button', { name: 'Reset view' }).tap();
+    await expect.poll(async () => (await points()).center.x).toBeCloseTo(center.x);
+    await send('touchStart', handle);
+    await send('touchMove', { ...center, x: center.x + 16, y: center.y - 55 });
+    await send('touchEnd');
+    await expect.poll(() => server.ops).toHaveLength(1);
+    expect(server.ops[0]).toMatchObject({ op: 'instances.transform', kind: 'rotate' });
+    const matrix = (server.ops[0] as { instances: { matrix: number[] }[] }).instances[0]!.matrix;
+    expect(matrix[0]).toBeCloseTo(0);
+    expect(Math.abs(matrix[1]!)).toBeCloseTo(1);
+  });
+});

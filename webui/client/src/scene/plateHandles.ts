@@ -13,6 +13,7 @@ export class PlateHandles extends TransformControls {
   private half = new THREE.Vector3();
   private pivot?: THREE.Object3D;
   private handleSize = 0;
+  compact = false;
 
   place(pivot: THREE.Object3D, box: THREE.Box3) {
     this.pivot = pivot;
@@ -51,7 +52,7 @@ export class PlateHandles extends TransformControls {
         : this.handles.position.distanceTo(camera.position) *
           2 *
           Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
-    const size = (span * 10) / Math.max(1, this.domElement?.clientHeight ?? 1);
+    const size = (span * (this.compact ? 17 : 10)) / Math.max(1, this.domElement?.clientHeight ?? 1);
     if (Math.abs(this.handleSize - size) > size * 0.05) {
       this.handleSize = size;
       this.build(size);

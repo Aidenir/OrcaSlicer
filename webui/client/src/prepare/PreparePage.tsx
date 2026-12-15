@@ -15,6 +15,7 @@ import { ProcessPanel } from './ProcessPanel';
 import { SetupWizard } from './SetupWizard';
 import { SlicedInfo } from './SlicedInfo';
 import { usePresetSwitch } from './usePresetSwitch';
+import { useCompact } from '../app/useCompact';
 import './prepare.css';
 
 /**
@@ -30,7 +31,17 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const [archive, setArchive] = useState(false);
   const [printerDialog, setPrinterDialog] = useState(false);
   const [printerSettings, setPrinterSettings] = useState(false);
-  const [sidebar, setSidebar] = useState(true);
+  const compact = useCompact();
+  const [desktopSidebar, setDesktopSidebar] = useState(true);
+  const [sheet, setSheet] = useState(false);
+  const sidebar = compact ? sheet : desktopSidebar;
+  const setSidebar = compact ? setSheet : setDesktopSidebar;
+  // Slicing opens Preview. Leave the toolpaths visible even if Settings was open.
+  const [wasPreview, setWasPreview] = useState(preview);
+  if (wasPreview !== preview) {
+    setWasPreview(preview);
+    setSheet(false);
+  }
   const state = presets.data;
   const model = state?.printer.model;
   const bed = useMemo(
@@ -59,6 +70,25 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
 
   return (
     <div className="prepare" data-sidebar={sidebar ? undefined : 'collapsed'}>
+      {compact && (
+        <>
+          <button
+            className="mobile-settings"
+            type="button"
+            onClick={() => setSheet(!sheet)}
+            aria-expanded={sheet}
+          >
+            {sheet ? t('Close') : t('Settings')}
+          </button>
+          {sheet && (
+            <button
+              className="sheet-backdrop"
+              aria-label={t('Close settings')}
+              onClick={() => setSheet(false)}
+            />
+          )}
+        </>
+      )}
       <aside className="sidebar" aria-label={t('Printer')} hidden={!sidebar}>
         <section className="sidebar-section">
           <header className="sidebar-title">

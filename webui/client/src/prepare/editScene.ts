@@ -187,7 +187,7 @@ export async function editScene(
   canvas.addEventListener(
     'pointerdown',
     (e) => {
-      if (!interactive || e.button !== 0 || !pick(e)) return;
+      if (view.rig.panMode || !interactive || e.button !== 0 || !pick(e)) return;
       e.stopImmediatePropagation();
       pointer = e.pointerId;
       drag = movePlane ? planeDrag(e, movePlane) : undefined;

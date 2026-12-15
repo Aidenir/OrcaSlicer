@@ -10,6 +10,15 @@ const at = (degrees: number, length: number): [number, number] => [
 
 describe('snappedAngle (GLGizmoRotate::on_dragging())', () => {
   const radius = 30;
+  it('uses the phone step at any radius, including free rotation inside a desktop snap zone', () => {
+    for (const length of [15, 25, 32]) {
+      expect(deg(snappedAngle(...at(37, length), radius, 0))).toBeCloseTo(37);
+      for (const step of [5, 15, 30, 45, 90]) {
+        expect(deg(snappedAngle(...at(37, length), radius, step))).toBeCloseTo(step * Math.round(37 / step));
+        expect(deg(snappedAngle(...at(359, length), radius, step))).toBeCloseTo(0);
+      }
+    }
+  });
 
   it('follows the pointer freely away from the snap regions', () => {
     expect(deg(snappedAngle(...at(37.3, 25), radius))).toBeCloseTo(37.3);

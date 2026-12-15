@@ -337,16 +337,16 @@ Prepare and Preview can progress using M2–M4 while live Bambu delivery continu
 Device monitoring follows that workflow and depends on M6.
 
 Compare [three interactive concepts](client/public/phone.html) at `/phone.html` in the web UI.
-All three use sample data. Production integration should reuse the existing project, slicing and
-print-review APIs and keep the final print action explicit.
+All three use sample data. The live Canvas layout opens on `/prepare` and `/preview` up to
+760 CSS pixels wide. It uses the project, slicing and print-review APIs with explicit confirmation.
 
 | WP | Status | Task |
 |---|---|---|
-| **M10-4** | 🟡 Partial. Canvas now has six interactive views at `/phone.html?canvas` from plate setup through print review. Compare Simple, Advanced and Expert at `/phone.html?modes` with searchable offline process settings, tailored slider ranges and exact values. Connect Canvas to live presets, validation, projects, slicing, preview and print submission. | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
+| **M10-4** | 🟡 Partial. Prepare and Preview now use real imports, plate selection, settings, slice jobs, toolpaths, export and print review on phones. Verified matching G-code export and isolated local queue output. Verify physical devices and printer destinations. | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
 | **M10-1** | ⬜ Open | Phone layout of the Device tab after the slice and print workflow. Show status, camera, pause/stop, AMS and notifications. |
-| **M10-2** | 🟡 Partial. Canvas prototype supports per-plate orbit, pan, pinch zoom and double-tap to fit. Production tablet layout, real scene integration and hardware checks remain. | Tablet layout of Prepare/Preview: collapsible sidebar as a bottom sheet, larger touch targets, touch camera gestures (one-finger orbit, two-finger pan/pinch zoom, double-tap to fit). |
-| **M10-3** | 🟡 Partial. Canvas at `/phone.html?tools` has on-model move arrows, rotation rings with optional angle snapping, scale handles and a cut height handle with exact entry. Face orientation and cuts use sample geometry. Connect to production meshes, undo and cutting, then verify on physical phones. | Touch gizmos: bigger handles, explicit mode switch instead of keyboard modifiers, numeric entry sheet. |
-| **M10-5** | 🟡 Partial. Canvas supports category browsing, search and exact values alongside sliders in an offline process demo. Connect the live settings panels and verify device-specific limits. | Settings on phones: one page at a time, search-first. |
+| **M10-2** | 🟡 Partial. Production phone layout has a settings sheet, orbit, two-finger pan and zoom, one-handed pan and reset. Wider tablet layout and hardware checks remain. | Tablet layout of Prepare/Preview: collapsible sidebar as a bottom sheet, larger touch targets, touch camera gestures (one-finger orbit, two-finger pan/pinch zoom, double-tap to fit). |
+| **M10-3** | 🟡 Partial. Production meshes use touch handles, selectable rotation increments, numeric controls and project undo. Lay on Face and Cut use the existing server tools. Verify precision and editing gestures on physical phones. | Touch gizmos: bigger handles, explicit mode switch instead of keyboard modifiers, numeric entry sheet. |
+| **M10-5** | 🟡 Partial. The live sheet supports process search, categories, all modes and exact values. Common fields add sliders bounded by the schema. More device-specific ranges and hardware verification remain. | Settings on phones: one page at a time, search-first. |
 
 ### Dependency overview
 

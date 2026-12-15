@@ -12,6 +12,7 @@ import type { Gizmo } from './sceneView';
  */
 export function ManipulationPanel({
   gizmo,
+  snap,
   object,
   objects,
   index,
@@ -22,6 +23,7 @@ export function ManipulationPanel({
   run,
   onDone,
 }: {
+  snap?: { step: number; change(step: number): void };
   gizmo: Extract<Gizmo, 'move' | 'rotate' | 'scale'>;
   object: ModelObject;
   objects: readonly ModelObject[];
@@ -54,6 +56,20 @@ export function ManipulationPanel({
 
   return (
     <div className="manipulation-panel" role="group" aria-label={t('Object operations')}>
+      {snap && (
+        <div className="snap-options" role="group" aria-label={t('Rotation snap')}>
+          {[0, 5, 15, 30, 45, 90].map((step) => (
+            <button
+              type="button"
+              key={step}
+              aria-pressed={snap.step === step}
+              onClick={() => snap.change(step)}
+            >
+              {step ? step + '°' : t('Free')}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="manipulation-axes" aria-hidden="true">
         <span />
         <span className="axis-x">X</span>

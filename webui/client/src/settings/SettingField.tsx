@@ -1,11 +1,13 @@
 import { useId, useRef, useState } from 'react';
 
+import { sliderFor } from './slider';
 import { useT } from '../i18n/store';
 import { BedShape } from './BedShape';
 import type { ConfigOption } from './layout';
 import { elementOf, escapeString, joinStrings, splitStrings, unescapeString } from './values';
 
 interface Props {
+  showSlider?: boolean;
   name: string;
   option: ConfigOption;
   /** The setting's whole value, serialized as in a preset file. */
@@ -38,6 +40,7 @@ function textCodec(option: ConfigOption, index: number | undefined) {
 /** One setting's editor, as the desktop's Field of its type draws it. */
 export function SettingField({
   name,
+  showSlider,
   option,
   value,
   index,
@@ -68,6 +71,8 @@ export function SettingField({
   const off = disabled || option.readonly;
   const sidetext = option.sidetext ? t(option.sidetext) : '';
 
+  const slider = showSlider ? sliderFor(name, option, shown) : undefined;
+  const sliding = useRef(false);
   let editor;
   if (name === 'printable_area' && option.type === 'points') {
     editor = <BedShape id={id} value={value} disabled={!!off} onChange={commit} />;
@@ -197,6 +202,39 @@ export function SettingField({
         </label>
       )}
       {editor}
+      {slider && (
+        <div className="setting-range">
+          <span>{slider.format(slider.min)}</span>
+          <input
+            type="range"
+            min={slider.min}
+            max={slider.max}
+            step={slider.step}
+            disabled={off}
+            aria-label={(label || t(option.label)) + ' ' + t('slider')}
+            aria-valuetext={text}
+            value={sliderFor(name, option, text)?.position ?? slider.position}
+            onPointerDown={(e) => {
+              sliding.current = true;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onChange={(e) => {
+              const next = slider.format(e.currentTarget.valueAsNumber);
+              if (sliding.current) setText(next);
+              else commit(next);
+            }}
+            onPointerUp={(e) => {
+              sliding.current = false;
+              if (draft?.base === shown) commit(slider.format(e.currentTarget.valueAsNumber));
+            }}
+            onPointerCancel={() => {
+              sliding.current = false;
+              setDraft(undefined);
+            }}
+          />
+          <span>{slider.format(slider.max)}</span>
+        </div>
+      )}
       {(option.type === 'bool' || option.type === 'bools') && sidetext && (
         <span className="setting-sidetext">{sidetext}</span>
       )}

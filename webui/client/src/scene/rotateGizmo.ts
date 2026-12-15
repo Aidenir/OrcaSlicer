@@ -47,7 +47,7 @@ const NORMALS = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THR
  * 45°, on the scale's band to 5°, elsewhere none. `x` and `y` are the pointer in the circle's plane,
  * relative to its middle; the angle is in radians, from 0 up to 2π.
  */
-export function snappedAngle(x: number, y: number, radius: number): number {
+export function snappedAngle(x: number, y: number, radius: number, stepDegrees?: number): number {
   let theta = Math.atan2(y, x);
   if (theta < 0) theta += 2 * Math.PI;
   const len = Math.hypot(x, y);
@@ -55,7 +55,9 @@ export function snappedAngle(x: number, y: number, radius: number): number {
     const step = (2 * Math.PI) / steps;
     theta = step * Math.round(theta / step);
   };
-  if (radius / 3 <= len && len <= (2 * radius) / 3) snap(SNAP_REGIONS);
+  if (stepDegrees !== undefined) {
+    if (stepDegrees > 0) snap(360 / stepDegrees);
+  } else if (radius / 3 <= len && len <= (2 * radius) / 3) snap(SNAP_REGIONS);
   else if (radius <= len && len <= radius * (1 + SCALE_LONG_TOOTH)) snap(SCALE_STEPS);
   if (Math.abs(theta - 2 * Math.PI) < 1e-9) theta = 0;
   return theta;
@@ -92,7 +94,7 @@ class AxisGizmo {
   }
 
   /** Builds the circle and its scale for the radius, and the grabber at its size. */
-  build(radius: number, grabberHalf: number) {
+  build(radius: number, grabberHalf: number, step?: number) {
     this.radius = radius;
     const circle: number[] = [];
     const scale: number[] = [];
@@ -104,7 +106,8 @@ class AxisGizmo {
       const a1 = ((i + 1) * 2 * Math.PI) / SCALE_STEPS;
       circle.push(c * radius, s * radius, 0, Math.cos(a1) * radius, Math.sin(a1) * radius, 0);
       const out = i % SCALE_LONG_EVERY === 0 ? long : short;
-      scale.push(c * radius, s * radius, 0, c * out, s * out, 0);
+      if (step === undefined || (step > 0 && ((i * 360) / SCALE_STEPS) % step === 0))
+        scale.push(c * radius, s * radius, 0, c * out, s * out, 0);
     }
     const radii: number[] = [];
     for (let i = 0; i < SNAP_REGIONS; i++) {
@@ -113,7 +116,9 @@ class AxisGizmo {
       radii.push((c * radius) / 3, (s * radius) / 3, 0, (2 * c * radius) / 3, (2 * s * radius) / 3, 0);
     }
     setPositions(this.circle, circle);
-    setPositions(this.scale, scale);
+    this.desktopZones = step === undefined;
+    this.ticks = step !== 0;
+    if (this.ticks) setPositions(this.scale, scale);
     setPositions(this.snapRadii, radii);
     setPositions(this.reference, [0, 0, 0, radius * (1 + GRABBER_OFFSET), 0, 0]);
 
@@ -133,12 +138,16 @@ class AxisGizmo {
     for (const o of this.grabber.children) o.renderOrder = 21;
   }
 
+  private desktopZones = true;
+  private ticks = true;
   /** Draws the state: the angle the drag has reached, whether it is under the pointer or dragged. */
   show(angle: number, hovered: boolean, dragging: boolean) {
     const active = hovered || dragging;
     const color = AXIS_COLORS[this.axis]!;
     this.circle.material.color.set(active ? DRAG_COLOR : color);
-    this.scale.visible = this.snapRadii.visible = this.reference.visible = this.arc.visible = active;
+    this.scale.visible = active && this.ticks;
+    this.snapRadii.visible = active && this.desktopZones;
+    this.reference.visible = this.arc.visible = active;
     this.connection.material.color.set(active ? DRAG_COLOR : CONNECTION_COLOR);
     this.arc.material.color.set(color);
     this.grabberMaterial.color.set(active ? AXIS_HOVER_COLORS[this.axis]! : color);
@@ -199,12 +208,12 @@ export class RotateGizmo {
   }
 
   /** Around a selection: the middle and radius of its bounding sphere, and its box's largest side. */
-  place(center: THREE.Vector3, sphereRadius: number, maxSize: number): void {
+  place(center: THREE.Vector3, sphereRadius: number, maxSize: number, minRadius = 0, step?: number): void {
     this.center.copy(center);
-    this.radius = OFFSET + sphereRadius;
+    this.radius = Math.max(OFFSET + sphereRadius, minRadius);
     this.group.position.copy(center);
-    const half = Math.max(GRABBER_SIZE_FACTOR * maxSize, GRABBER_MIN_HALF_SIZE);
-    for (const a of this.axes) a.build(this.radius, half);
+    const half = Math.max(GRABBER_SIZE_FACTOR * maxSize, minRadius * 0.095, GRABBER_MIN_HALF_SIZE);
+    for (const a of this.axes) a.build(this.radius, half, step);
     this.group.visible = true;
     this.update();
   }
@@ -234,13 +243,18 @@ export class RotateGizmo {
   }
 
   /** The axis whose grabber is under a point of the canvas, `project` giving a scene point's pixel. */
-  grabberAt(x: number, y: number, project: (p: THREE.Vector3) => [number, number]): Axis | undefined {
+  grabberAt(
+    x: number,
+    y: number,
+    project: (p: THREE.Vector3) => [number, number],
+    tolerance = PICK_PX,
+  ): Axis | undefined {
     if (!this.group.visible) return undefined;
     let best: { axis: Axis; distance: number } | undefined;
     for (const a of this.axes) {
       const [gx, gy] = project(this.grabberCenter(a.axis));
       const distance = Math.hypot(gx - x, gy - y);
-      if (distance <= PICK_PX && (!best || distance < best.distance)) best = { axis: a.axis, distance };
+      if (distance <= tolerance && (!best || distance < best.distance)) best = { axis: a.axis, distance };
     }
     return best?.axis;
   }
@@ -272,7 +286,7 @@ export class RotateGizmo {
   }
 
   /** Follows the pointer's ray; the angle reached, in radians. */
-  drag(ray: THREE.Ray): number {
+  drag(ray: THREE.Ray, stepDegrees?: number): number {
     const axis = this.dragged;
     if (axis === undefined) return 0;
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(NORMALS[axis]!, this.center);
@@ -280,10 +294,15 @@ export class RotateGizmo {
     if (at) {
       const v = at.sub(this.center);
       const [x, y] = PLANES[axis]!;
-      this.angle = snappedAngle(v.dot(x), v.dot(y), this.radius);
+      this.angle = snappedAngle(v.dot(x), v.dot(y), this.radius, stepDegrees);
       this.update();
     }
     return this.angle;
+  }
+
+  turn(radians: number, stepDegrees?: number) {
+    this.angle = snappedAngle(Math.cos(radians), Math.sin(radians), 1, stepDegrees);
+    this.update();
   }
 
   /** The turn the drag has reached, about the selection's middle. */

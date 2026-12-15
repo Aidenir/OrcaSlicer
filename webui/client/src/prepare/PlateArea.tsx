@@ -1,3 +1,5 @@
+import { useCompact } from '../app/useCompact';
+import { CameraButtons } from '../scene/CameraButtons';
 import { keys } from '../scene/shortcuts.gen';
 import { ViewCube } from './ViewCube';
 import { CalibrationDialog } from './CalibrationDialog';
@@ -138,6 +140,7 @@ export function PlateArea({
   const setObjectsMode = usePrepareSelection((s) => s.setObjectsMode);
   const [calibrating, setCalibrating] = useState(false);
   const [editSession, setEditing] = useState<{ tool: EditTool; object: number; plate: number }>();
+  const compact = useCompact();
   const [view, setView] = useState<SceneView>();
   const [cloning, setCloning] = useState<number[]>();
   // The object whose number of instances, or name, a dialog asks for, and the one whose split asks
@@ -207,6 +210,10 @@ export function PlateArea({
 
   // GLGizmoFlatten::on_is_activable(): one whole instance; the others need a selection.
   const canGizmo = (g: Gizmo) => (g === 'flatten' ? selected.length === 1 : selected.length > 0);
+  const [snap, setSnap] = useState(15);
+  useEffect(() => {
+    view?.setRotationStep(compact ? snap : undefined);
+  }, [compact, view, snap]);
   const shownGizmo = gizmo && canGizmo(gizmo) ? gizmo : undefined;
   // Lay on face offers the faces of one object (GLGizmoFlatten::on_is_activable()).
   const flattened = shownGizmo === 'flatten' && selected.length === 1 ? selected[0] : undefined;
@@ -602,6 +609,7 @@ export function PlateArea({
         onTransform={onTransform}
       />
       {view && <ViewCube rig={view.rig} />}
+      {compact && view && <CameraButtons rig={view.rig} key={shownGizmo ?? editing?.name ?? 'orbit'} />}
       <div className="canvas-left">
         <button
           type="button"
@@ -625,6 +633,7 @@ export function PlateArea({
       {/* GLCanvas3D::_init_main_toolbar(), in the desktop's order */}
       <div
         className="canvas-toolbar"
+        data-selection={selected.length > 0 || undefined}
         onWheel={(e) => {
           if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY;
         }}
@@ -651,6 +660,7 @@ export function PlateArea({
         />
         <Tool
           icon="menu_open"
+          caption={t('Open')}
           label={t('Open Project')}
           disabled={busy || !!editing}
           onClick={() => openFile.current?.click()}
@@ -662,6 +672,7 @@ export function PlateArea({
           onClick={() => project.data && projectFile.mutate(project.data)}
         />
         <Tool
+          caption={t('Add')}
           icon={dark ? 'toolbar_open_dark' : 'toolbar_open'}
           label={t('Add')}
           disabled={busy}
@@ -727,6 +738,7 @@ export function PlateArea({
         {GIZMOS.map((g) => (
           <Tool
             key={g.gizmo}
+            caption={g.gizmo === 'flatten' ? t('Lay flat') : t(g.name)}
             icon={(dark ? `toolbar_${g.gizmo}_dark` : `toolbar_${g.gizmo}`) as IconName}
             label={`${g.gizmo === 'scale' ? tc('Verb', 'Scale') : t(g.name)} [${g.key.toUpperCase()}]`}
             pressed={shownGizmo === g.gizmo}
@@ -737,6 +749,7 @@ export function PlateArea({
         {EDIT_TOOLS.map((item) => (
           <Tool
             key={item.name}
+            caption={item.tool === 'Cut' ? t('Cut') : undefined}
             icon={(dark ? item.icon + '_dark' : item.icon) as IconName}
             label={t(item.name)}
             pressed={editing === item}
@@ -758,6 +771,7 @@ export function PlateArea({
       </div>
       {single && (shownGizmo === 'move' || shownGizmo === 'rotate' || shownGizmo === 'scale') && (
         <ManipulationPanel
+          snap={compact && shownGizmo === 'rotate' ? { step: snap, change: setSnap } : undefined}
           key={`${shownGizmo}:${selected[0]!}`}
           gizmo={shownGizmo}
           object={single}
@@ -914,12 +928,14 @@ const GIZMO_KEYS: Record<string, Gizmo> = Object.fromEntries(GIZMOS.map((g) => [
 /** A button of the canvas toolbar: the desktop's icon, its tooltip as its name. */
 function Tool({
   icon,
+  caption,
   label,
   disabled,
   pressed,
   onClick,
 }: {
   icon: IconName;
+  caption?: string;
   label: string;
   disabled?: boolean;
   /** For a button that turns a tool on and off: whether it is on. */
@@ -937,6 +953,7 @@ function Tool({
       onClick={onClick}
     >
       <Icon name={icon} size={24} />
+      {caption && <span className="mobile-caption">{caption}</span>}
     </button>
   );
 }

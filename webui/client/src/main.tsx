@@ -8,6 +8,7 @@ import { applyTheme, isDarkMode } from './app/theme';
 import { initI18n } from './i18n/store';
 import './ui/theme.css';
 import './app/app.css';
+import './app/mobile.css';
 
 // Set the theme before the first paint, so a dark page does not flash light.
 applyTheme(isDarkMode());

@@ -238,6 +238,30 @@ coordinate bed clearing between plates, track completion and archive processed b
 interface accepts printers served by a G-code queue. Native Bambu delivery with sliced 3MF is part
 of M5.
 
+## Prepare and Preview on phones
+
+At viewport widths up to 760 CSS pixels, open `/prepare` to work on the server project.
+Use **Open** for a 3MF project or **Add** for a model. Select the plate from the
+thumbnails. Tap a model to bring Move, Rotate, Scale, Lay flat and Cut to the front
+of the scrolling toolbar. Drag the colored handles or use the numeric panel. Rotation
+snaps the turn from the start of each drag to 15° by default. Choose Free, 5°, 15°,
+30°, 45° or 90°. The absolute and relative fields accept precise angles.
+
+Drag empty space to orbit. Pan and zoom with two fingers or use the four-arrow button
+to pan one-handed. Reset view fits the plates. Prepare and Preview share the camera.
+
+**Settings** opens the preset and process controls. The sliders cover common values
+within the configuration schema. Infill runs from 0 to 40% with one extra stop for
+100%. Use the text box for intermediate or more precise values. Preset validation and
+the Simple, Advanced and Expert modes work as on desktop.
+
+**Slice plate** opens the real toolpath preview. Expand the legend to inspect colors
+and use the sliders for layers and moves. The bottom-right menu switches between
+export and print actions. Select **Print plate** and tap the main button to review
+the destination and warnings. Submission requires a separate confirmation and a
+configured destination. A queued file or storage upload does not confirm a printer
+started.
+
 ## Phone prototypes
 
 Open `/phone.html` on the web UI server. The desktop comparison shows all three designs.
