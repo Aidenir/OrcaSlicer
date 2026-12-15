@@ -1,4 +1,4 @@
-"""One loopback-only Bambu storage upload, with TLS on both channels."""
+"""Loopback-only Bambu storage upload and directory listings with TLS on both channels."""
 
 from pathlib import Path
 import socket
@@ -36,10 +36,11 @@ class FakeStorage:
     def run(self):
         try:
             with self.listener:
-                sock, _ = self.listener.accept()
-                sock.settimeout(10)
-                with self.tls.wrap_socket(sock, server_side=True) as control, control.makefile("rb") as stream:
-                    self.serve(control, stream)
+                for _ in range(3):
+                    sock, _ = self.listener.accept()
+                    sock.settimeout(10)
+                    with self.tls.wrap_socket(sock, server_side=True) as control, control.makefile("rb") as stream:
+                        self.serve(control, stream)
         except Exception as error:
             self.error = error
 
@@ -49,20 +50,33 @@ class FakeStorage:
 
         replies = {"USER bblp": "331 Password", "PASS testonly": "230 OK",
                    "PBSZ 0": "200 OK", "PROT P": "200 OK", "PWD": '257 "/"',
+                   "TYPE A": "200 OK", "CWD timelapse": "250 OK",
                    "TYPE I": "200 OK", "QUIT": "221 Bye"}
         reply("220 Test storage")
-        private = authenticated = False
+        private = authenticated = timelapse = False
         temp = None
         with socket.create_server(("127.0.0.1", 0)) as data:
             data.settimeout(10)
             while line := stream.readline(2048):
                 cmd = line.decode().strip()
                 if cmd in replies:
+                    timelapse |= cmd == "CWD timelapse"
                     authenticated |= cmd == "PASS testonly"
                     private |= cmd == "PROT P"
                     reply(replies[cmd])
                 elif cmd == "EPSV":
                     reply(f"229 Passive (|||{data.getsockname()[1]}|)")
+                elif cmd == "NLST" and authenticated and private:
+                    reply("150 Listing")
+                    sock, _ = data.accept()
+                    sock.settimeout(10)
+                    names = (["clip.MP4", "test.avi", "omit.gcode"] if timelapse else
+                             [self.filename or "test.3mf", "demo.gcode", "test.part", "other.mp4",
+                              ".hidden.3mf", "demo.gcode", "folder/nested.gcode", "notes.txt"])
+                    with self.tls.wrap_socket(sock, server_side=True) as channel:
+                        channel.sendall(("\r\n".join(names) + "\r\n").encode())
+                        channel.unwrap().close()
+                    reply("226 Complete")
                 elif cmd.startswith("STOR ") and authenticated and private and cmd.endswith(".part"):
                     temp = cmd[5:]
                     reply("150 Transfer")

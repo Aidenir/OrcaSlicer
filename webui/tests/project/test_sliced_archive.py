@@ -136,6 +136,18 @@ class SlicedArchive(unittest.TestCase):
         self.assertEqual(sent["name"], self.storage.filename)
         self.assertRegex(sent["name"], r"^Orca_plate_2_[a-f0-9]+\.gcode\.3mf$")
         self.assertEqual(self.storage.data, data)
+        self.assertEqual(self.api("bambu/storage"), {"name": "Test storage", "model_id": "N7"})
+        with self.assertRaises(HTTPError) as unknown:
+            self.api("bambu/storage/other", {})
+        self.assertEqual(unknown.exception.code, 404)
+        try:
+            prints = self.run_job("bambu/storage/prints")
+            self.assertEqual(prints["files"], [sent["name"], "demo.gcode"])
+            videos = self.run_job("bambu/storage/timelapse")
+            self.assertEqual(videos["files"], ["clip.MP4", "test.avi"])
+        finally:
+            if self.storage.error:
+                raise self.storage.error
         self.assertEqual(plan["model_id"], "N7")
         self.assertEqual(plan["items"][0]["materials"][0]["type"], "PLA")
         device = self.api("bambu/devices")[0]

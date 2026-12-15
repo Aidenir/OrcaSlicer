@@ -5,6 +5,7 @@ import type { operations } from '../api/schema.gen';
 import { useT } from '../i18n/store';
 import { shortTime } from '../prepare/time';
 import { Icon } from '../ui/Icon';
+import { StorageBrowser } from './StorageBrowser';
 import { devicesKey, type Devices } from './state';
 import './device.css';
 
@@ -303,6 +304,7 @@ export function DevicePage() {
               <Monitor key={device.id} device={device} refresh={() => void devices.refetch()} />
             </>
           )}
+          <StorageBrowser />
         </div>
       </div>
     </div>

@@ -1123,6 +1123,8 @@ test('monitors printer reports and clears old fields when a simulation restarts'
     },
   };
   await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [device] }));
+  await page.route('**/api/v1/bambu/models/N7/image', (route) => route.fulfill({ status: 404 }));
+  await page.route('**/api/v1/bambu/storage', (route) => route.fulfill({ json: {} }));
   await page.route('**/api/v1/bambu/plugin', (route) =>
     route.fulfill({ json: [{ series: '01.10.01', latest: false, files: [] }] }),
   );
@@ -1172,6 +1174,7 @@ test('keeps LAN status read-only and removes stale readings on disconnect', asyn
     },
   };
   await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [device] }));
+  await page.route('**/api/v1/bambu/storage', (route) => route.fulfill({ json: {} }));
   await page.route('**/api/v1/bambu/plugin', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/v1/bambu/models/N7/image', (route) => route.fulfill({ status: 404 }));
   await page.goto('/device');
@@ -1193,4 +1196,40 @@ test('keeps LAN status read-only and removes stale readings on disconnect', asyn
     data: { id: 'lan', revision: 3, replace: true, patch: { connection: 'refused' } },
   });
   await expect(main.getByRole('alert')).toContainText('refused LAN access');
+});
+
+test('browses and filters printer storage only on request', async ({ page }) => {
+  await fakeServer(page);
+  await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/bambu/plugin', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/bambu/storage', (route) =>
+    route.fulfill({ json: { name: 'Studio P2S', model_id: 'N7' } }),
+  );
+  const reads: string[] = [];
+  await page.route('**/api/v1/bambu/storage/*', (route) => {
+    reads.push(route.request().url().split('/').pop()!);
+    return route.fulfill({ status: 202, json: { job: 'storage-' + reads.length } });
+  });
+  await page.route('**/api/v1/jobs/storage-*', (route) =>
+    route.fulfill({
+      json: {
+        state: 'done',
+        result: { files: reads.at(-1) === 'prints' ? ['Housing.gcode.3mf', 'Base.gcode'] : ['daylight.mp4'] },
+      },
+    }),
+  );
+  await page.goto('/device');
+  const main = page.getByRole('main');
+  await expect(main.getByText('Printer storage · Studio P2S')).toBeVisible();
+  expect(reads).toEqual([]);
+  await main.getByRole('button', { name: 'Print files' }).click();
+  await expect(main.getByText('Housing.gcode.3mf')).toBeVisible();
+  await main.getByRole('searchbox').fill('BASE');
+  await expect(main.getByText('Housing.gcode.3mf')).toHaveCount(0);
+  await expect(main.getByText('Base.gcode')).toBeVisible();
+  await main.getByRole('button', { name: 'Timelapses' }).click();
+  await expect(main.getByText('daylight.mp4')).toBeVisible();
+  await main.getByRole('button', { name: 'Refresh' }).click();
+  await expect(main.getByText('daylight.mp4')).toBeVisible();
+  expect(reads).toEqual(['prints', 'timelapse', 'timelapse']);
 });

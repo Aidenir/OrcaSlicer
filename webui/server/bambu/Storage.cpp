@@ -6,6 +6,9 @@
 #include <boost/nowide/fstream.hpp>
 #include <curl/curl.h>
 #include <fstream>
+#include <algorithm>
+#include <sstream>
+#include <boost/algorithm/string/predicate.hpp>
 #include <memory>
 
 namespace Slic3r { namespace Web {
@@ -66,24 +69,16 @@ static size_t read_archive(char* buffer, size_t size, size_t count, void* userda
     return input.bad() ? CURL_READFUNC_ABORT : static_cast<size_t>(input.gcount());
 }
 
-std::string BambuStorage::upload(const std::string& archive, int plate, JobContext& ctx) const
+template<class Setup>
+void BambuStorage::transfer(const std::string& path, JobContext& ctx, Setup setup) const
 {
     ctx.throw_if_cancelled();
-    boost::nowide::ifstream input(archive, std::ios::binary | std::ios::ate);
-    const auto bytes = input.tellg();
-    if (bytes <= 0 || !input.seekg(0))
-        throw std::runtime_error("Cannot read the sliced plate.");
     const auto target = m_serial + ":" + std::to_string(m_port);
     const auto entry = target + ":" + m_address;
-    const auto stem = "Orca_plate_" + std::to_string(plate + 1) + "_" +
-                      boost::filesystem::unique_path("%%%%%%%%%%%%").string();
-    const auto name = stem + ".gcode.3mf";
-    // A partial upload must never look like a printable archive.
-    const auto url = "ftps://" + target + "/" + stem + ".part";
+    const auto url = "ftps://" + target + "/" + path;
     using List = std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)>;
     List hosts(curl_slist_append(nullptr, entry.c_str()), curl_slist_free_all);
-    List rename(curl_slist_append(nullptr, ("RNFR " + stem + ".part").c_str()), curl_slist_free_all);
-    if (!hosts || !rename || !curl_slist_append(rename.get(), ("RNTO " + name).c_str()))
+    if (!hosts)
         throw std::bad_alloc();
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> handle(curl_easy_init(), curl_easy_cleanup);
     auto set = [&](CURLoption key, auto value) {
@@ -103,21 +98,85 @@ std::string BambuStorage::upload(const std::string& archive, int plate, JobConte
     set(CURLOPT_LOW_SPEED_LIMIT, 1L);
     set(CURLOPT_LOW_SPEED_TIME, 30L);
     set(CURLOPT_NOSIGNAL, 1L);
-    set(CURLOPT_UPLOAD, 1L);
-    set(CURLOPT_READFUNCTION, read_archive);
-    set(CURLOPT_READDATA, &input);
-    set(CURLOPT_INFILESIZE_LARGE, static_cast<curl_off_t>(bytes));
     set(CURLOPT_NOPROGRESS, 0L);
     set(CURLOPT_XFERINFOFUNCTION, progress);
     set(CURLOPT_XFERINFODATA, &ctx);
-    set(CURLOPT_POSTQUOTE, rename.get());
-    ctx.progress(55, "Connecting to printer storage");
+    setup(set);
     const auto status = curl_easy_perform(handle.get());
     if (status != CURLE_OK) {
         ctx.throw_if_cancelled();
-        throw std::runtime_error(std::string("Printer storage upload failed. ") + curl_easy_strerror(status));
+        throw std::runtime_error(std::string("Printer storage transfer failed. ") + curl_easy_strerror(status));
     }
+}
+
+std::string BambuStorage::upload(const std::string& archive, int plate, JobContext& ctx) const
+{
+    ctx.throw_if_cancelled();
+    boost::nowide::ifstream input(archive, std::ios::binary | std::ios::ate);
+    const auto bytes = input.tellg();
+    if (bytes <= 0 || !input.seekg(0))
+        throw std::runtime_error("Cannot read the sliced plate.");
+    const auto stem = "Orca_plate_" + std::to_string(plate + 1) + "_" +
+                      boost::filesystem::unique_path("%%%%%%%%%%%%").string();
+    const auto name = stem + ".gcode.3mf";
+    // A partial upload must never look like a printable archive.
+    using List = std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)>;
+    List rename(curl_slist_append(nullptr, ("RNFR " + stem + ".part").c_str()), curl_slist_free_all);
+    if (!rename || !curl_slist_append(rename.get(), ("RNTO " + name).c_str()))
+        throw std::bad_alloc();
+    ctx.progress(55, "Connecting to printer storage");
+    transfer(stem + ".part", ctx, [&](auto set) {
+        set(CURLOPT_UPLOAD, 1L);
+        set(CURLOPT_READFUNCTION, read_archive);
+        set(CURLOPT_READDATA, &input);
+        set(CURLOPT_INFILESIZE_LARGE, static_cast<curl_off_t>(bytes));
+        set(CURLOPT_POSTQUOTE, rename.get());
+    });
     return name;
+}
+
+static size_t read_listing(char* data, size_t size, size_t count, void* opaque) noexcept
+{
+    auto& listing = *static_cast<std::string*>(opaque);
+    const size_t bytes = size * count;
+    if (bytes > 512 * 1024 - listing.size())
+        return 0;
+    try {
+        listing.append(data, bytes);
+        return bytes;
+    } catch (...) {
+        return 0;
+    }
+}
+
+std::vector<std::string> BambuStorage::list(bool timelapse, JobContext& ctx) const
+{
+    std::string listing;
+    ctx.progress(5, "Reading printer storage");
+    transfer(timelapse ? "timelapse/" : "", ctx, [&](auto set) {
+        set(CURLOPT_TIMEOUT, 30L);
+        set(CURLOPT_DIRLISTONLY, 1L);
+        set(CURLOPT_WRITEFUNCTION, read_listing);
+        set(CURLOPT_WRITEDATA, &listing);
+    });
+    std::vector<std::string> files;
+    std::istringstream input(listing);
+    std::string name;
+    while (std::getline(input, name)) {
+        if (!name.empty() && name.back() == '\r')
+            name.pop_back();
+        if (name.empty() || name.front() == '.' || name.size() > 255 ||
+            name.find_first_of("/\\") != std::string::npos ||
+            std::any_of(name.begin(), name.end(), [](unsigned char ch) { return ch < 32 || ch == 127; }))
+            continue;
+        const bool include = timelapse ? boost::iends_with(name, ".mp4") || boost::iends_with(name, ".avi") :
+                                        boost::iends_with(name, ".3mf") || boost::iends_with(name, ".gcode");
+        if (include)
+            files.push_back(name);
+    }
+    std::sort(files.begin(), files.end());
+    files.erase(std::unique(files.begin(), files.end()), files.end());
+    return files;
 }
 
 }} // namespace Slic3r::Web

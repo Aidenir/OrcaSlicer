@@ -556,6 +556,27 @@ void SliceService::add_routes(HttpServer& server)
             return HttpResponse::error(400, "invalid_selection", e.what());
         }
     });
+    server.route("GET", "/api/v1/bambu/storage", [storage = m_storage](const HttpRequest&) {
+        json config = json::object();
+        if (storage)
+            config = {{"name", storage->name()}, {"model_id", storage->model()}};
+        return HttpResponse::json(200, config.dump());
+    });
+    server.route("POST", "/api/v1/bambu/storage/{folder}", [this](const HttpRequest& req) {
+        const auto& folder = req.params.at("folder");
+        if (!m_storage || (folder != "prints" && folder != "timelapse"))
+            return HttpResponse::error(404, "no_storage", "No such printer storage location.");
+        const auto job = m_jobs.start("storage_list", {{"folder", folder}},
+            [storage = m_storage, folder](JobContext& ctx) {
+                const auto files = storage->list(folder == "timelapse", ctx);
+                json result = {{"folder", folder}, {"files", files}};
+                // Only return a listing that can be represented as UTF-8 in the event stream.
+                if (result.dump().size() > 256 * 1024)
+                    throw std::runtime_error("Printer directory listing is too large.");
+                return result;
+            });
+        return HttpResponse::json(202, json{{"job", job}}.dump());
+    });
     server.route("POST", "/api/v1/projects/{id}/bambu/upload", [this](const HttpRequest& req) {
         if (req.content_type.substr(0, req.content_type.find(';')) != "application/json")
             return HttpResponse::error(415, "bad_request", "Expected application/json.");

@@ -181,6 +181,13 @@ under a unique name. No start command is sent. The dialog shows progress, cancel
 and the final filename. Closing the dialog leaves the job running. An interrupted transfer
 may leave a .part file on the printer. **Print all** does not offer storage upload.
 
+In **Device**, choose **Print files** to list .3mf and .gcode files in the storage
+root, or **Timelapses** for .mp4 and .avi names inside the timelapse folder. The
+printer must support FTPS directory listings (NLST). No listing is requested until
+you select a folder. **Refresh** reads it again and the filter searches the loaded
+names locally. Filenames are visible in job results to other connected clients.
+The browser lists names only. Playback, deletion and reprinting are unavailable.
+
 The offline archive test uses Python and the OpenSSL CLI to run a temporary loopback FTPS
 receiver and compare the uploaded archive with the downloaded export. Physical printer
 firmware compatibility remains unverified.

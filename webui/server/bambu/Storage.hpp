@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace Slic3r { namespace Web {
 
@@ -24,7 +25,12 @@ class BambuStorage : public BambuLanConfig
 {
 public:
     explicit BambuStorage(const std::filesystem::path& file);
+    std::vector<std::string> list(bool timelapse, JobContext& ctx) const;
     std::string upload(const std::string& archive, int plate, JobContext& ctx) const;
+
+private:
+    template<class Setup>
+    void transfer(const std::string& path, JobContext& ctx, Setup setup) const;
 };
 
 }} // namespace Slic3r::Web

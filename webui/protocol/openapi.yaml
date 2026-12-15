@@ -117,6 +117,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/bambu/storage:
+    get:
+      operationId: getBambuStorage
+      summary: Display name and model for configured FTPS storage. No network connection.
+      responses:
+        "200":
+          description: Empty object if disabled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  model_id: { type: string }
+  /api/v1/bambu/storage/{folder}:
+    post:
+      operationId: listBambuStorage
+      summary: List print files at the root or videos in the timelapse directory over FTPS.
+      parameters:
+        - name: folder
+          in: path
+          required: true
+          schema: { type: string, enum: [prints, timelapse] }
+      responses:
+        "202":
+          description: Job returning the requested folder and a files array of matching filenames
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: { type: string }
+        "404":
+          description: Storage disabled or unknown folder
   /api/v1/bambu/devices:
     get:
       operationId: listBambuDevices

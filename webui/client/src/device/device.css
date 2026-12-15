@@ -177,3 +177,34 @@
     font-size: 17px;
   }
 }
+.device-storage .device-actions {
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.device-storage button[aria-pressed='true'] {
+  background: var(--orca-accent);
+  color: white;
+}
+.device-storage input {
+  padding: 6px 10px;
+  max-width: 75%;
+  background: var(--orca-panel-bg);
+  color: inherit;
+  border: 1px solid var(--orca-separator);
+  border-radius: 4px;
+}
+.device-storage ul {
+  list-style: none;
+  padding: 0;
+  max-height: 320px;
+  overflow: auto;
+  margin-bottom: 0;
+}
+.device-storage li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--orca-separator);
+  overflow-wrap: anywhere;
+}
