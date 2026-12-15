@@ -54,9 +54,9 @@ test('Canvas keeps model and slicing choices through print review', async ({ pag
   const tap = (name: string | RegExp) =>
     phone.getByRole('button', { name, exact: typeof name === 'string' }).tap();
   await tap('Twist vase');
-  await phone.getByRole('slider', { name: 'Uniform scale' }).fill('80');
+  await phone.getByRole('spinbutton', { name: 'Uniform scale value' }).fill('80');
   await tap('Rotate');
-  await phone.getByRole('slider', { name: 'Rotation Z' }).fill('45');
+  await phone.getByRole('spinbutton', { name: 'Rotation Z value' }).fill('45');
   await tap('Done');
   await expect(phone.getByText('Ø 75.2 × 116.8 mm')).toBeVisible();
   await tap(/Standard/);
@@ -272,4 +272,73 @@ test('Canvas responds to direct manipulation and a picked face', async ({ page }
   await tap('Done');
   await tap('Cut');
   expect(Number(await number('Cut height').inputValue())).toBeLessThan(73);
+});
+
+test('Canvas touch gizmos constrain edits to the chosen axis', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/phone.html?canvas');
+  const root = page.locator('section.active');
+  const tap = (name: string) => root.getByRole('button', { name, exact: true }).tap();
+  const number = (name: string) => root.getByRole('spinbutton', { name: name + ' value' });
+  const touch = await page.context().newCDPSession(page);
+  const swipe = async (name: string, dx: number, dy: number) => {
+    const el = name ? root.getByRole('button', { name: name + ' handle' }) : root.locator('.stage canvas');
+    await expect(el).toBeVisible();
+    const box = (await el.boundingBox())!;
+    if (name) {
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    const x = box.x + (name ? box.width / 2 : 8),
+      y = box.y + (name ? box.height / 2 : 10);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    // Deliver the swipe over several display frames, including a stationary
+    // frame before lifting. Chromium can suppress taps after synthetic flings.
+    for (const t of [0.25, 0.6, 0.9, 1, 1]) {
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + t * dx, y: y + t * dy }],
+      });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await tap('Move');
+  await expect(root.getByRole('slider')).toHaveCount(0);
+  await tap('Move X handle');
+  await expect(number('Move X')).toBeFocused();
+  await number('Move X').blur();
+  await swipe('Move X', -30, -15);
+  await expect(number('Move X')).not.toHaveValue('0');
+  await expect(number('Move Y')).toHaveValue('0');
+  const x = await number('Move X').inputValue();
+  await swipe('', 50, 0);
+  await expect(number('Move X')).toHaveValue(x);
+  await expect(number('Move Y')).toHaveValue('0');
+  await tap('Cancel');
+  await expect(root.getByRole('button', { name: 'Slice plate' })).toBeVisible();
+  await tap('Rotate');
+  await swipe('Rotate Y', -35, 25);
+  await expect(number('Rotation Y')).not.toHaveValue('0');
+  await expect(number('Rotation X')).toHaveValue('0');
+  await expect(number('Rotation Z')).toHaveValue('0');
+  await tap('Cancel');
+  await expect(root.getByRole('button', { name: 'Slice plate' })).toBeVisible();
+  await tap('Scale');
+  await swipe('Scale Z', 0, 30);
+  await expect(number('Uniform scale')).not.toHaveValue('100');
+  await tap('Reset model');
+  await root.getByRole('checkbox').uncheck();
+  await swipe('Scale Z', 0, 35);
+  await expect(number('Scale Z')).not.toHaveValue('100');
+  await expect(number('Scale X')).toHaveValue('100');
+  await expect(number('Scale Y')).toHaveValue('100');
+  await tap('Cancel');
+  await expect(root.getByRole('button', { name: 'Slice plate' })).toBeVisible();
+  await tap('Cut');
+  await expect(number('Cut height')).toHaveValue('73');
+  await swipe('Cut height', 0, -30);
+  expect(Number(await number('Cut height').inputValue())).toBeGreaterThan(73);
+  await tap('Cancel');
+  await expect(root.getByRole('button', { name: 'Slice plate' })).toBeVisible();
 });

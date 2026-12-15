@@ -138,8 +138,22 @@ const sampleScene = (() => {
     const cx = w / 2,
       cy = h / 2 + top * k * up * 0.47;
     const plate = state.printer === 1 ? 180 : 256;
-    const hits = editing && state.tool === 'Lay flat' ? new Int32Array(canvas.width * canvas.height) : null;
-    view.set(canvas, { cs, sn, k, tilt, up, hits });
+    const hits = editing ? new Int32Array(canvas.width * canvas.height) : null;
+    const projection = {
+      cs,
+      sn,
+      k,
+      tilt,
+      up,
+      hits,
+      w,
+      h,
+      top,
+      span,
+      x: cx + k * (m.x * cs + m.y * sn),
+      y: cy + k * ((m.x * sn - m.y * cs) * tilt - (top / 2) * up),
+    };
+    view.set(canvas, projection);
     if (!mini) {
       ctx.save();
       ctx.translate(cx, cy);
@@ -254,6 +268,172 @@ const sampleScene = (() => {
       ctx.strokeRect(-r, -r, r * 2, r * 2);
       ctx.restore();
     }
+    if (editing && state.tool !== 'Lay flat')
+      Object.assign(projection, gizmos(canvas, ctx, state, projection));
+  }
+  // Gizmos share the mesh projection. Draw guides in CSS pixels and position
+  // larger DOM targets over their ends so touch and keyboard use the same axes.
+  function gizmos(canvas, ctx, state, projection) {
+    const { w, h, x, y, k, cs, sn, up, tilt, top, span } = projection;
+    const tool = state.tool,
+      m = state.draft;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+    const radius = clamp(
+      Math.min(x, w - x, y, h - y) - 28,
+      44,
+      Math.min(146, Math.max(90, top * k * 0.55, span * k * 0.62)),
+    );
+    const anchors = {};
+    const rings = [];
+    const colors = { x: '#ff7069', y: '#86e581', z: '#68afff', cut: '#68afff' };
+    const axes = { x: [cs, tilt * sn], y: [sn, -tilt * cs], z: [0, -up] };
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    function stroke(color, width = 3) {
+      ctx.strokeStyle = '#1518239c';
+      ctx.lineWidth = width + 2;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    function line(a, b, color) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(a, b);
+      stroke(color);
+    }
+    function handle(axis, px, py, extra = {}) {
+      const el = canvas.parentElement.querySelector('[data-handle="' + axis + '"]');
+      const hx = clamp(px, 24, w - 24),
+        hy = clamp(py, 24, h - 24);
+      el.style.left = hx + 'px';
+      el.style.top = hy + 'px';
+      el.style.setProperty('--axis', colors[axis]);
+      anchors[axis] = { axis, x: hx, y: hy, ...extra };
+    }
+    if (tool === 'Cut') {
+      const plane = y + (top / 2 - m.cut) * k * up;
+      const hx = x + (x > w / 2 ? -1 : 1) * Math.min(span * k * 0.58, w * 0.32);
+      handle('cut', hx, plane);
+      const p = anchors.cut;
+      ctx.beginPath();
+      ctx.moveTo(x, plane);
+      ctx.lineTo(p.x, p.y);
+      ctx.setLineDash([4, 4]);
+      stroke('#ffffff', 1.5);
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(p.x, y - (top * k * up) / 2);
+      ctx.lineTo(p.x, y + (top * k * up) / 2);
+      stroke(colors.cut, 2);
+    } else if (tool === 'Rotate') {
+      // Project each rotation plane into an ellipse. Keep edge-on rings wide
+      // enough to grab by limiting foreshortening in the guide only.
+      for (const axis of ['x', 'y', 'z']) {
+        const [u, v] = axes[axis],
+          length = Math.hypot(u, v);
+        const ratio = Math.max(0.31, Math.sqrt(Math.max(0, 1 - length * length)));
+        const major = [-v / length, u / length],
+          minor = [(u / length) * ratio, (v / length) * ratio];
+        const point = (t) => [
+          x + radius * (major[0] * Math.cos(t) + minor[0] * Math.sin(t)),
+          y + radius * (major[1] * Math.cos(t) + minor[1] * Math.sin(t)),
+        ];
+        const path = Array.from({ length: 97 }, (_, i) => point((i * Math.PI) / 48));
+        const direction = axis === 'x' ? (sn < 0 ? -1 : 1) : axis === 'y' && cs > 0 ? -1 : 1;
+        const ring = { axis, major, minor, ratio, cx: x, cy: y, path, direction };
+        rings.push(ring);
+        ctx.beginPath();
+        for (const [a, b] of path) ctx.lineTo(a, b);
+        stroke(colors[axis], state.activeAxis === axis ? 4 : 2);
+        // Keep the grab points apart even while orbiting the bed.
+        const target =
+          axis === 'x'
+            ? [x - radius, y + radius * 0.42]
+            : axis === 'y'
+              ? [x + radius * 0.65, y - radius * 0.86]
+              : [x + radius * 0.72, y + radius * 0.5];
+        let best = path[0],
+          score = Infinity;
+        for (const [a, b] of path) {
+          const cost =
+            Math.hypot(a - target[0], b - target[1]) +
+            Object.values(anchors).reduce(
+              (sum, p) => sum + Math.max(0, 52 - Math.hypot(a - p.x, b - p.y)) * 8,
+              0,
+            );
+          if (cost < score) {
+            score = cost;
+            best = [a, b];
+          }
+        }
+        if (state.activeAxis === axis && state.ringPosition != null) best = point(state.ringPosition * rad);
+        handle(axis, ...best, ring);
+      }
+    } else {
+      const moving = tool === 'Move';
+      for (const axis of moving ? ['x', 'y'] : ['x', 'y', 'z']) {
+        const [a, b] = axes[axis],
+          length = Math.hypot(a, b);
+        let dx = a / length,
+          dy = b / length;
+        // Put a nearly vertical scale axis on the opposite end from Z.
+        const sign = !moving && axis !== 'z' && dy < -0.7 ? -1 : 1;
+        dx *= sign;
+        dy *= sign;
+        const reach = axis === 'z' ? Math.max(radius, Math.min(top * k * 0.5 + 22, y - 26)) : radius;
+        handle(axis, x + dx * reach, y + dy * reach, { dx, dy, length });
+        const p = anchors[axis];
+        line(p.x, p.y, colors[axis]);
+        if (moving) {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(Math.atan2(dy, dx));
+          ctx.beginPath();
+          ctx.moveTo(22, 0);
+          ctx.lineTo(7, -9);
+          ctx.lineTo(7, 9);
+          ctx.closePath();
+          ctx.fillStyle = colors[axis];
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return { anchors, rings };
+  }
+
+  function pick(canvas, event, axis) {
+    const projection = view.get(canvas);
+    if (!projection?.anchors) return null;
+    if (axis) return projection.anchors[axis];
+    const rect = canvas.getBoundingClientRect();
+    let closest = null,
+      distance = 14;
+    for (const ring of projection.rings) {
+      for (const [x, y] of ring.path) {
+        const delta = Math.hypot(event.clientX - rect.left - x, event.clientY - rect.top - y);
+        if (delta < distance) {
+          distance = delta;
+          closest = ring;
+        }
+      }
+    }
+    return closest;
+  }
+
+  function ringAngle(ring, x, y) {
+    x -= ring.cx;
+    y -= ring.cy;
+    const { major, minor, ratio } = ring;
+    return Math.atan2((x * minor[0] + y * minor[1]) / (ratio * ratio), x * major[0] + y * major[1]) / rad;
   }
   const speedColors = [
     [75, 131, 255],
@@ -281,5 +461,5 @@ const sampleScene = (() => {
       nz = u * s - v * r;
     return [round(Math.atan2(-ny, -nz) / rad), round(Math.atan2(nx, Math.hypot(ny, nz)) / rad)];
   }
-  return { fresh, geometry, sizes, draw, view, round, layFace };
+  return { fresh, geometry, sizes, draw, view, round, layFace, pick, ringAngle };
 })();

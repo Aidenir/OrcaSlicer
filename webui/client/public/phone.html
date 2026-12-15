@@ -1396,8 +1396,7 @@
       .edit-actions,
       .faces,
       .keep,
-      .lock,
-      .transform-line label {
+      .lock {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -1417,27 +1416,83 @@
       .a .edit-panel .line {
         margin: 0;
       }
-      .a .edit-panel input[type='range'] {
-        margin: 0;
-        display: block;
+      .gizmo:not([style]) {
+        visibility: hidden;
       }
-      .transform-line {
-        margin: 5px 0;
+      .gizmo {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        width: 48px;
+        height: 48px;
+        display: grid;
+        place-items: center;
+        touch-action: none;
+        cursor: grab;
+        z-index: 1;
       }
-      .transform-line label {
-        justify-content: space-between;
-      }
-      .transform-line b {
+      .gizmo span {
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+        width: 29px;
+        height: 29px;
+        border-radius: 50%;
+        background: var(--axis);
+        border: 1.5px solid white;
+        color: #15151c;
         font-size: 14px;
+        font-weight: 700;
+        box-shadow: 0 2px 6px #10101bc0;
       }
-      .transform-line .axis-x {
-        color: #ffa392;
+      .gizmo.Scale span {
+        border-radius: 5px;
       }
-      .transform-line .axis-y {
+      .gizmo.Cut span {
+        font-size: 23px;
+        width: 34px;
+        height: 42px;
+        border-radius: 12px;
+      }
+      .gizmo.engaged span {
+        box-shadow: 0 0 0 6px #ffffff50;
+        transform: scale(1.13);
+      }
+      .coordinates {
+        display: flex;
+        gap: 7px;
+        margin: 6px 0;
+      }
+      .coordinates .number-box {
+        flex: 1;
+        max-width: none;
+        gap: 4px;
+        min-height: 44px;
+      }
+      .coordinates .number-box input {
+        width: 0;
+        flex: 1;
+        padding: 0;
+        min-height: 38px;
+      }
+      .coordinates .axis-x {
+        color: #ff928c;
+      }
+      .coordinates .axis-y {
         color: #91d995;
       }
-      .transform-line .axis-z {
+      .coordinates .axis-z {
         color: #89cafa;
+      }
+      .coordinates:has(label:only-child) b {
+        color: var(--ink);
+      }
+      @media (max-width: 360px) {
+        .coordinates {
+          gap: 4px;
+        }
+        .coordinates .number-box {
+          padding: 0 5px;
+        }
       }
       .lock {
         font-size: 14px;
@@ -1490,23 +1545,6 @@
         }
         .a[data-screen='prepare'] .stage .size {
           bottom: 4px;
-        }
-        .a .transform-line {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-        }
-        .transform-line label {
-          flex: none;
-        }
-        .transform-line .number-box input {
-          width: 44px;
-        }
-        .transform-line b {
-          max-width: 62px;
-        }
-        .a .transform-line input[type='range'] {
-          min-width: 0;
         }
       }
     </style>
@@ -1612,7 +1650,7 @@
         const d = Math.min(devicePixelRatio, 2);
         canvas.width = w * d;
         canvas.height = h * d;
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { willReadFrequently: state.kind === 0 });
         ctx.scale(d, d);
         if (state.kind === 0) {
           sampleScene.draw(canvas, state, ctx, w, h, d);
@@ -2365,37 +2403,52 @@
             '</div>'
           );
         }
-        function transformField(key, label, unit, min, max, step) {
-          const value = s.draft[key];
-          const bounds = ' min="' + min + '" max="' + max + '"';
+        function handles() {
+          const axes = {
+            Move: ['x', 'y'],
+            Rotate: ['x', 'y', 'z'],
+            Scale: ['x', 'y', 'z'],
+            Cut: ['cut'],
+            'Lay flat': [],
+          }[s.tool];
+          return axes
+            .map((axis) => {
+              const name = axis === 'cut' ? 'Cut height' : s.tool + ' ' + axis.toUpperCase();
+              return (
+                '<button type="button" class="gizmo ' +
+                s.tool +
+                '" data-handle="' +
+                axis +
+                '" aria-label="' +
+                name +
+                ' handle"><span>' +
+                (axis === 'cut' ? '↕' : axis.toUpperCase()) +
+                '</span></button>'
+              );
+            })
+            .join('');
+        }
+        function transformField(key, label, unit, min, max) {
           const axis = key.slice(-1);
+          const short = label === 'Uniform scale' ? 'All' : key === 'cut' ? 'Height' : axis.toUpperCase();
           return (
-            '<div class="transform-line"><label><b class="axis-' +
+            '<label class="number-box"><b class="axis-' +
             axis +
             '">' +
-            label +
-            '</b><span class="number-box"><input type="number" required inputmode="decimal" aria-label="' +
+            short +
+            '</b><input type="number" required inputmode="decimal" aria-label="' +
             label +
             ' value" data-transform="' +
             key +
-            '"' +
-            bounds +
-            ' step="any" value="' +
-            value +
+            '" min="' +
+            min +
+            '" max="' +
+            max +
+            '" step="any" value="' +
+            s.draft[key] +
             '">' +
             unit +
-            '</span></label>' +
-            '<input type="range" aria-label="' +
-            label +
-            '" data-transform="' +
-            key +
-            '"' +
-            bounds +
-            ' step="' +
-            step +
-            '" value="' +
-            value +
-            '"></div>'
+            '</label>'
           );
         }
         function toolContent() {
@@ -2403,32 +2456,30 @@
           switch (s.tool) {
             case 'Move':
               return (
-                '<small>Drag on the plate or enter offsets from center.</small>' +
-                transformField('x', 'Move X', 'mm', -100, 100, 1) +
-                transformField('y', 'Move Y', 'mm', -100, 100, 1)
+                '<div class="coordinates">' +
+                transformField('x', 'Move X', 'mm', -100, 100) +
+                transformField('y', 'Move Y', 'mm', -100, 100) +
+                '</div>'
               );
             case 'Rotate':
               return (
-                '<small>Drag the model to rotate X and Z.</small>' +
+                '<div class="coordinates">' +
                 ['x', 'y', 'z']
-                  .map((axis) =>
-                    transformField('r' + axis, 'Rotation ' + axis.toUpperCase(), '°', -180, 180, 1),
-                  )
-                  .join('')
+                  .map((axis) => transformField('r' + axis, 'Rotation ' + axis.toUpperCase(), '°', -180, 180))
+                  .join('') +
+                '</div>'
               );
             case 'Scale':
               return (
-                (m.linked ? '<small>Drag up or down to resize.</small>' : '') +
-                '<label class="lock"><input type="checkbox" data-lock ' +
-                (m.linked ? 'checked' : '') +
-                '>Uniform scaling</label>' +
+                '<div class="coordinates">' +
                 (m.linked
-                  ? transformField('sx', 'Uniform scale', '%', 1, 200, 1)
+                  ? transformField('sx', 'Uniform scale', '%', 1, 200)
                   : ['x', 'y', 'z']
-                      .map((axis) =>
-                        transformField('s' + axis, 'Scale ' + axis.toUpperCase(), '%', 1, 200, 1),
-                      )
-                      .join(''))
+                      .map((axis) => transformField('s' + axis, 'Scale ' + axis.toUpperCase(), '%', 1, 200))
+                      .join('')) +
+                '</div><label class="lock"><input type="checkbox" data-lock ' +
+                (m.linked ? 'checked' : '') +
+                '>Uniform scaling</label>'
               );
             case 'Lay flat':
               return (
@@ -2448,8 +2499,9 @@
             case 'Cut': {
               const height = sampleScene.geometry(index(s.plate), m).height;
               return (
-                '<small>Drag vertically to move the horizontal plane.</small>' +
-                transformField('cut', 'Cut height', 'mm', 0.01, sampleScene.round(height - 0.01), 0.01) +
+                '<div class="coordinates">' +
+                transformField('cut', 'Cut height', 'mm', 0.01, sampleScene.round(height - 0.01)) +
+                '</div>' +
                 '<div class="line"><strong>Keep</strong><div class="keep">' +
                 ['Lower', 'Both', 'Upper']
                   .map((part) => button('keep:' + part, part, '', pressed(m.keep === part)))
@@ -2467,7 +2519,8 @@
               '<span class="size">' +
                 dimensions() +
                 '</span>' +
-                tool('fit', 'fit', 'Reset view', 'icon model-fit'),
+                tool('fit', 'fit', 'Reset view', 'icon model-fit') +
+                handles(),
             ) +
             '<div class="panel edit-panel"><div class="line"><h3>' +
             s.tool +
@@ -2832,6 +2885,9 @@
           for (const entry of entries) draw(entry.target, s);
         });
         function render() {
+          drag = null;
+          s.activeAxis = null;
+          s.ringPosition = null;
           cancelAnimationFrame(frame);
           observer.disconnect();
           const fieldScroll = root.querySelector('.fields')?.scrollTop || 0;
@@ -2915,62 +2971,136 @@
           paint(root.querySelector('.stage canvas'));
         };
         let drag;
+        const wrap = (degrees) => Math.round(((((degrees + 180) % 360) + 360) % 360) - 180);
+        function axisKey(axis) {
+          if (s.tool === 'Scale') return 's' + (s.draft.linked ? 'x' : axis);
+          if (s.tool === 'Rotate') return 'r' + axis;
+          return axis;
+        }
+        function adjustAxis(axis, value) {
+          const key = axisKey(axis);
+          const input = root.querySelector('[data-transform="' + key + '"]');
+          updateEdit(
+            key,
+            Math.max(
+              +input.min,
+              Math.min(+input.max, s.tool === 'Rotate' ? wrap(value) : sampleScene.round(value)),
+            ),
+          );
+        }
+        // The editor handles taps and drags via pointer events. Don't let a
+        // synthetic scroll or click consume the next toolbar tap after a swipe.
+        root.addEventListener(
+          'touchstart',
+          (e) => {
+            if (s.screen === 'object' && e.cancelable && e.target.closest('.gizmo, .stage canvas'))
+              e.preventDefault();
+          },
+          { passive: false },
+        );
         root.onpointerdown = (e) => {
-          if (!e.target.matches('canvas:not([data-mini])')) return;
+          const handle = e.target.closest('[data-handle]');
+          const canvas = handle
+            ? root.querySelector('.stage canvas')
+            : e.target.closest('canvas:not([data-mini])');
+          if (!canvas || drag || e.button !== 0) return;
+          const view = sampleScene.view.get(canvas);
+          const hit = sampleScene.pick(canvas, e, handle?.dataset.handle);
+          const box = canvas.getBoundingClientRect();
+          const x = e.clientX - box.left,
+            y = e.clientY - box.top;
+          const index =
+            Math.floor((y * canvas.height) / box.height) * canvas.width +
+            Math.floor((x * canvas.width) / box.width);
           drag = {
+            id: e.pointerId,
             x: e.clientX,
             y: e.clientY,
             angle: s.angle,
-            view: sampleScene.view.get(e.target),
-            ...(s.draft ? { model: { ...s.draft } } : {}),
+            view,
+            hit,
+            box,
+            canvas,
+            model: s.draft && (hit || view?.hits?.[index]) ? { ...s.draft } : null,
           };
-          e.target.setPointerCapture(e.pointerId);
+          if (hit) {
+            s.activeAxis = hit.axis;
+            root.querySelector('[data-handle="' + hit.axis + '"]').classList.add('engaged');
+            if (hit.major) drag.start = sampleScene.ringAngle(hit, x, y);
+            paint(canvas);
+          }
+          canvas.setPointerCapture(e.pointerId);
         };
         root.onpointermove = (e) => {
-          if (!drag || !e.target.hasPointerCapture(e.pointerId)) return;
+          if (!drag || drag.id !== e.pointerId) return;
           const dx = e.clientX - drag.x,
             dy = e.clientY - drag.y;
-          const view = drag.view;
-          if (view && drag.model && s.tool === 'Move') {
-            const bound = (n) => Math.min(100, Math.max(-100, sampleScene.round(n)));
-            updateEdit('x', bound(drag.model.x + (dx * view.cs + (dy * view.sn) / view.tilt) / view.k));
-            updateEdit('y', bound(drag.model.y + (dx * view.sn - (dy * view.cs) / view.tilt) / view.k));
-          } else if (drag.model && s.tool === 'Rotate') {
-            const wrap = (degrees) => Math.round(((((degrees + 180) % 360) + 360) % 360) - 180);
-            updateEdit('rz', wrap(drag.model.rz + dx * 0.75));
-            updateEdit('rx', wrap(drag.model.rx - dy * 0.75));
-          } else if (drag.model?.linked && s.tool === 'Scale') {
-            updateEdit('sx', Math.max(1, Math.min(200, Math.round(drag.model.sx - dy * 0.5))));
-          } else if (view && drag.model && s.tool === 'Cut') {
-            const max = sampleScene.geometry(index(s.plate), s.draft).height - 0.01;
-            updateEdit(
-              'cut',
-              sampleScene.round(Math.min(max, Math.max(0.01, drag.model.cut - dy / (view.up * view.k)))),
-            );
+          const { view, hit, model } = drag;
+          if (hit?.major) {
+            const angle = sampleScene.ringAngle(hit, e.clientX - drag.box.left, e.clientY - drag.box.top);
+            s.ringPosition = angle;
+            adjustAxis(hit.axis, model['r' + hit.axis] + hit.direction * (angle - drag.start));
+          } else if (hit && s.tool === 'Move') {
+            adjustAxis(hit.axis, model[hit.axis] + (dx * hit.dx + dy * hit.dy) / (view.k * hit.length));
+          } else if (hit && s.tool === 'Scale') {
+            const start = model['s' + hit.axis];
+            const distance = Math.max(40, Math.hypot(hit.x - view.x, hit.y - view.y));
+            adjustAxis(hit.axis, Math.round(start * (1 + (dx * hit.dx + dy * hit.dy) / distance)));
+          } else if (model && s.tool === 'Move') {
+            adjustAxis('x', model.x + (dx * view.cs + (dy * view.sn) / view.tilt) / view.k);
+            adjustAxis('y', model.y + (dx * view.sn - (dy * view.cs) / view.tilt) / view.k);
+          } else if (model && s.tool === 'Rotate') {
+            adjustAxis('z', model.rz + dx * 0.75);
+            adjustAxis('x', model.rx - dy * 0.75);
+          } else if (model?.linked && s.tool === 'Scale') {
+            adjustAxis('x', Math.round(model.sx - dy * 0.5));
+          } else if (model && s.tool === 'Cut') {
+            adjustAxis('cut', model.cut - dy / (view.up * view.k));
           } else {
             s.angle = drag.angle + dx * 0.014;
-            paint(e.target);
+            paint(drag.canvas);
           }
         };
+        function release(e) {
+          if (!drag || drag.id !== e.pointerId) return;
+          const { canvas, hit } = drag;
+          drag = null;
+          s.activeAxis = null;
+          s.ringPosition = null;
+          if (hit) {
+            root.querySelector('.engaged')?.classList.remove('engaged');
+            if (canvas.isConnected) paint(canvas);
+          }
+        }
         root.onpointerup = (e) => {
-          if (
-            drag?.model &&
-            s.tool === 'Lay flat' &&
-            Math.hypot(drag.x - e.clientX, drag.y - e.clientY) < 5
-          ) {
-            const angles = sampleScene.layFace(e.target, s.draft, e.clientX, e.clientY);
+          if (drag?.id !== e.pointerId) return;
+          if (drag.hit && Math.hypot(drag.x - e.clientX, drag.y - e.clientY) < 4) {
+            const field = root.querySelector('[data-transform="' + axisKey(drag.hit.axis) + '"]');
+            field.focus({ preventScroll: true });
+            field.select();
+          }
+          if (drag.model && s.tool === 'Lay flat' && Math.hypot(drag.x - e.clientX, drag.y - e.clientY) < 5) {
+            const angles = sampleScene.layFace(drag.canvas, s.draft, e.clientX, e.clientY);
             if (angles) {
               updateEdit('rx', angles[0]);
               updateEdit('ry', angles[1]);
               render();
             }
           }
-          drag = undefined;
+          release(e);
         };
-        root.onpointercancel = () => {
-          drag = undefined;
-        };
+        root.onpointercancel = root.onlostpointercapture = release;
         root.onkeydown = (e) => {
+          const axis = e.target.dataset.handle;
+          if (axis) {
+            const key = axisKey(axis);
+            const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1 }[e.key];
+            if (delta) {
+              e.preventDefault();
+              adjustAxis(axis, s.draft[key] + delta * (s.tool === 'Cut' ? 0.1 : 1));
+              return;
+            }
+          }
           if (e.key === 'Escape' && s.sheet) {
             s.sheet = '';
             render();
@@ -2979,7 +3109,16 @@
         root.onclick = (e) => {
           const action =
             e.target.closest('button')?.dataset.act || (e.target.matches('.shade') ? 'close' : '');
-          if (!action) return;
+          if (!action) {
+            const axis = e.target.closest('[data-handle]')?.dataset.handle;
+            if (axis) {
+              const key = axisKey(axis);
+              const field = root.querySelector('[data-transform="' + key + '"]');
+              field.focus({ preventScroll: true });
+              field.select();
+            }
+            return;
+          }
           const [act, arg] = action.split(':'),
             n = Number(arg);
           if (

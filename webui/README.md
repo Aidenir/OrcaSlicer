@@ -254,14 +254,16 @@ Tap **Slice plate** to scrub layers, switch between filament and speed, and revi
 The speed colors and cost ($20/kg) are illustrative.
 
 Open `/phone.html?tools` for the five model tools and a cut result. In Prepare, dragging
-orbits the camera. Choose a tool to edit the sample on the plate.
+orbits the camera. With a tool selected, drag empty plate space to orbit. Tap a handle
+to focus its exact value or use the arrow keys on a focused handle.
 
-- **Move** drags across the bed. The X and Y offsets are relative to its center.
-- **Rotate** maps a drag to X and Z. All three axes have sliders and numeric fields.
-- **Scale** resizes with a vertical drag. Uncheck uniform scaling to edit each axis separately.
+- **Move** uses X and Y arrows for one-axis moves. Drag the model to move freely on the bed.
+- **Rotate** uses red X, green Y and blue Z rings. Drag a ring or its labeled handle to
+  rotate around that axis. Drag the model itself to rotate around X and Z together.
+- **Scale** uses square handles. Uncheck uniform scaling to resize one axis at a time.
 - **Lay flat** aligns a tapped triangle's normal downward, then lowers the model onto the bed.
   Base, Rim and Side provide quick orientations. Curved surfaces can touch at another point.
-- **Cut** lets you drag a horizontal plane or type a height. Keep the lower part, upper part or
+- **Cut** uses a blue height handle to move the horizontal plane. Keep the lower part, upper part or
   both. Apply the cut before changing tools. The demo clips the display and estimates material
   by height. It does not generate printable meshes or check whether both parts fit.
 
