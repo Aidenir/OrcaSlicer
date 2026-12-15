@@ -1,3 +1,5 @@
+import { CalibrationDialog } from './CalibrationDialog';
+import { EditDialog } from './EditDialog';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 
 import { ApiError } from '../api/client';
@@ -125,6 +127,8 @@ export function PlateArea({
   const menu = usePrepareSelection((s) => s.menu);
   const setMenu = usePrepareSelection((s) => s.setMenu);
   const setObjectsMode = usePrepareSelection((s) => s.setObjectsMode);
+  const [calibrating, setCalibrating] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [cloning, setCloning] = useState<number[]>();
   // The object whose number of instances, or name, a dialog asks for, and the one whose split asks
   // whether to keep the pieces' height.
@@ -605,6 +609,24 @@ export function PlateArea({
           onClick={() => run({ op: 'object.split_to_parts', object: selected[0]! })}
         />
         <span className="canvas-tool-separator" aria-hidden="true" />
+        <Tool
+          icon={dark ? 'toolbar_measure_dark' : 'toolbar_measure'}
+          label={t('Edit model')}
+          disabled={busy || !single?.volumes.some((v) => v.type === 'part')}
+          onClick={() => {
+            projectOp.reset();
+            setEditing(true);
+          }}
+        />
+        <Tool
+          icon="tab_calibration_active"
+          label={t('Calibration')}
+          disabled={busy || id === undefined || plates.length >= MAX_PLATES}
+          onClick={() => {
+            projectOp.reset();
+            setCalibrating(true);
+          }}
+        />
         {GIZMOS.map((g) => (
           <Tool
             key={g.gizmo}
@@ -707,6 +729,34 @@ export function PlateArea({
       )}
       {splitting !== undefined && (
         <KeepZDialog onAnswer={(keep) => split(splitting, keep)} onClose={() => setSplitting(undefined)} />
+      )}
+      {editing && single && (
+        <EditDialog
+          key={single.id + '/' + project.data!.revision}
+          revision={project.data!.revision}
+          model={single}
+          index={selected[0]!}
+          colors={colors}
+          filaments={filaments}
+          busy={busy}
+          error={projectOp.error?.message}
+          close={() => setEditing(false)}
+          apply={(op) => run(op, () => setEditing(false))}
+        />
+      )}
+      {calibrating && (
+        <CalibrationDialog
+          busy={busy}
+          error={projectOp.error?.message}
+          close={() => setCalibrating(false)}
+          apply={(op) =>
+            run(op, () => {
+              setCalibrating(false);
+              setSelection(new Set());
+              setPlate(plates.length);
+            })
+          }
+        />
       )}
       <CloneDialog
         open={cloning !== undefined}

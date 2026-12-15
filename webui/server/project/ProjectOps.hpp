@@ -19,6 +19,7 @@ namespace Slic3r {
 
 class DynamicPrintConfig;
 class Model;
+class ModelVolume;
 
 namespace Web {
 
@@ -213,10 +214,13 @@ struct AddPrimitive
     std::vector<double> size;
     std::string         name;
 };
+struct Calibrate { nlohmann::json args; };
+struct AdvancedEdit { nlohmann::json args; };
 using ProjectOp = std::variant<DeleteObjects, CloneObjects, CenterObjects, DropObjects, MirrorObjects, TransformInstance,
                                ArrangeObjects, MoveToPlate, OrientObjects, SetInstances, SplitObject, SetPrintable, SetAutoDrop,
                                RenameObject, AddPlate, DeletePlate, TransformInstances, SetObjectFilament, SetVolumeFilament,
-                               RenameVolume, DeleteVolume, AddPrimitive, RenamePlate, LockPlate, MovePlateToFront, SplitToParts>;
+                               RenameVolume, DeleteVolume, AddPrimitive, RenamePlate, AdvancedEdit, Calibrate, LockPlate,
+                               MovePlateToFront, SplitToParts>;
 
 // The undo step an op makes, named as the desktop names its snapshot.
 std::string op_name(const ProjectOp& op);
@@ -230,6 +234,9 @@ enum class OpResult {
     Refused,   // the op does not apply to this model; nothing changed
     Ask,       // the op needs an answer to the question in `error` first; nothing changed
 };
+
+OpResult advanced_edit(const AdvancedEdit&, Model&, const DynamicPrintConfig&, int filaments, std::string&);
+nlohmann::json painting(const ModelVolume&);
 
 // Applies an op to a model whose objects lie on `plates` plates of the printer `config` sets up;
 // `plates` takes the new number of plates. Arrange and Orient leave the plates in `locked` alone.

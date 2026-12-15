@@ -769,3 +769,147 @@ TEST_CASE("Lay on face offers the faces of the object's hull, largest first, off
         CHECK(point.dot(normal) == Approx(10.1).margin(0.01));
     }
 }
+
+TEST_CASE("Advanced edits validate before publishing, survive undo and feed the slicing model", "[ProjectOps][M8]")
+{
+    Server server;
+    const auto id       = server.import("20mm_cube.obj");
+    const auto original = scene(server, id);
+    std::string error;
+    auto edit = [&](json op) {
+        op.update({{"op", "object.edit"}, {"object", 0}, {"volume", 0}});
+        return apply(server, id, op);
+    };
+    for (const char* channel : {"support", "seam", "fuzzy", "material"}) {
+        REQUIRE(edit({{"action", "paint"}, {"channel", channel}, {"faces", {{0, 1}, {1, 1}}}}) == OpStatus::Changed);
+        CHECK(scene(server, id)["objects"][0]["volumes"][0]["painting"][channel] == json::array({{0, 1}, {1, 1}}));
+    }
+    const auto painted = scene(server, id);
+    CHECK(edit({{"action", "paint"}, {"channel", "support"}, {"faces", {{0, 0}, {120, 1}}}}) == OpStatus::Refused);
+    CHECK(edit({{"action", "cut"}, {"height", 25}, {"pins", json::array()}}) == OpStatus::Refused);
+    CHECK(edit({{"action", "layers"}, {"profile", {{8, 0.2}, {4, 0.2}}}}) == OpStatus::Refused);
+    CHECK(scene(server, id) == painted);
+    REQUIRE(edit({{"action", "layers"}, {"profile", {{5, 0.12}, {15, 0.2}}}}) == OpStatus::Changed);
+    const auto x = centre(bbox(original, 0), 0), y = centre(bbox(original, 0), 1);
+    REQUIRE(edit({{"action", "ears"}, {"points", {{x - 10, y - 10, 3}}}}) == OpStatus::Changed);
+    Model model;
+    uint64_t revision;
+    REQUIRE(server.projects.plate_model(id, 0, model, revision, error));
+    CHECK(model.objects[0]->brim_points.size() == 1);
+    CHECK(model.objects[0]->layer_height_profile.get().size() == 10);
+    REQUIRE(edit({{"action", "cut"}, {"height", 10}, {"pins", {{x - 4, y, 1, 2, true}, {x + 4, y, 1, 2, false}}}}) == OpStatus::Changed);
+    auto result = scene(server, id);
+    REQUIRE(result["objects"].size() == 3);
+    CHECK(size(bbox(result, 0), 2) == Approx(12).margin(.01));
+    CHECK(size(bbox(result, 1), 2) == Approx(10).margin(.01));
+    CHECK(size(bbox(result, 2), 2) == Approx(4).margin(.01));
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"].size() == 1);
+    REQUIRE(edit({{"action", "cut"}, {"axis", 0}, {"height", 8}, {"pins", json::array()}}) == OpStatus::Changed);
+    CHECK(size(bbox(scene(server, id), 0), 0) == Approx(8).margin(.01));
+}
+
+TEST_CASE("Mesh operations and emboss create new geometry and undo restores the original blob", "[ProjectOps][M8]")
+{
+    Server server;
+    const auto id = server.import("20mm_cube.obj");
+    auto original = scene(server, id);
+    std::string error;
+    auto edit = [&](json op) {
+        op.update({{"op", "object.edit"}, {"object", 0}, {"volume", 0}});
+        return apply(server, id, op);
+    };
+    CHECK(edit({{"action", "repair"}}) == OpStatus::Unchanged);
+    REQUIRE(edit({{"action", "simplify"}, {"target", 8}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["volumes"][0]["mesh"] != original["objects"][0]["volumes"][0]["mesh"]);
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"] == original["objects"]);
+    const auto x = centre(bbox(original, 0), 0), y = centre(bbox(original, 0), 1);
+    for (const auto& type : {"text", "svg"}) {
+        std::string content = std::string(type) == "text" ? "Hi" : "<svg width='20' height='20'><rect width='15' height='15'/></svg>";
+        REQUIRE(
+            edit({{"action", type}, {"size", 5}, {"depth", 1}, {"engrave", true}, {"face", 0}, {"point", {x, y, 10}}, {"content", content}}) ==
+            OpStatus::Changed);
+        CHECK(scene(server, id)["objects"][0]["volumes"][1]["type"] == "negative_volume");
+        REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    }
+    for (auto action : {"union", "intersect", "subtract"}) {
+        Model model;
+        auto* obj = model.add_object("cube", "", make_cube(20, 20, 20));
+        obj->add_instance();
+        auto* tool = obj->add_volume(make_cube(10, 10, 10));
+        tool->set_offset(Vec3d(8, 0, 0));
+        int plates = 1;
+        Web::AdvancedEdit op{json{{"action", action}, {"object", 0}, {"volume", 0}, {"other", 1}}};
+        REQUIRE(Web::apply_op(op, model, plates, server.presets.full_config(), error) == Web::OpResult::Changed);
+        CHECK(obj->volumes.size() == 1);
+    }
+}
+
+TEST_CASE("Calibration ramps belong to one tower, including through undo and redo", "[ProjectOps][M8]")
+{
+    Server server;
+    const auto id = server.import("20mm_cube.obj");
+    json op       = {{"op", "plate.calibrate"}, {"kind", "pressure"}, {"start", 0}, {"end", 0.01}, {"step", 0}};
+    CHECK(apply(server, id, op) == OpStatus::Refused);
+    op["step"] = 0.002;
+    REQUIRE(apply(server, id, op) == OpStatus::Changed);
+    Model model;
+    uint64_t revision;
+    std::string error;
+    Calib_Params p;
+    auto read = [&](int plate) { return server.projects.plate_model(id, plate, model, revision, error, nullptr, nullptr, &p); };
+    REQUIRE(read(1));
+    CHECK(p.mode == CalibMode::Calib_PA_Tower);
+    CHECK(p.step == Approx(0.002));
+    REQUIRE(read(0));
+    CHECK(p.mode == CalibMode::Calib_None);
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK_FALSE(read(1));
+    REQUIRE(server.projects.undo(id, true, error) == OpStatus::Changed);
+    REQUIRE(read(1));
+    CHECK(p.mode == CalibMode::Calib_PA_Tower);
+    REQUIRE(apply(server, id, {{"op", "plate.calibrate"}, {"kind", "flow"}}) == OpStatus::Changed);
+    REQUIRE(read(2));
+    CHECK(p.mode == CalibMode::Calib_None);
+    CHECK(model.objects.size() == 9);
+}
+
+TEST_CASE("A small spherical paint stroke subdivides a face, survives undo and erases cleanly", "[ProjectOps][M8]")
+{
+    Server server;
+    const auto id = server.import("20mm_cube.obj");
+    Model model;
+    uint64_t revision;
+    std::string error;
+    REQUIRE(server.projects.plate_model(id, 0, model, revision, error));
+    auto* obj        = model.objects.front();
+    const auto* part = obj->volumes.front();
+    const auto& its  = part->mesh().its;
+    Vec3d center     = Vec3d::Zero();
+    for (int k = 0; k < 3; ++k)
+        center += its.vertices[its.indices[0][k]].cast<double>() / 3;
+    center     = obj->instances.front()->get_matrix() * part->get_matrix() * center;
+    json paint = {{"op", "object.edit"},
+                  {"object", 0},
+                  {"volume", 0},
+                  {"action", "paint"},
+                  {"channel", "support"},
+                  {"revision", revision},
+                  {"faces", {{0, 1, center.x(), center.y(), center.z(), 1.0}}}};
+    REQUIRE(apply(server, id, paint) == OpStatus::Changed);
+    auto rows = scene(server, id)["objects"][0]["volumes"][0]["painting"]["support"];
+    REQUIRE(rows.size() > 1);
+    for (const auto& row : rows) {
+        REQUIRE(row.size() == 11);
+        REQUIRE(row.at(0) == 0);
+        REQUIRE(row.at(1) == 1);
+    }
+    CHECK(apply(server, id, paint) == OpStatus::Refused);
+    paint.erase("revision");
+    paint["faces"] = {{0, 0}};
+    REQUIRE(apply(server, id, paint) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["volumes"][0]["painting"].empty());
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["volumes"][0]["painting"]["support"] == rows);
+}
