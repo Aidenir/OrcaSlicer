@@ -166,15 +166,6 @@
           0 10px 24px #102e3415,
           0 0 0 1px #1112;
       }
-      .a {
-        --accent: #43debf;
-        --ink: #f3f7f7;
-        --bg: #181e22;
-        --muted: #a9b5b9;
-        --soft: #2b3338;
-        --border: #354046;
-        --cta: #092a26;
-      }
       .c {
         --accent: #245ad6;
         --soft: #f0f4fc;
@@ -1051,6 +1042,282 @@
         border: none;
         padding-bottom: 0;
       }
+      @font-face {
+        font-family: Harmony;
+        src: url('fonts/HarmonyOS_Sans_SC_Regular.ttf');
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Harmony;
+        src: url('fonts/HarmonyOS_Sans_SC_Bold.ttf');
+        font-weight: 700;
+        font-display: swap;
+      }
+      /* Match the web client's dark tokens and keep bright labels over the dark panels. */
+      .a {
+        font-family: Harmony, Arial, sans-serif;
+        --accent: #50d5c6;
+        --ink: #efeff0;
+        --bg: #2d2d31;
+        --soft: #3e3e45;
+        --border: #4c4c55;
+        --muted: #b3b3b5;
+        --cta: white;
+        --teal: #009688;
+      }
+      .a header {
+        background: #2d2d30;
+        border-bottom: 1px solid var(--border);
+      }
+      .a .stage {
+        background: radial-gradient(ellipse at 50% 40%, #49494f, #303036 82%);
+      }
+      .a .tray,
+      .a .panel,
+      .a .sheet {
+        border-radius: 10px 10px 0 0;
+      }
+      .a .pill,
+      .a .primary,
+      .a .tile,
+      .a .send-summary,
+      .a .source,
+      .a .icon {
+        border-radius: 6px;
+      }
+      .a .primary {
+        background: #007c70;
+        color: white;
+        min-height: 48px;
+      }
+      .a .primary:hover {
+        background: #00675b;
+      }
+      .a .panel .segmented {
+        background: #242428;
+        border-radius: 6px;
+      }
+      .a .segmented button {
+        border-radius: 4px;
+      }
+      .a .process {
+        display: flex;
+        flex-direction: column;
+        flex: none;
+        height: 59%;
+        min-height: 0;
+        background: var(--bg);
+        border-top: 1px solid var(--border);
+      }
+      .a .process.expanded {
+        flex: 1;
+        height: auto;
+      }
+      .a .process .panel {
+        max-height: none;
+        min-height: 0;
+        padding: 12px 16px;
+        margin: 0;
+        border-radius: 0;
+        flex: 1;
+      }
+      .a .process .panel .line {
+        margin-bottom: 3px;
+      }
+      .a .process .segmented {
+        margin: 4px 0 8px;
+      }
+      .a .process .modebar {
+        padding: 2px 0;
+      }
+      .a .process .switches label {
+        min-height: 44px;
+      }
+      .mode-tabs {
+        display: flex;
+        align-items: center;
+        padding: 0 12px;
+        gap: 4px;
+        background: #36363c;
+        border-bottom: 1px solid var(--border);
+      }
+      .mode-tabs button {
+        font-size: 14px;
+        flex: 1;
+        border-bottom: 3px solid transparent;
+        padding-top: 3px;
+      }
+      .mode-tabs [aria-pressed='true'] {
+        color: var(--accent);
+        border-bottom-color: var(--teal);
+        font-weight: bold;
+      }
+      .mode-tabs .expand {
+        flex: none;
+        width: 40px;
+      }
+      .mode-tabs .expand svg {
+        transition: transform 0.2s;
+        transform: rotate(180deg);
+      }
+      .expanded .mode-tabs .expand svg {
+        transform: none;
+      }
+      .picker {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      .picker select,
+      .picker input,
+      .param select,
+      .param textarea,
+      .number-box {
+        border: 1px solid #595961;
+        border-radius: 5px;
+        background: #242428;
+        padding: 0 8px;
+        min-height: 40px;
+        min-width: 0;
+        font: inherit;
+        color: inherit;
+      }
+      .picker select {
+        width: 44%;
+        font-weight: bold;
+      }
+      .picker input {
+        width: 56%;
+        font-size: 16px;
+      }
+      .fields {
+        min-height: 0;
+        flex: 1;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        padding: 0 16px 14px;
+      }
+      .fields h4 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        margin: 13px 0 4px;
+      }
+      .fields h4:after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--border);
+      }
+      .param {
+        padding: 6px 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0 8px;
+        font-size: 14px;
+      }
+      .param > span {
+        overflow-wrap: anywhere;
+        display: flex;
+        align-items: center;
+        min-height: 38px;
+      }
+      .param.modified > span {
+        color: #ff936c;
+      }
+      .param button {
+        min-height: 38px;
+        width: 32px;
+        flex: none;
+        color: #ff936c;
+        font-size: 22px;
+      }
+      .param:not(.modified) button {
+        display: none;
+      }
+      .param select {
+        max-width: 145px;
+      }
+      .param textarea,
+      .param [type='range'] {
+        grid-column: 1/-1;
+        width: 100%;
+        margin: 0;
+        min-height: 38px;
+      }
+      .param textarea {
+        padding: 6px;
+        font-size: 16px;
+        resize: vertical;
+      }
+      .param [type='checkbox'] {
+        width: 21px;
+        height: 21px;
+      }
+      .number-box {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        color: var(--muted);
+        font-size: 13px;
+        max-width: 165px;
+      }
+      .number-box input {
+        width: 68px;
+        min-width: 0;
+        background: none;
+        color: var(--ink);
+        border: 0;
+        font-size: 16px;
+        text-align: right;
+        appearance: textfield;
+      }
+      .number-box input::-webkit-inner-spin-button {
+        appearance: none;
+      }
+      .number-box select {
+        border: none;
+        padding: 0;
+        min-height: 36px;
+      }
+      .number-box:has(:invalid) {
+        border-color: #ff936c;
+      }
+      .param small {
+        grid-column: 1/-1;
+        color: #ff936c;
+      }
+      @media (max-height: 500px) {
+        .a .process,
+        .a .process.expanded {
+          height: 430px;
+          flex: none;
+        }
+      }
+      .a .process:not(.expanded):has(.panel) {
+        height: min(380px, 59%);
+      }
+      .a .process .panel .switches label {
+        border-bottom: 0;
+      }
+      .param > span {
+        min-width: 0;
+      }
+      .param select {
+        max-width: 135px;
+      }
+      .param .number-box select {
+        max-width: 66px;
+      }
+      .fields .param {
+        grid-template-columns: minmax(0, 1fr) max-content;
+      }
     </style>
   </head>
   <body>
@@ -1063,7 +1330,29 @@
     </div>
     <nav aria-label="Phone concepts"><span class="tag">Demo</span></nav>
     <main></main>
+    <script src="phone-process.gen.js"></script>
     <script>
+      const modes = ['Simple', 'Advanced', 'Expert'];
+      const fields = Object.assign({}, ...Object.values(processPages).flatMap((page) => Object.values(page)));
+      const defaults = Object.fromEntries(Object.entries(fields).map(([key, f]) => [key, f.default]));
+      defaults.sparse_infill_density = '15%';
+      const quick = [
+        'layer_height',
+        'sparse_infill_density',
+        'wall_loops',
+        'enable_support',
+        'initial_layer_print_height',
+        'sparse_infill_pattern',
+        'outer_wall_speed',
+      ];
+      const heights = [0.12, 0.2, 0.28];
+      const escapeHTML = (value) =>
+        String(value)
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;');
+
       const paths = {
         folder: 'M3 19V5h7l2 3h9v11z M3 11h18',
         printer: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1',
@@ -1265,33 +1554,37 @@
           sheet: '',
           scalePct: [100, 100, 100],
           turn: [0, 0, 0],
-          walls: 2,
-          supports: false,
+          mode: 1,
+          category: 'Quick',
+          query: '',
+          expanded: false,
+          values: { ...defaults },
           speed: false,
           angle: 0,
           zoom: 1,
           layer: 100,
         };
       }
-      const gallery = new URLSearchParams(location.search).has('canvas');
-      const panels = ['prepare', 'object', 'process', 'material', 'review', 'confirm'];
-      const panelNames = [
-        'Prepare',
-        'Adjust model',
-        'Process settings',
-        'Filament',
-        'Layer preview',
-        'Print review',
-      ];
+      const params = new URLSearchParams(location.search);
+      const compareModes = params.has('modes');
+      const gallery = params.has('canvas') || compareModes;
+      const panels = compareModes
+        ? modes.map((m) => m.toLowerCase())
+        : ['prepare', 'object', 'process', 'material', 'review', 'confirm'];
+      const panelNames = compareModes
+        ? modes
+        : ['Prepare', 'Adjust model', 'Process settings', 'Filament', 'Layer preview', 'Print review'];
       if (gallery) {
         document.body.classList.add('gallery');
         $('.title h1').innerHTML = 'OrcaSlicer <span style="font-weight:400"> / Canvas</span>';
         $('.title p').innerHTML =
-          'Interactive samples · No printer connected ' + '<a href="phone.html">Compare A / B / C</a>';
+          'Interactive samples · No printer connected ' +
+          (compareModes ? '<a href="?canvas">All views</a>' : '<a href="?modes">Compare modes</a>') +
+          '<a href="?compare">A / B / C</a>';
         $('nav').innerHTML =
           '<label class="canvas-nav"><span class="tag">Demo</span><select aria-label="Explore Canvas screens">' +
           panelNames.map((name, i) => '<option value="' + i + '">' + name + '</option>').join('') +
-          '</select></label><a href="phone.html">All concepts</a>';
+          '</select></label><a href="?compare">All concepts</a>';
         $('nav select').onchange = (e) => {
           location.hash = panels[Number(e.target.value)];
         };
@@ -1312,6 +1605,15 @@
         if (!gallery) $('nav').insertAdjacentHTML('beforeend', button(i, title));
         const state = initial(gallery ? 0 : i);
         if (gallery) {
+          if (compareModes) {
+            state.screen = 'process';
+            state.mode = i;
+            if (i === 2) {
+              state.category = 'Quality';
+              state.expanded = true;
+            }
+            return state;
+          }
           state.screen = panels[i];
           if (i === 1) state.plate = 2;
           if (i === 2) state.plate = 1;
@@ -1349,6 +1651,183 @@
           guided = kind === 1;
         const ids = () => (batch ? s.selected : [s.plate]);
         const index = (n) => s.project * 3 + n;
+        const layerHeight = () => (kind === 0 ? Number(s.values.layer_height) : heights[s.profile]);
+        const profileText = () =>
+          options.profile[heights.indexOf(layerHeight())] || layerHeight() + ' mm · Custom';
+        const infillText = () => (kind === 0 ? s.values.sparse_infill_density : options.infill[s.infill]);
+        const processLabel = (key) => (key === 'outer_wall_speed' ? 'Outer wall speed' : fields[key].label);
+        const choice = (value, label, current) =>
+          '<option value="' +
+          escapeHTML(value) +
+          '" ' +
+          (value === current ? 'selected' : '') +
+          '>' +
+          escapeHTML(label) +
+          '</option>';
+        function parameter(key) {
+          const f = fields[key],
+            value = s.values[key],
+            label = escapeHTML(processLabel(key)),
+            aria = ' aria-label="' + label + '"';
+          let control;
+          if (f.choices)
+            control =
+              '<select' +
+              aria +
+              '>' +
+              Object.entries(f.choices)
+                .map(([v, name]) => choice(v, name, value))
+                .join('') +
+              '</select>';
+          else if (f.type.startsWith('bool'))
+            control = '<input type="checkbox"' + aria + (value === '1' ? ' checked' : '') + '>';
+          else if (f.type.startsWith('string'))
+            control = '<textarea' + aria + '>' + escapeHTML(value) + '</textarea>';
+          else {
+            const relative = f.type.includes('or_percent'),
+              percent = value.endsWith('%'),
+              numeric = parseFloat(value);
+            const unit = percent ? '%' : (f.unit || '').split(' or ')[0];
+            const min = key === 'layer_height' ? 0.001 : f.min;
+            const max = f.max;
+            const bounds =
+              (min == null ? '' : ' min="' + min + '"') + (max == null ? '' : ' max="' + max + '"');
+            const units = relative
+              ? '<select data-unit-picker aria-label="' +
+                label +
+                ' unit">' +
+                choice('absolute', (f.unit || '').split(' or ')[0] || 'Value', percent ? '' : 'absolute') +
+                choice('%', '%', percent ? '%' : '') +
+                '</select>'
+              : escapeHTML(unit);
+            control =
+              '<div class="number-box"><input type="number" inputmode="decimal"' +
+              aria +
+              bounds +
+              ' step="' +
+              (f.type === 'int' ? 1 : 'any') +
+              '" value="' +
+              numeric +
+              '">' +
+              units +
+              '</div>';
+            // Sliders cover common values. The adjacent input accepts the schema's full range.
+            const span =
+              {
+                layer_height: [0.04, 0.4, 0.001],
+                initial_layer_print_height: [0.04, 0.4, 0.001],
+                wall_loops: [0, 12, 1],
+                sparse_infill_density: [0, 100, 0.1],
+                outer_wall_speed: [1, 400, 1],
+              }[key] ||
+              (unit === 'mm'
+                ? [min ?? 0, Math.min(max ?? 5, Math.max(1, parseFloat(f.default) * 2)), 0.01]
+                : null);
+            if (span && span[1] > span[0])
+              control +=
+                '<input type="range" aria-label="' +
+                label +
+                ' slider" min="' +
+                Math.min(span[0], numeric) +
+                '" max="' +
+                Math.max(span[1], numeric) +
+                '" step="' +
+                span[2] +
+                '" value="' +
+                numeric +
+                '">';
+          }
+          return (
+            '<div class="param ' +
+            (defaults[key] !== value ? 'modified' : '') +
+            '" data-key="' +
+            key +
+            '"><span>' +
+            label +
+            button('restore:' + key, '↶', '', 'aria-label="Reset ' + label + '"') +
+            '</span>' +
+            control +
+            '<small role="alert"></small></div>'
+          );
+        }
+        function fieldList() {
+          const q = s.query.trim().toLowerCase();
+          if (!q && s.category === 'Quick') return quick.map(parameter).join('');
+          let html = '';
+          for (const [page, groups] of Object.entries(processPages)) {
+            if (!q && page !== s.category) continue;
+            for (const [group, entries] of Object.entries(groups)) {
+              const keys = Object.keys(entries).filter(
+                (k) =>
+                  (s.mode === 2 || !fields[k].expert) &&
+                  [k, fields[k].label, group, processLabel(k)].join(' ').toLowerCase().includes(q),
+              );
+              if (keys.length)
+                html +=
+                  '<h4>' +
+                  escapeHTML((q ? page + ' / ' : '') + group) +
+                  '</h4>' +
+                  keys.map(parameter).join('');
+            }
+          }
+          return html || '<p>No matching settings in ' + modes[s.mode] + ' mode.</p>';
+        }
+        function processView() {
+          return (
+            title(
+              'prepare',
+              '<img width="20" height="20" style="vertical-align:middle" alt="" src="icons/process.svg"> Process',
+            ) +
+            (s.expanded ? '' : stage()) +
+            '<div class="process ' +
+            (s.expanded ? 'expanded' : '') +
+            '"><div class="mode-tabs">' +
+            modes.map((label, i) => button('mode:' + i, label, '', pressed(i === s.mode))).join('') +
+            tool('expand', 'down', s.expanded ? 'Show model' : 'Expand settings', 'expand') +
+            '</div>' +
+            (s.mode === 0
+              ? simpleView()
+              : '<div class="picker"><select aria-label="Process category">' +
+                ['Quick', ...Object.keys(processPages)]
+                  .map((name) => choice(name, name, s.category))
+                  .join('') +
+                '</select><input type="search" aria-label="Search settings" placeholder="Search settings" value="' +
+                escapeHTML(s.query) +
+                '"></div><div class="fields">' +
+                fieldList() +
+                '</div>') +
+            '</div>' +
+            bar('prepare', 'Done', 'check')
+          );
+        }
+        function editParam(target, row) {
+          const key = row.dataset.key,
+            number = row.querySelector('[type=number]'),
+            range = row.querySelector('[type=range]');
+          if (number) {
+            if (target === range) number.value = range.value;
+            number.required = true;
+            row.querySelector('small').textContent = number.validationMessage;
+            if (!number.validity.valid) {
+              row.classList.add('modified');
+              return;
+            }
+            const unit = row.querySelector('[data-unit-picker]');
+            const percent = unit ? unit.value === '%' : fields[key].type === 'percent';
+            if (target === unit) {
+              s.values[key] = String(number.valueAsNumber) + (percent ? '%' : '');
+              row.outerHTML = parameter(key);
+              return;
+            }
+            s.values[key] = String(number.valueAsNumber) + (percent ? '%' : '');
+            if (range && target !== range) {
+              range.max = Math.max(+range.max, +number.value);
+              range.min = Math.min(+range.min, +number.value);
+              range.value = number.value;
+            }
+          } else s.values[key] = target.type === 'checkbox' ? String(Number(target.checked)) : target.value;
+          row.classList.toggle('modified', s.values[key] !== defaults[key]);
+        }
         const model = (n) => {
           const [name, w, h, g, m] = models[index(n)],
             k = s.scalePct[n] / 100;
@@ -1359,11 +1838,21 @@
             (v, n) => {
               const m = model(n),
                 density =
-                  [0.91, 1, 1.14, 1.34][s.infill] * (1 + (s.walls - 2) * 0.08 + (s.supports ? 0.12 : 0));
+                  kind === 0
+                    ? (0.76 + parseFloat(infillText()) * 0.016) *
+                      (1 +
+                        (Number(s.values.wall_loops) - 2) * 0.08 +
+                        (s.values.enable_support === '1' ? 0.12 : 0))
+                    : [0.91, 1, 1.14, 1.34][s.infill];
               return [
                 v[0] + Math.round(m[3] * density),
                 v[1] +
-                  Math.round(m[4] * density * [1.47, 1, 0.76][s.profile] * (s.filament === 2 ? 1.12 : 1)),
+                  Math.round(
+                    m[4] *
+                      density *
+                      (kind === 0 ? Math.pow(0.2 / layerHeight(), 0.8) : [1.47, 1, 0.76][s.profile]) *
+                      (s.filament === 2 ? 1.12 : 1),
+                  ),
               ];
             },
             [0, 0],
@@ -1386,7 +1875,7 @@
               '<span class="fill"><small>' +
               labels[id] +
               '</small> ' +
-              options[id][s[id]] +
+              (id === 'profile' ? profileText() : id === 'infill' ? infillText() : options[id][s[id]]) +
               (id === 'printer' && !small ? ' · 0.4 mm' : '') +
               '</span>' +
               icon('right'),
@@ -1460,7 +1949,7 @@
           Math.max(1, Math.round((s.layer * layers) / 100)) +
           '">';
         const printOptions = () =>
-          (gallery ? '<div class="source"><strong>Filament mapping</strong>' : '') +
+          (kind === 0 ? '<div class="source"><strong>Filament mapping</strong>' : '') +
           '<label class="line info"><span class="flex">' +
           swatch(s.filament) +
           options.filament[s.filament] +
@@ -1472,7 +1961,7 @@
             )
             .join('') +
           '</select></label>' +
-          (gallery ? '</div>' : '') +
+          (kind === 0 ? '</div>' : '') +
           '<div class="switches"><label><input data-setting="level" type="checkbox" ' +
           (s.level ? 'checked' : '') +
           '>Bed leveling</label><label><input type="checkbox" data-setting="timelapse" ' +
@@ -1482,7 +1971,18 @@
         const pressed = (on) => 'aria-pressed="' + on + '"';
         const segments = (key, names) =>
           '<div class="segmented">' +
-          names.map((label, i) => button(key + ':' + i, label, '', pressed(s[key] === i))).join('') +
+          names
+            .map((label, i) =>
+              button(
+                key + ':' + i,
+                label,
+                '',
+                pressed(
+                  key === 'profile' ? heights[i] === layerHeight() : options.infill[i] === infillText(),
+                ),
+              ),
+            )
+            .join('') +
           '</div>';
         const dimensions = () => {
           const [, w, h] = model(s.plate);
@@ -1526,27 +2026,26 @@
             bar('prepare', 'Done', 'check')
           );
         }
-        function processView() {
+        function simpleView() {
           return (
-            title('prepare', 'Process settings') +
-            stage() +
             '<div class="panel"><div class="line"><strong>Layer height</strong><strong class="live">' +
-            options.profile[s.profile].split(' · ')[0] +
+            profileText().split(' · ')[0] +
             '</strong></div>' +
             segments('profile', ['Fine', 'Standard', 'Draft']) +
-            '<strong>Infill density</strong>' +
+            '<div class="line"><strong>Infill density</strong><strong class="live">' +
+            infillText() +
+            '</strong></div>' +
             segments('infill', options.infill) +
             '<div class="modebar"><strong>Wall loops</strong><div class="flex">' +
             tool('walls:-1', 'minus', 'Fewer walls') +
             '<b>' +
-            s.walls +
+            s.values.wall_loops +
             '</b>' +
             tool('walls:1', 'plus', 'More walls') +
             '</div></div>' +
             '<div class="switches"><label><input type="checkbox" data-setting="supports" ' +
-            (s.supports ? 'checked' : '') +
-            '>Generate supports</label></div></div>' +
-            bar('prepare', 'Done', 'check')
+            (s.values.enable_support === '1' ? 'checked' : '') +
+            '>Generate supports</label></div></div>'
           );
         }
         function materialView() {
@@ -1616,7 +2115,8 @@
             grams +
             ' g</small></div></div>' +
             info('Printer', options.printer[s.printer]) +
-            info('Process', options.profile[s.profile]) +
+            info('Process', profileText()) +
+            info('Infill / wall loops', infillText() + ' / ' + s.values.wall_loops) +
             printOptions() +
             '<p class="notice">Simulation only. Nothing will be sent to a printer.</p></div>' +
             bar('done', 'Simulate print', 'printer')
@@ -1646,7 +2146,7 @@
               h +
               ' mm</span></div>' +
               '<div class="tray"><div class="line">' +
-              (gallery
+              (kind === 0
                 ? button('object', icon('cube') + name + icon('right'), 'edit-name')
                 : '<h3>' + name + '</h3>') +
               button('settings', icon('tune') + 'Settings', 'pill') +
@@ -1736,8 +2236,8 @@
         }
         const edit = guided ? 'setup' : 'prepare';
         function review() {
-          const layers = Math.ceil(model(s.plate)[2] / [0.12, 0.2, 0.28][s.profile]);
-          if (gallery) return previewView(layers);
+          const layers = Math.ceil(model(s.plate)[2] / layerHeight());
+          if (kind === 0) return previewView(layers);
           return (
             title(edit, 'Slice preview') +
             '<div class="scroll review">' +
@@ -1766,7 +2266,7 @@
           );
         }
         function confirm() {
-          if (gallery) return sendView();
+          if (kind === 0) return sendView();
           return (
             title('review', 'Print review') +
             '<div class="scroll"><h2>' +
@@ -1867,6 +2367,7 @@
         function render() {
           cancelAnimationFrame(frame);
           observer.disconnect();
+          const fieldScroll = root.querySelector('.fields')?.scrollTop || 0;
           const old = root.querySelector('.scroll')?.scrollTop || 0;
           const prevScreen = root.dataset.screen;
           root.dataset.screen = s.screen;
@@ -1881,6 +2382,8 @@
               process: processView,
               material: materialView,
             }[s.screen]() + sheet();
+          const list = root.querySelector('.fields');
+          if (list) list.scrollTop = fieldScroll;
           const body = root.querySelector('.scroll');
           if (body && prevScreen === s.screen) body.scrollTop = old;
           if (prevScreen !== s.screen) root.scrollTop = 0;
@@ -1893,6 +2396,33 @@
         }
         root.oninput = (e) => {
           const slider = e.target;
+          const param = slider.closest('.param');
+          if (param) {
+            editParam(slider, param);
+            return;
+          }
+          if (slider.closest('.picker')) {
+            const invalid = root.querySelector('.param :invalid');
+            if (invalid) {
+              slider.value = slider.type === 'search' ? s.query : s.category;
+              invalid.reportValidity();
+              return;
+            }
+            if (slider.type === 'search') s.query = slider.value;
+            else {
+              s.category = slider.value;
+              s.query = '';
+              root.querySelector('[type=search]').value = '';
+            }
+            const list = root.querySelector('.fields');
+            list.innerHTML = fieldList();
+            list.scrollTop = 0;
+            return;
+          }
+          if (slider.dataset.setting === 'supports') {
+            s.values.enable_support = String(Number(slider.checked));
+            return;
+          }
           if (slider.dataset.transform) {
             const key = slider.dataset.transform;
             s[key][s.plate] = Number(slider.value);
@@ -1936,7 +2466,26 @@
           if (!action) return;
           const [act, arg] = action.split(':'),
             n = Number(arg);
+          if (s.screen === 'process' && act !== 'restore') {
+            const invalid = root.querySelector(':invalid');
+            if (invalid) {
+              invalid.reportValidity();
+              return;
+            }
+          }
           switch (act) {
+            case 'restore': {
+              const row = e.target.closest('.param');
+              s.values[arg] = defaults[arg];
+              row.outerHTML = parameter(arg);
+              return;
+            }
+            case 'expand':
+              s.expanded = !s.expanded;
+              break;
+            case 'mode':
+              s.mode = n;
+              break;
             case 'plus':
             case 'minus':
               s.zoom = Math.min(1.65, Math.max(0.7, s.zoom + (act === 'plus' ? 0.15 : -0.15)));
@@ -1963,20 +2512,28 @@
               s.turn[s.plate] = 0;
               break;
             case 'profile':
+              s.values.layer_height = String(heights[n]);
+              break;
             case 'infill':
+              s.values.sparse_infill_density = options.infill[n];
+              break;
             case 'filament':
               s[act] = n;
               break;
             case 'walls':
-              s.walls = Math.max(1, Math.min(8, s.walls + n));
+              s.values.wall_loops = String(Math.max(0, Math.min(1000, Number(s.values.wall_loops) + n)));
               break;
             case 'speed':
               s.speed = Boolean(n);
               break;
             case 'set':
-              if (gallery && arg !== 'printer') {
+              if ((gallery && arg === 'filament') || (kind === 0 && ['profile', 'infill'].includes(arg))) {
                 s.sheet = '';
                 s.screen = arg === 'filament' ? 'material' : 'process';
+                if (arg === 'infill') {
+                  s.category = 'Quick';
+                  s.query = '';
+                }
                 break;
               }
               s.fromSettings = s.sheet === 'settings';

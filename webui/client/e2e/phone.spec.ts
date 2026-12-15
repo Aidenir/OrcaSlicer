@@ -59,6 +59,7 @@ test('Canvas keeps model and slicing choices through print review', async ({ pag
   await tap('Done');
   await expect(phone.getByText('Ø 75 × 117 mm')).toBeVisible();
   await tap(/Standard/);
+  await tap('Simple');
   await tap('Fine');
   await tap('25%');
   await tap('More walls');
@@ -94,4 +95,60 @@ test('Canvas gallery fits narrow screens', async ({ page }) => {
         ),
     ).toEqual([]);
   }
+});
+
+test('Precise Canvas values survive switching modes and feed the layer count', async ({ page }) => {
+  await page.goto('/phone.html?canvas#process');
+  const root = page.locator('section.active');
+  const tap = (name: string) => root.getByRole('button', { name, exact: true }).tap();
+  const field = (name: string) => root.getByLabel(name, { exact: true });
+  await field('Layer height slider').fill('0.17');
+  await expect(field('Layer height')).toHaveValue('0.17');
+  await field('Layer height').fill('0.125');
+  await expect(field('Layer height slider')).toHaveValue('0.125');
+  await field('Sparse infill density').fill('101');
+  await tap('Done');
+  await expect(field('Sparse infill density')).toBeVisible();
+  await field('Sparse infill density').fill('17.5');
+  await field('Wall loops').fill('9');
+  await tap('Simple');
+  await expect(root.getByText('0.125 mm')).toBeVisible();
+  await expect(root.getByText('17.5%')).toBeVisible();
+  await tap('Advanced');
+  await field('Search settings').fill('wipe_inward_distance');
+  await expect(root.getByText(/No matching/)).toBeVisible();
+  await tap('Expert');
+  await expect(root.locator('[data-key="wipe_inward_distance"]')).toBeVisible();
+  await field('Process category').selectOption('Quick');
+  await tap('Expand settings');
+  await expect(field('Wall loops')).toHaveValue('9');
+  await tap('Reset Wall loops');
+  await expect(field('Wall loops')).toHaveValue('2');
+  await tap('Done');
+  await tap('Slice plate');
+  await expect(root.locator('[data-count]')).toHaveText('456 / 456');
+  await tap('Review print');
+  await expect(root.getByText('17.5% / 2')).toBeVisible();
+});
+
+test('All process categories fit a narrow phone and expose valid defaults', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/phone.html?modes#expert');
+  const root = page.locator('section.active');
+  const category = root.getByLabel('Process category');
+  const keys = new Set<string>();
+  for (const name of (await category.locator('option').allTextContents()).slice(1)) {
+    await category.selectOption(name);
+    const list = root.locator('.fields');
+    expect(await list.evaluate((n) => n.scrollWidth - n.clientWidth), name).toBeLessThanOrEqual(1);
+    expect(
+      await list.locator(':invalid').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label'))),
+      name,
+    ).toEqual([]);
+    for (const key of await list
+      .locator('[data-key]')
+      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-key')!)))
+      keys.add(key);
+  }
+  expect(keys.size).toBe(397);
 });

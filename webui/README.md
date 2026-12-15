@@ -253,6 +253,19 @@ Prepare, tap the model name for scale and rotation, then use the filament and pr
 Tap **Slice plate** to scrub layers, switch between filament and speed, and review the print.
 The speed colors and cost ($20/kg) are illustrative.
 
+Compare **Simple**, **Advanced** and **Expert** at `/phone.html?modes`. Within one phone,
+use the tabs under the model to change mode while keeping edits. Simple has preset shortcuts.
+Advanced opens Quick settings with sliders and precise input. Use the category menu or search
+for other fields. Expert includes the remaining non-developer process settings. Tap the chevron
+to expand the editor or the orange arrow to reset a changed value.
+
+The demo reads an offline snapshot of the six print pages. To refresh it, save the local server's
+`GET /api/v1/schema/config` response and run `python3 webui/tools/phone_process.py path/to/config.json`
+from the repository root after generating the client layout. The demo uses one set of values per
+sample project, with text editors for complex fields. It checks numeric bounds but does not apply
+printer-specific constraints or dependencies between settings. Only layer height, infill, walls
+and support affect the simulated process estimates.
+
 Tap the project name to switch sample files. Try changing the layer height, scrubbing the preview
 and selecting an AMS slot before confirming. The models, layer views, estimates and print actions
 are simulated. The prototype never uploads a file, requests a slice or contacts a printer.

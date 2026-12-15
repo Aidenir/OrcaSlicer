@@ -12,3 +12,4 @@ src/preview/vgcode/vgcode.js
 src/scene/shortcuts.gen.ts
 public/beds/
 src/scene/beds.gen.json
+public/phone-process.gen.js
