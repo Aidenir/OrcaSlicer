@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { colouredShare, fakePreviewServer, gcodeLine, toolpathCanvas } from './fakePreview';
+import { CUBE_TOOLPATHS, colouredShare, fakePreviewServer, gcodeLine, toolpathCanvas } from './fakePreview';
 
 test.use({ locale: 'en-US' });
 
@@ -165,6 +165,7 @@ test('the view type switch shows the colours of each view type', async ({ page }
   await toolpathCanvas(page);
   const legend = page.locator('.preview-legend');
   const select = legend.getByRole('combobox', { name: 'View' });
+  await expect(select).toBeVisible();
   const options = await select.locator('option').allTextContents();
   expect(options).toEqual([
     'Summary',
@@ -230,6 +231,7 @@ test('the layer slider shows a range of layers, by keys, wheel and drag', async 
   await page.goto('/preview');
   await toolpathCanvas(page);
   const slider = page.locator('.layer-slider');
+  await expect(slider.getByRole('slider')).toHaveCount(2);
   const [lower, higher] = await slider.getByRole('slider').all();
   // All 100 layers, the higher handle selected.
   await expect(slider).toHaveAttribute('data-lower', '0');
@@ -512,4 +514,63 @@ test('toggles translucent object shells without reloading the toolpaths', async 
   await toggle.click();
   await expect.poll(async () => (await snapshot()) === original).toBe(true);
   expect(server.state.toolpathRequests).toBe(1);
+});
+
+test('renders complete layers while the final preview block is still in flight', async ({ page }) => {
+  const server = await fakePreviewServer(page);
+  const end = 1024 * 1024;
+  Object.assign(server.state.result, { slice_id: 'abc', toolpath_ends: [end, CUBE_TOOLPATHS.length] });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/toolpaths/abc/0', (route) => route.fulfill({ body: CUBE_TOOLPATHS.subarray(0, end) }));
+  await page.route('**/toolpaths/abc/1', async (route) => {
+    await wait;
+    await route.fulfill({ body: CUBE_TOOLPATHS.subarray(end) });
+  });
+  await page.goto('/preview');
+  const canvas = await toolpathCanvas(page);
+  try {
+    await expect(canvas).toHaveAttribute('data-vertices', /^[1-9]/);
+    expect(Number(await canvas.getAttribute('data-vertices'))).toBeLessThan(31367);
+    await expect(page.getByText(/Loading toolpaths/)).toBeVisible();
+    await expect(page.locator('.layer-slider')).toBeHidden();
+    await page.screenshot({ path: 'test-results/progressive.png' });
+  } finally {
+    release();
+  }
+  await expect(canvas).toHaveAttribute('data-vertices', '31367');
+  await expect(page.locator('.layer-slider')).toHaveAttribute('data-higher', '99');
+  expect(server.state.codePuts).toEqual([]);
+});
+
+test('changing filament stores its colour and re-slices the selected layer', async ({ page }) => {
+  const server = await fakePreviewServer(page);
+  // Extend the cube's OVGC tool palette with a second filament.
+  const tools = Buffer.concat([
+    CUBE_TOOLPATHS.subarray(0, 36),
+    Buffer.from([255, 0, 0, 255]),
+    CUBE_TOOLPATHS.subarray(36),
+  ]);
+  tools.writeUInt32LE(2, 16);
+  server.state.result.toolpaths_size = tools.length;
+  await page.route('**/plates/1/toolpaths', (route) => route.fulfill({ body: tools }));
+  await page.goto('/preview');
+  const slider = page.locator('.layer-slider');
+  await expect(slider).toHaveAttribute('data-higher', '99');
+  await page.keyboard.press('Shift+ArrowDown');
+  await slider.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('menuitem', { name: 'Change Filament' }).hover();
+  await page.getByRole('menuitem', { name: 'Filament 2' }).click();
+  await expect.poll(() => server.state.sliceRequests).toBe(1);
+  expect(server.state.codePuts).toEqual([
+    {
+      mode: 'MultiAsSingle',
+      gcodes: [{ print_z: 19, type: 'ToolChange', extruder: 2, color: '#FF0000', extra: '' }],
+    },
+  ]);
+  server.state.result = { ...server.state.result, stale: false, revision: 2 };
+  await server.finish();
+  await expect(slider.locator('.layer-tick[data-tick="94"]')).toHaveAttribute('data-type', 'ToolChange');
 });

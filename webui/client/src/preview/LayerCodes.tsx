@@ -156,7 +156,7 @@ export function LayerCodeMenu({
   const filaments = codes.colors.length;
   const changeFilament = (help?: string): MenuEntry => ({
     label: t('Change Filament'),
-    disabled: !codes.mode.canChangeColor,
+    disabled: codes.byObject || !codes.mode.canChangeColor,
     submenu: codes.colors.map((color, i) => ({
       label: format(t('Filament %d'), i + 1),
       help,

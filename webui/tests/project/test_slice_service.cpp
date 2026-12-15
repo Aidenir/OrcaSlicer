@@ -233,3 +233,37 @@ TEST_CASE("Objects whose paths collide are warned of with the layer and their na
     // A conflict still lets the plate print, as on the desktop.
     CHECK(done["result"]["printable"] == true);
 }
+
+TEST_CASE("Print queue publishes only the reviewed, current G-code", "[SliceService]")
+{
+    Server server;
+    const auto id = server.import("20mm_cube.obj");
+    const auto queue = server.dir.path / "Prints";
+    boost::filesystem::create_directory(queue);
+    Web::SliceService slicing(server.projects, server.presets, server.jobs, queue.string());
+    std::string error;
+    const auto unsliced = slicing.print_plan(id, nullptr);
+    REQUIRE(unsliced["items"].size() == 1);
+    CHECK(unsliced["items"][0].contains("issue"));
+    CHECK_THROWS(slicing.queue_print(id, unsliced));
+    const auto slice = slicing.start(id, 0, error);
+    REQUIRE(slice);
+    REQUIRE(server.jobs.wait(*slice, std::chrono::minutes(5)));
+    const auto ready = slicing.print_plan(id, nullptr);
+    REQUIRE(ready["items"][0].contains("slice_id"));
+    CHECK(slicing.print_plan(id, 0)["items"] == ready["items"]);
+    auto altered = ready;
+    altered["items"][0]["slice_id"] = "old";
+    CHECK_THROWS(slicing.queue_print(id, altered));
+    const auto job = slicing.queue_print(id, ready);
+    REQUIRE(server.jobs.wait(job, std::chrono::minutes(1)));
+    const auto result = *server.jobs.get(job);
+    INFO(result.dump());
+    REQUIRE(result["state"] == "done");
+    const auto batch = queue / result["result"]["batch"].get<std::string>();
+    const auto manifest = json::parse(read_file((batch / "manifest.json").string()));
+    CHECK(manifest["items"][0]["file"] == "plate-1.gcode");
+    CHECK(boost::filesystem::file_size(batch / "plate-1.gcode") == slicing.result(id, 0)["gcode_size"].get<uint64_t>());
+    REQUIRE(server.presets.set_filament_count(2, "#ffaa00", error));
+    CHECK_THROWS(slicing.queue_print(id, ready));
+}

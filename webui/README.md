@@ -70,8 +70,27 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `--listen host:port` | `127.0.0.1:8080`. The server has no login yet (M9-1), so listen on other addresses only on a network you trust. |
 | `--datadir dir` | `OrcaSlicer-web` in the per-user config directory (`~/.config` on Linux, `%APPDATA%` on Windows). It has the desktop's datadir layout, so it can also point at the desktop's datadir, but not while the desktop app is running. |
 | `--resources dir` | `resources` beside the binary's directory, else the source tree's. |
+| `--print-queue dir` | Existing directory watched by a local G-code print service. Disabled by default. |
 | `--www dir` | `www` beside the binary: the web client. The build copies `server/www`, a placeholder page, there; pass `--www webui/client/dist` to serve the client's build ([client/README.md](client/README.md)). |
 | `--http-threads n`, `--loglevel 0-5` | `2`, `3` (info) |
+
+### Print queue
+
+To enable **Print plate** and **Print all**, pass `--print-queue /path/to/queue` and configure a
+compatible local print service to watch that directory. Keep it outside the web root and restrict
+server access to trusted operators. Anyone with server access can submit G-code. The server has no
+login yet.
+
+Each confirmation publishes one `batch-<id>/` directory after all files have been copied and the
+reviewed slices rechecked. Ignore hidden staging directories. Read `manifest.json` and process
+`items` in order. Each item has a zero-based `plate` and a relative `file` such as `plate-1.gcode`.
+Print all skips empty plates and blocks the whole batch if a required slice is missing, stale or
+unprintable.
+
+Queued means the batch is available on disk. The external service must check printer compatibility,
+coordinate bed clearing between plates, track completion and archive processed batches. This
+interface accepts printers served by a G-code queue. Native Bambu delivery with sliced 3MF is part
+of M5.
 
 ## Layout
 

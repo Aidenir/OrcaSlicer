@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { gcodeUrl, useCurrentProject, useProject, useSlicePlate, useSliceResult } from '../api/projects';
 import { useT } from '../i18n/store';
+import { PrintDialog } from './PrintDialog';
 import { SplitButton } from './SplitButton';
 import { useSliceJob } from './slicing';
 
@@ -31,7 +32,7 @@ export function SliceButtons() {
   const job = useSliceJob(id, plate);
   const result = useSliceResult(id, plate).data;
   const [sliceMode, setSliceMode] = useRemembered<SliceMode>('orca.sliceMode', 'plate');
-  // Printing and sending need the Device tab; until then, exporting the G-code is what this button does.
+  const [review, setReview] = useState<number | null>();
   const [printMode, setPrintMode] = useRemembered<PrintMode>('orca.printMode', 'export_gcode');
 
   const objects = project.data?.objects ?? [];
@@ -48,7 +49,12 @@ export function SliceButtons() {
     for (const index of sliceMode === 'all' ? plates : [plate]) await slice.mutateAsync({ id, plate: index });
   };
   const runPrint = () => {
-    if (id === undefined || printMode !== 'export_gcode') return;
+    if (id === undefined) return;
+    if (printMode === 'print_plate' || printMode === 'print_all') {
+      setReview(printMode === 'print_all' ? null : plate);
+      return;
+    }
+    if (printMode !== 'export_gcode') return;
     const a = document.createElement('a');
     a.href = gcodeUrl(id, plate);
     a.download = result?.gcode_name ?? '';
@@ -79,8 +85,8 @@ export function SliceButtons() {
         menuLabel={t('Print plate')}
         arrowLabel={t('Options')}
         options={[
-          { value: 'print_plate', label: t('Print plate'), disabled: true },
-          { value: 'print_all', label: t('Print all'), disabled: true },
+          { value: 'print_plate', label: t('Print plate') },
+          { value: 'print_all', label: t('Print all') },
           { value: 'send', label: t('Send'), disabled: true },
           { value: 'send_all', label: t('Send all'), disabled: true },
           { value: 'export_sliced', label: t('Export plate sliced file'), disabled: true },
@@ -90,8 +96,11 @@ export function SliceButtons() {
         mode={printMode}
         onMode={setPrintMode}
         onRun={runPrint}
-        disabled={!printable}
+        disabled={printMode === 'print_all' ? !plates.length || running : !printable}
       />
+      {review !== undefined && id && (
+        <PrintDialog id={id} plate={review} onClose={() => setReview(undefined)} />
+      )}
     </>
   );
 }

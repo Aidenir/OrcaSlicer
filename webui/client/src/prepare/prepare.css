@@ -1313,3 +1313,18 @@ button.object-list-filament {
   height: 16px;
   accent-color: var(--orca-accent);
 }
+
+.print-review {
+  height: fit-content;
+}
+.print-review .printer-dialog-body {
+  flex: 0 1 auto;
+}
+.print-review section {
+  border-top: 1px solid var(--orca-separator);
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.print-review section p {
+  margin: 4px 0 12px;
+}

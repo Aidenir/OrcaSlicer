@@ -27,7 +27,9 @@ class ProjectService;
 class SliceService
 {
 public:
-    SliceService(ProjectService& projects, PresetService& presets, JobRegistry& jobs);
+    SliceService(ProjectService& projects, PresetService& presets, JobRegistry& jobs, std::string print_queue = {});
+    nlohmann::json print_plan(const std::string& project, const nlohmann::json& plate) const;
+    std::string queue_print(const std::string& project, const nlohmann::json& plan);
     ~SliceService();
     SliceService(const SliceService&)            = delete;
     SliceService& operator=(const SliceService&) = delete;
@@ -59,6 +61,7 @@ private:
     ProjectService& m_projects;
     PresetService&  m_presets;
     JobRegistry&    m_jobs;
+    const std::string m_print_queue;
     std::mutex      m_slice_mutex; // one slice at a time: libslic3r keeps some slicing state in globals
     mutable std::mutex m_mutex;    // m_results
     std::map<std::pair<std::string, int>, std::shared_ptr<const Result>> m_results;

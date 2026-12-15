@@ -55,8 +55,19 @@ A reader refuses another magic or version, more than two time modes, an unknown 
 data that ends early, and bytes after the last vertex. The enums' values are libvgcode's; a value
 added upstream is appended, so the version changes only when a field is added or changes meaning.
 
-The format is uncompressed: the server sends it with HTTP compression. About 75 bytes a move makes a
-plate of 1.8 million moves (a G-code file of roughly 50 MB) 130 MB before compression.
+### Progressive download
+
+A completed slice includes an opaque `slice_id` and `toolpath_ends`, exclusive cumulative
+byte offsets. Fetch `/api/v1/projects/{id}/plates/{plate}/toolpaths/{slice_id}/{chunk}`
+in order from chunk zero. The first chunk includes the header. Each block contains at most
+1 MiB of vertices and prefers a layer boundary. The first block can also contain up to 1 MiB
+of metadata. Concatenation reproduces the original file. HTTP 409 means the slice changed.
+The single-file endpoint remains available for clients downloading up to 192 MiB.
+
+The browser renders provisional files by dropping the final potentially incomplete layer and
+adjusting the vertex count on a copy. Editing waits for the full file. Downloads stop at a
+192 MiB input budget and report a partial view for larger files. The renderer also uses memory
+for decoded vertices and GPU buffers. Export and print always use the full server-side G-code.
 
 ## Meshes
 

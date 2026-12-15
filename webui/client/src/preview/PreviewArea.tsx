@@ -6,8 +6,8 @@ import {
   useSetCustomGcodes,
   useSlicePlate,
   useSliceResult,
-  useToolpaths,
 } from '../api/projects';
+import { useToolpaths } from '../api/toolpathStream';
 import { useT } from '../i18n/store';
 import { PlateList } from '../prepare/PlateList';
 import { useSliceJob } from '../prepare/slicing';
@@ -204,7 +204,11 @@ export function PreviewArea({
   );
   // Codes the slider cannot show (above the print, a filament change the plate cannot have, any on a
   // plate printed by object) are dropped from the plate, as the desktop does once it shows the slice.
-  const dropped = sliced && sliders !== undefined && ticks.length !== (storedCodes?.gcodes.length ?? 0);
+  const dropped =
+    toolpaths?.complete &&
+    sliced &&
+    sliders !== undefined &&
+    ticks.length !== (storedCodes?.gcodes.length ?? 0);
   const droppedKey = useRef('');
   useEffect(() => {
     const key = `${id}/${plate}/${project.data?.revision}`;
@@ -311,7 +315,8 @@ export function PreviewArea({
         bed={bed}
         plates={plates}
         current={plate}
-        toolpaths={sliced ? toolpaths.data : undefined}
+        toolpaths={toolpaths?.bytes}
+        complete={!!toolpaths?.complete}
         onView={onView}
       />
       {shellObjects && shellError === shellKey && (
@@ -340,7 +345,7 @@ export function PreviewArea({
           badge={(index) => <PlateBadge id={id} plate={index} filled={filled(index)} />}
         />
       </div>
-      {view?.hasToolpaths && sliced && result.data && (
+      {toolpaths?.complete && view?.hasToolpaths && sliced && result.data && (
         <div className="preview-right">
           <Legend
             view={view}
@@ -359,7 +364,7 @@ export function PreviewArea({
           )}
         </div>
       )}
-      {view?.hasToolpaths && sliced && sliders && (
+      {toolpaths?.complete && view?.hasToolpaths && sliced && sliders && (
         <>
           {sliders.marker && (
             <ToolPosition view={view} unfolded={properties} onFold={() => setProperties(!properties)} />
@@ -414,9 +419,15 @@ export function PreviewArea({
           />
         </>
       )}
-      {toolpaths.isError && (
-        <div className="canvas-notice canvas-error" role="alert">
-          {toolpaths.error.message}
+      {toolpaths && !toolpaths.complete && (
+        <div
+          className={'canvas-notice' + (toolpaths.error ? ' canvas-error' : '')}
+          role={toolpaths.error ? 'alert' : 'status'}
+        >
+          {toolpaths.error ??
+            (toolpaths.limited
+              ? t('Preview memory limit reached. Only the first layers are shown.')
+              : t('Loading toolpaths') + ' ' + toolpaths.percent + '%')}
         </div>
       )}
       {slice.isError && (

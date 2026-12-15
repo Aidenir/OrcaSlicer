@@ -47,12 +47,15 @@ struct SliceService::Result
     std::string                                 gcode_path;
     std::string                                 gcode_name;
     std::vector<size_t>                         lines_ends; // the offset after each line's '\n'
-    std::shared_ptr<const std::vector<uint8_t>> toolpaths;
+    std::string                                 toolpath_path;
+    std::vector<uint64_t>                       chunk_ends;
     json                                        summary;
 
     ~Result()
     {
         boost::system::error_code ec;
+        if (!toolpath_path.empty())
+            bfs::remove(toolpath_path, ec);
         if (!gcode_path.empty())
             bfs::remove(gcode_path, ec);
     }
@@ -181,15 +184,15 @@ std::string safe_file_name(std::string name)
 
 } // namespace
 
-SliceService::SliceService(ProjectService& projects, PresetService& presets, JobRegistry& jobs)
-    : m_projects(projects), m_presets(presets), m_jobs(jobs)
+SliceService::SliceService(ProjectService& projects, PresetService& presets, JobRegistry& jobs, std::string print_queue)
+    : m_projects(projects), m_presets(presets), m_jobs(jobs), m_print_queue(std::move(print_queue))
 {}
 
 SliceService::~SliceService()
 {
     // The jobs' work refers to this service: let none outlive it.
     for (const json& job : m_jobs.list())
-        if (job.value("kind", std::string()) == "slice" && job.value("state", std::string()) == "running") {
+        if ((job.value("kind", std::string()) == "slice" || job.value("kind", std::string()) == "print") && job.value("state", std::string()) == "running") {
             const std::string id = job["id"].get<std::string>();
             m_jobs.cancel(id);
             m_jobs.wait(id, std::chrono::minutes(5));
@@ -279,8 +282,15 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         result->lines_ends = std::move(processed.lines_ends);
 
         ctx.progress(99, "Preparing the preview");
-        result->toolpaths = std::make_shared<const std::vector<uint8_t>>(
-            export_toolpaths(processed, config.option<ConfigOptionStrings>("filament_colour")->values));
+        result->toolpath_path = result->gcode_path + ".ovgc";
+        {
+            boost::nowide::ofstream out(result->toolpath_path, std::ios::binary);
+            result->chunk_ends = stream_toolpaths(out, toolpaths_of(processed, config.option<ConfigOptionStrings>("filament_colour")->values));
+            out.close();
+            if (!out)
+                throw std::runtime_error("Cannot save the preview.");
+        }
+        ctx.throw_if_cancelled();
 
         const PrintStatistics&   stats = print->print_statistics();
         const std::vector<float> zs    = layer_heights(processed);
@@ -293,7 +303,9 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"gcode_name", result->gcode_name},
             {"gcode_size", ec ? 0 : gcode_size},
             {"gcode_lines", result->lines_ends.size()},
-            {"toolpaths_size", result->toolpaths->size()},
+            {"slice_id", bfs::unique_path("%%%%%%%%%%%%%%%%%%%%%%%%").string()},
+            {"toolpath_ends", result->chunk_ends},
+            {"toolpaths_size", result->chunk_ends.back()},
             {"print_time", processed.print_statistics.modes[size_t(PrintEstimatedStatistics::ETimeMode::Normal)].time},
             {"time_modes", time_modes(processed.print_statistics)},
             {"layers", zs.size()},
@@ -358,8 +370,119 @@ std::optional<json> SliceService::gcode_lines(const std::string& project, int pl
     return json{{"total", ends.size()}, {"from", from}, {"lines", std::move(lines)}};
 }
 
+// A print confirmation describes exactly the slices the operator reviewed.
+// Null plate means every occupied printable plate, in the project's plate order.
+json SliceService::print_plan(const std::string& project, const json& plate) const
+{
+    const auto scene = m_projects.scene(project);
+    if (!scene)
+        throw std::invalid_argument("No such project.");
+    if (!plate.is_null() && (!plate.is_number_integer() || plate < 0 || plate >= (*scene)["plates"].size()))
+        throw std::invalid_argument("No such plate.");
+    std::set<int> occupied;
+    for (const auto& object : (*scene)["objects"])
+        for (const auto& instance : object["instances"])
+            if (instance["printable"] == true && instance["plate"] >= 0)
+                occupied.insert(instance["plate"].get<int>());
+
+    json items = json::array();
+    for (int index : occupied) {
+        if (!plate.is_null() && plate != index)
+            continue;
+        const auto summary = result(project, index);
+        json item = {{"plate", index}};
+        if (summary["state"] != "done" || summary["stale"] == true)
+            item["issue"] = "Slice this plate before printing.";
+        else if (summary["printable"] != true)
+            item["issue"] = "Resolve the slicing errors before printing.";
+        else {
+            item["slice_id"] = summary["slice_id"];
+            item["name"] = summary["gcode_name"];
+            item["time"] = summary["print_time"];
+            item["warnings"] = summary["gcode_warnings"];
+        }
+        items.push_back(std::move(item));
+    }
+    return {{"revision", (*scene)["revision"]}, {"plate", plate}, {"printer", m_presets.state()["printer"]["selected"]},
+            {"queue", bfs::path(m_print_queue).filename().string()}, {"items", items}};
+}
+
+std::string SliceService::queue_print(const std::string& project, const json& plan)
+{
+    if (m_print_queue.empty())
+        throw std::invalid_argument("No print queue configured.");
+    if (plan != print_plan(project, plan.at("plate")) || plan.at("items").empty())
+        throw std::invalid_argument("The plate selection or slices changed. Review the print again.");
+    std::vector<std::shared_ptr<const Result>> slices;
+    for (const auto& item : plan.at("items")) {
+        const auto slice = find(project, item.at("plate").get<int>());
+        if (!slice || item.contains("issue") || slice->summary["slice_id"] != item.at("slice_id"))
+            throw std::invalid_argument("Every plate needs a current printable slice.");
+        slices.push_back(slice);
+    }
+
+    json info = {{"project", project}, {"plates", slices.size()}};
+    return m_jobs.start("print", std::move(info),
+                        [this, project, plan, slices = std::move(slices)](JobContext& ctx) {
+        const bfs::path root(m_print_queue);
+        const auto batch = bfs::unique_path("batch-%%%%%%%%%%%%%%%%").string();
+        const auto staging = root / ("." + batch);
+        if (!bfs::create_directory(staging))
+            throw std::runtime_error("Cannot stage the print batch.");
+        try {
+            json manifest = plan;
+            for (size_t i = 0; i < slices.size(); ++i) {
+                ctx.throw_if_cancelled();
+                ctx.progress(int(95 * i / slices.size()), "Preparing print queue");
+                const auto file = "plate-" + std::to_string(plan["items"][i]["plate"].get<int>() + 1) + ".gcode";
+                bfs::copy_file(slices[i]->gcode_path, staging / file);
+                manifest["items"][i]["file"] = file;
+            }
+            save_string_file(staging / "manifest.json", manifest.dump(2));
+            if (plan != print_plan(project, plan["plate"]))
+                throw std::runtime_error("The project changed while preparing the print.");
+            ctx.throw_if_cancelled();
+            // The queue consumer sees the whole batch or none of it.
+            bfs::rename(staging, root / batch);
+        } catch (...) {
+            boost::system::error_code ec;
+            bfs::remove_all(staging, ec);
+            throw;
+        }
+        return json{{"batch", batch}, {"plates", slices.size()}};
+    });
+}
+
+static HttpResponse read_preview(const SliceService::Result& result, uint64_t start, uint64_t end)
+{
+    boost::nowide::ifstream in(result.toolpath_path, std::ios::binary);
+    std::string bytes(end - start, '\0');
+    if (!in.seekg(start).read(bytes.data(), bytes.size()))
+        return HttpResponse::error(500, "io_error", "Cannot read the preview.");
+    return HttpResponse{200, "application/octet-stream", std::move(bytes), {{"Cache-Control", "no-store"}}};
+}
+
 void SliceService::add_routes(HttpServer& server)
 {
+    server.route("POST", "/api/v1/projects/{id}/print-plan", [this](const HttpRequest& req) {
+        try {
+            const auto body = json::parse(req.body);
+            return HttpResponse::json(200, print_plan(req.params.at("id"), body.at("plate")).dump());
+        } catch (const std::exception& e) {
+            return HttpResponse::error(400, "invalid_selection", e.what());
+        }
+    });
+    server.route("POST", "/api/v1/projects/{id}/print", [this](const HttpRequest& req) {
+        if (req.content_type.substr(0, req.content_type.find(';')) != "application/json")
+            return HttpResponse::error(415, "bad_request", "Expected application/json.");
+        try {
+            const auto job = queue_print(req.params.at("id"), json::parse(req.body));
+            return HttpResponse::json(202, json{{"job", job}}.dump());
+        } catch (const std::exception& e) {
+            return HttpResponse::error(409, "print_refused", e.what());
+        }
+    });
+
     // Wraps a handler of one project's plate, which reads {id} and {plate} from the path.
     auto plate_request_route = [](auto handler) {
         return [handler](const HttpRequest& req) {
@@ -425,11 +548,27 @@ void SliceService::add_routes(HttpServer& server)
                      return HttpResponse::json(200, lines->dump());
                  }));
 
+    server.route("GET", "/api/v1/projects/{id}/plates/{plate}/toolpaths/{slice}/{chunk}",
+                 plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
+                     const auto result = find(project, plate);
+                     if (!result || result->summary["slice_id"] != req.params.at("slice"))
+                         return HttpResponse::error(409, "slice_changed", "The plate has been sliced again.");
+                     const auto& text = req.params.at("chunk");
+                     if (text.empty() || text.size() > 9 || text.find_first_not_of("0123456789") != std::string::npos)
+                         return HttpResponse::error(400, "bad_chunk", "Expected a chunk number.");
+                     const size_t i = std::stoul(text);
+                     if (i >= result->chunk_ends.size())
+                         return HttpResponse::error(404, "not_found", "No such preview chunk.");
+                     return read_preview(*result, i ? result->chunk_ends[i - 1] : 0, result->chunk_ends[i]);
+                 }));
+
     server.route("GET", "/api/v1/projects/{id}/plates/{plate}/toolpaths", plate_route([this](const std::string& project, int plate) {
         const auto result = find(project, plate);
         if (!result)
             return HttpResponse::error(404, "not_sliced", "The plate has not been sliced.");
-        return HttpResponse{200, "application/octet-stream", std::string(result->toolpaths->begin(), result->toolpaths->end()), {}};
+        if (result->chunk_ends.back() > (192u << 20))
+            return HttpResponse::error(413, "use_chunks", "Use chunked preview downloads for this plate.");
+        return read_preview(*result, 0, result->chunk_ends.back());
     }));
 }
 
