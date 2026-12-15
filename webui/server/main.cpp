@@ -266,7 +266,8 @@ int main(int argc, char** argv)
     boost::asio::signal_set signals(signals_ioc, SIGINT, SIGTERM);
     boost::asio::steady_timer replay(signals_ioc);
     std::function<void()> tick = [&] {
-        if (bambu.advance()) {
+        if (args.count("bambu-replay")) {
+            bambu.advance();
             replay.expires_after(std::chrono::seconds(2));
             replay.async_wait([&](const boost::system::error_code& error) {
                 if (!error)

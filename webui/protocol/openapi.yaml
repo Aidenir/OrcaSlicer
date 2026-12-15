@@ -71,6 +71,52 @@ paths:
                     files:
                       type: array
                       items: { type: string }
+  /api/v1/bambu/models/{model}/image:
+    get:
+      operationId: getBambuImage
+      parameters:
+        - name: model
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Bundled printer thumbnail
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        "404":
+          description: No image for this model
+  /api/v1/bambu/replay:
+    post:
+      operationId: controlBambuReplay
+      summary: Change the local fixture playback only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, action]
+              properties:
+                revision: { type: integer, minimum: 0 }
+                action: { type: string, enum: [pause, resume, stop, restart] }
+      responses:
+        "200":
+          description: Simulation updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [simulated]
+                properties:
+                  simulated: { type: boolean }
+        "409":
+          description: Action unavailable or stale revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/bambu/devices:
     get:
       operationId: listBambuDevices
@@ -89,6 +135,7 @@ paths:
                     id: { type: string }
                     model_id: { type: string }
                     simulated: { type: boolean }
+                    name: { type: string }
                     print_options:
                       $ref: "#/components/schemas/BambuCapabilities"
                     revision: { type: integer, minimum: 0 }
@@ -1406,6 +1453,16 @@ components:
           items:
             $ref: "#/components/schemas/AmsSlot"
         gcode_state: { type: string }
+        nozzle_diameter: { type: number }
+        hms:
+          type: array
+          items:
+            type: object
+            required: [code, level]
+            properties:
+              code: { type: string }
+              level: { type: integer }
+              message: { type: string }
         percent: { type: integer, minimum: 0, maximum: 100 }
         remaining_seconds: { type: integer, minimum: 0 }
         print_error: { type: integer }
@@ -1626,6 +1683,9 @@ components:
               plate: { type: integer }
               name: { type: string }
               time: { type: number }
+              nozzle_diameters:
+                type: array
+                items: { type: number }
               materials:
                 $ref: "#/components/schemas/PlateMaterials"
               issue: { type: string }
@@ -1714,6 +1774,9 @@ components:
             Whether the G-code may be printed or exported: false when its paths go beyond the plate or its
             height, or a filament can't be printed, as the desktop decides.
           type: boolean
+        nozzle_diameters:
+          type: array
+          items: { type: number }
         materials:
           $ref: "#/components/schemas/PlateMaterials"
         filament_used_mm:

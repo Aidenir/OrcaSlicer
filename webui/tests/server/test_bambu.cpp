@@ -122,6 +122,9 @@ TEST_CASE("AMS rehearsal validates profile, spools and sparse filament indices",
     }
     body["options"] = {{"bed_leveling", "on"}, {"flow_calibration", "auto"}, {"timelapse", true}};
     const auto result = service.check_mapping(plan, body);
+    auto wrong_nozzle = plan;
+    wrong_nozzle["items"][0]["nozzle_diameters"] = json::array({0.6});
+    CHECK_THROWS_AS(service.check_mapping(wrong_nozzle, body), std::invalid_argument);
     const auto& params = result.at("plates")[0];
     CHECK(params.at("auto_bed_leveling") == 1);
     CHECK(params.at("task_bed_leveling") == true);
@@ -161,4 +164,59 @@ TEST_CASE("Rehearsal rejects calibration modes missing from the printer baseline
     CHECK(service.check_mapping(plan, body).at("plates")[0].at("plate_index") == 2);
     body["options"] = {{"flow_calibration", "on"}};
     CHECK_THROWS_AS(service.check_mapping(plan, body), std::invalid_argument);
+}
+
+TEST_CASE("Replay actions are revision checked and clear stale fields on restart", "[bambu]")
+{
+    EventBus events;
+    BambuService service(events, ORCA_TEST_RESOURCES);
+    CHECK_THROWS(service.control_replay("restart", 0));
+    service.load_replay(BAMBU_TEST_FIXTURE);
+    REQUIRE(service.advance());
+    REQUIRE(service.advance());
+    CHECK_THROWS(service.control_replay("pause", 1));
+    service.control_replay("pause", 2);
+    CHECK(service.advance());
+    CHECK(events.last_seq() == 3);
+    service.control_replay("resume", 3);
+    REQUIRE(service.advance());
+    service.control_replay("stop", 5);
+    CHECK_FALSE(service.advance());
+    CHECK_THROWS(service.control_replay("resume", 6));
+    service.control_replay("restart", 6);
+    CHECK(service.advance());
+    CHECK(events.last_seq() == 8);
+}
+
+TEST_CASE("HMS ignores reserved bytes and invalid entries and clears on explicit empty lists", "[bambu]")
+{
+    auto report = json::parse(R"({"print":{"command":"push_status","nozzle_diameter":"0.4","hms":[
+        {"attr":83886859,"code":65540},{"attr":-1,"code":2},{"attr":1,"code":999999},{}]}})");
+    auto patch = bambu_status_patch(report);
+    CHECK(patch.at("nozzle_diameter") == 0.4);
+    CHECK(patch.at("hms") == json::parse(R"([{"code":"0500030000010004","level":1}])"));
+    report["print"]["hms"] = json::array();
+    report["print"]["nozzle_diameter"] = "invalid";
+    patch = bambu_status_patch(report);
+    CHECK(patch.at("hms").empty());
+    CHECK_FALSE(patch.contains("nozzle_diameter"));
+}
+
+TEST_CASE("Synthetic P1P failure resolves a bundled HMS message", "[bambu]")
+{
+    EventBus events;
+    BambuService service(events, ORCA_TEST_RESOURCES);
+    service.load_replay(std::filesystem::path(BAMBU_TEST_FIXTURE).parent_path() / "p1p.json");
+    REQUIRE(service.advance());
+    CHECK_FALSE(service.advance());
+    HttpServer::Options opts;
+    opts.port = 0;
+    HttpServer server(opts);
+    service.add_routes(server);
+    std::string error;
+    REQUIRE(server.start(error));
+    auto res = webui_test::fetch(server.port(), boost::beast::http::verb::get, "/api/v1/bambu/devices");
+    const auto device = json::parse(res.body).at(0);
+    CHECK(device.at("state").at("hms")[0].at("message").get<std::string>().find("Filament Buffer") != std::string::npos);
+    CHECK(device.at("state").at("nozzle_diameter") == 0.6);
 }

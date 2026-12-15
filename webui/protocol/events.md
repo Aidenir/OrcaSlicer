@@ -82,3 +82,9 @@ last inventory. An empty array clears it. Each loaded spool has a zero-based slo
 The print dialog refreshes the device snapshot after an inventory event. The read-only
 `POST /api/v1/projects/{id}/bambu/check` operation also checks the reviewed inventory
 and slice IDs before returning simulated per-plate mappings.
+
+When `replace` is true, discard the previous state and use the patch as a complete
+snapshot. This happens on replay restart. The client applies consecutive events to
+the Device tab and print review cache, and reloads the snapshot for a revision gap.
+An explicit empty `hms` list clears prior alerts. Each alert contains the desktop's
+16-digit hexadecimal code and severity, with a description when a catalog matches.

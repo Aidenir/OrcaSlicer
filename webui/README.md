@@ -93,6 +93,20 @@ after decoding a report. It does not exercise the LAN transport, plugin or print
   library filenames in the data directory's `plugins/` folder. This check does not download,
   verify or load a library.
 
+### Monitor a simulation
+
+Open **Device** while replaying the P2S example. The monitor shows progress, remaining
+time, layer, temperatures and loaded AMS trays. **Pause**, **Resume**, **Stop** and
+**Restart simulation** affect the shared server replay only. A stale revision is rejected.
+Restart replaces the entire state. Opt in to browser notifications on the Device page
+in a secure context to receive finish or failure alerts while the page is open.
+
+The synthetic `webui/tests/server/fixtures/bambu/p1p.json` exercises a failure and
+an HMS message. A fixture may specify a three-character `hms_catalog` for descriptions
+from the bundled English catalog. Unknown messages retain their hexadecimal codes.
+These examples are synthetic and do not establish device or firmware compatibility.
+The network plugin panel lists local files only.
+
 ### Check AMS assignments without a printer
 
 With the P2S replay running, slice a plate using the Bambu Lab P2S profile. Open **Print plate**
@@ -110,7 +124,8 @@ calibration modes (0 for off, 1 for on, 2 for auto). It cannot verify firmware o
 or available recording storage.
 
 **Check mapping** compares the reviewed plan and tray inventory with the server's current
-state and shows the assignments for each plate. The simulation never creates a print job or
+state and shows the assignments for each plate. When a supported nozzle diameter
+is reported, a mismatch with a single-nozzle slice blocks verification. The simulation never creates a print job or
 writes to the queue. The separate **Print queue** destination still submits plain G-code,
 without simulated AMS assignments. The remaining percentages are estimates from the fixture.
 This check does not verify that a spool contains enough material to finish the job.

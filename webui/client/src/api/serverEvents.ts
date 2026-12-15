@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { applyBambuEvent } from '../device/state';
 import { EventStream, eventsUrl } from './events';
 import { refreshJobs, useJobs } from './jobs';
 import { PRESETS_KEY } from './presets';
@@ -16,8 +17,7 @@ export function useServerEvents(): void {
         void queryClient.invalidateQueries({ queryKey: PRESETS_KEY });
         void queryClient.invalidateQueries({ queryKey: ['preset-config'] });
       }
-      if (event.type === 'bambu.status' && (event.data as { patch?: { slots?: unknown } })?.patch?.slots)
-        void queryClient.invalidateQueries({ queryKey: ['bambu-devices'] });
+      if (event.type === 'bambu.status') applyBambuEvent(event.data);
       applyProjectEvent(event.type, event.data);
     });
     const unsync = stream.onSync(() => {

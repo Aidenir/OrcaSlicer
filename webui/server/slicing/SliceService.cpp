@@ -329,6 +329,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"layers", zs.size()},
             {"gcode_warnings", gcode_warnings(processed, zs)},
             {"printable", processed.gcode_check_result.error_code == 0 && !processed.filament_printable_reuslt.has_value()},
+            {"nozzle_diameters", config.option<ConfigOptionFloats>("nozzle_diameter")->values},
             {"materials", std::move(materials)},
             {"filament_used_mm", stats.total_used_filament},
             {"filament_weight_g", stats.total_weight},
@@ -465,6 +466,7 @@ json SliceService::print_plan(const std::string& project, const json& plate) con
             item["time"] = summary["print_time"];
             item["warnings"] = summary["gcode_warnings"];
             item["materials"] = summary["materials"];
+            item["nozzle_diameters"] = summary["nozzle_diameters"];
         }
         items.push_back(std::move(item));
     }

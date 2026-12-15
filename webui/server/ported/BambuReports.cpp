@@ -1,8 +1,10 @@
+// Ported from src/slic3r/GUI/DeviceCore/DevHMS.cpp
 // Ported from src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp
 // Ported from src/slic3r/GUI/DeviceManager.cpp
 #include "bambu/BambuService.hpp"
 
 #include <charconv>
+#include <cstdio>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -90,6 +92,24 @@ static json ams_slots(const json& units)
     return result;
 }
 
+// DevHMSItem::get_long_error_code omits the reserved attribute byte.
+static json health_messages(const json& items)
+{
+    auto alerts = json::array();
+    for (const auto& item : items) {
+        if (!item.contains("attr") || !item.contains("code"))
+            continue;
+        const auto attr = integer(item.at("attr"));
+        const auto code = integer(item.at("code"));
+        if (attr < 0 || attr > 0xffffffffLL || code < 0 || code > 0x4ffff)
+            continue;
+        char id[17];
+        std::snprintf(id, sizeof(id), "%08X%08X", static_cast<unsigned>(attr) & 0xffffff00U, static_cast<unsigned>(code));
+        alerts.push_back({{"code", id}, {"level", code >> 16}});
+    }
+    return alerts;
+}
+
 json bambu_status_patch(const json& report)
 {
     json patch = json::object();
@@ -101,7 +121,13 @@ json bambu_status_patch(const json& report)
         const auto& value = entry.value();
         if (key == "ams" && value.contains("ams") && value.at("ams").is_array())
             patch["slots"] = ams_slots(value.at("ams"));
-        else if (key == "gcode_state" && value.is_string())
+        else if (key == "hms" && value.is_array())
+            patch["hms"] = health_messages(value);
+        else if (key == "nozzle_diameter") {
+            for (int tenths : {2, 4, 6, 8})
+                if (value == "0." + std::to_string(tenths) || value == tenths / 10.0)
+                    patch[key] = tenths / 10.0;
+        } else if (key == "gcode_state" && value.is_string())
             patch["gcode_state"] = value;
         else if (key == "nozzle_temper" || key == "bed_temper" || key == "chamber_temper" ||
                  key == "nozzle_target_temper" || key == "bed_target_temper") {

@@ -155,7 +155,7 @@ export function PrintDialog({
             ))}
             {simulation && (
               <AmsMapping
-                key={JSON.stringify([replay.state.slots, replay.print_options])}
+                key={JSON.stringify([replay.state.slots, replay.print_options, replay.state.nozzle_diameter])}
                 id={id}
                 plan={plan}
                 capabilities={replay.print_options}

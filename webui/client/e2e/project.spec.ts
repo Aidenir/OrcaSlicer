@@ -1106,3 +1106,51 @@ test('sends a single plate to printer storage without queueing a print', async (
   expect(calls).toEqual([plan]);
   expect(queued).toBe(false);
 });
+
+test('monitors printer reports and clears old fields when a simulation restarts', async ({ page }) => {
+  const server = await fakeServer(page);
+  const device = {
+    id: 'replay',
+    model_id: 'N7',
+    name: 'Bambu Lab P2S',
+    revision: 1,
+    simulated: true,
+    state: {
+      gcode_state: 'RUNNING',
+      layer_num: 2,
+      total_layer_num: 3,
+      slots: [{ slot: 4, type: 'PLA', remaining: 0 }],
+    },
+  };
+  await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [device] }));
+  await page.route('**/api/v1/bambu/plugin', (route) =>
+    route.fulfill({ json: [{ series: '01.10.01', latest: false, files: [] }] }),
+  );
+  await page.goto('/device');
+  const main = page.getByRole('main');
+  await expect(main.getByText('AMS 2')).toBeVisible();
+  await expect(main.getByText('0%', { exact: true })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await server.emit({
+    type: 'bambu.status',
+    seq: 1,
+    data: {
+      id: 'replay',
+      revision: 2,
+      patch: {
+        gcode_state: 'FAILED',
+        hms: [{ message: 'Test warning', code: '0500030000010004', level: 1 }],
+      },
+    },
+  });
+  await expect(main.getByRole('alert')).toContainText('Test warning');
+  await expect(main.getByText('AMS 2')).toBeVisible();
+  await server.emit({
+    type: 'bambu.status',
+    seq: 2,
+    data: { id: 'replay', revision: 3, replace: true, patch: { gcode_state: 'IDLE' } },
+  });
+  await expect(main.getByRole('heading', { name: 'Idle' })).toBeVisible();
+  await expect(main.getByRole('alert')).toHaveCount(0);
+  await expect(main.getByText('AMS 2')).toHaveCount(0);
+});

@@ -21,11 +21,15 @@ public:
     void add_routes(HttpServer& server);
     void load_replay(const std::filesystem::path& file);
     bool advance();
+    void control_replay(const std::string& action, const nlohmann::json& revision);
     // Read-only rehearsal, with no route to a print queue or network agent.
     nlohmann::json check_mapping(const nlohmann::json& plan, const nlohmann::json& request);
 
 private:
+    void publish(const nlohmann::json& patch, bool replace = false);
     EventBus&      m_events;
+    std::filesystem::path m_resources;
+    std::string    m_paused_state;
     nlohmann::json m_models;
     nlohmann::json m_frames;
     size_t         m_next = 0;
