@@ -4,6 +4,7 @@
 // Ported from src/slic3r/GUI/Operations/ObjectOps.cpp
 // Ported from src/slic3r/GUI/Jobs/OrientJob.cpp
 // Ported from src/slic3r/GUI/Plater.cpp
+// Ported from src/slic3r/GUI/GUI_ObjectList.cpp
 #include "project/ObjectOps.hpp"
 
 #include "libslic3r/Config.hpp"
@@ -291,6 +292,84 @@ SplitResult split_object(Model& model, size_t obj_idx, std::optional<bool> keep_
         }
     }
     return SplitResult::Split;
+}
+
+// ObjectList::set_extruder_for_items(), for an object's item.
+void set_object_filament(ModelObject& object, int extruder)
+{
+    // BBS: handle extruder 0 for part, use it's parent extruder
+    const int new_extruder = extruder == 0 ? 1 : extruder;
+    ModelConfig& config = object.config;
+    if (config.has("extruder"))
+        config.set("extruder", new_extruder);
+    else
+        config.set_key_value("extruder", new ConfigOptionInt(new_extruder));
+
+    // for object, clear all its part volume's extruder config
+    for (ModelVolume* mv : object.volumes) {
+        if (mv->type() == ModelVolumeType::MODEL_PART && mv->config.has("extruder"))
+            mv->config.erase("extruder");
+    }
+}
+
+// ObjectList::set_extruder_for_items(), for a volume's item.
+bool set_volume_filament(ModelObject& object, size_t volume, int extruder)
+{
+    ModelVolume* mv = object.volumes[volume];
+    if (!mv->is_model_part() && !mv->is_region_modifier())
+        return false;
+    // BBS: handle extruder 0 for part, use it's parent extruder
+    int new_extruder = extruder;
+    if (extruder == 0 && mv->type() == ModelVolumeType::MODEL_PART)
+        new_extruder = object_filament(object);
+    ModelConfig& config = mv->config;
+    if (config.has("extruder"))
+        config.set("extruder", new_extruder);
+    else
+        config.set_key_value("extruder", new ConfigOptionInt(new_extruder));
+    return true;
+}
+
+// The object's row of the object list: its own filament, or the first (ObjectDataViewModel::AddObject()).
+int object_filament(const ModelObject& object)
+{
+    return object.config.has("extruder") ? object.config.extruder() : 1;
+}
+
+// ObjectList::del_subobject_from_object(), for a volume.
+bool delete_volume(ModelObject& object, size_t idx, std::string& error)
+{
+    const auto volume = object.volumes[idx];
+
+    // if user is deleting the last solid part, throw error
+    int solid_cnt = 0;
+    for (auto vol : object.volumes)
+        if (vol->is_model_part())
+            ++solid_cnt;
+    if (volume->is_model_part() && solid_cnt == 1) {
+        error = "Deleting the last solid part is not allowed.";
+        return false;
+    }
+    // The desktop asks there whether to invalidate the cut info (del_from_cut_object()).
+    if (object.is_cut() && (volume->is_model_part() || volume->is_negative_volume())) {
+        error = "The object is cut; deleting its parts would invalidate the cut info.";
+        return false;
+    }
+
+    if (volume->is_model_part())
+        for (int pm_idx = int(object.volumes.size()) - 1; pm_idx > int(idx); --pm_idx)
+            if (const ModelVolume* pm = object.volumes[pm_idx]; pm->is_painted_modifier() && object.painted_modifier_host(*pm) == volume)
+                object.delete_volume(pm_idx);
+    object.delete_volume(idx);
+
+    if (object.volumes.size() == 1) {
+        const auto last_volume = object.volumes[0];
+        if (!last_volume->config.empty()) {
+            object.config.apply(last_volume->config);
+            last_volume->config.reset();
+        }
+    }
+    return true;
 }
 
 }} // namespace Slic3r::Web

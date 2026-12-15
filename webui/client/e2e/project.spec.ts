@@ -58,9 +58,10 @@ const object = (name: string, x: number, y: number, id: number) => ({
   id,
   name,
   auto_drop: true,
+  filament: 1,
   cut: false,
   splittable: true,
-  volumes: [{ id: id + 1, name, type: 'part', mesh: 'cube', transform: IDENTITY, extruder: 1 }],
+  volumes: [{ id: id + 1, name, type: 'part', mesh: 'cube', transform: IDENTITY, extruder: 1, filament: 0 }],
   instances: [
     {
       id: id + 2,
@@ -101,7 +102,7 @@ const RESULT = {
 };
 
 /** A fake orca-server with one project, which imports every file as a cube. */
-async function fakeServer(page: Page) {
+async function fakeServer(page: Page, presets: object = PRESETS) {
   const project = {
     id: '1',
     name: 'Untitled',
@@ -117,7 +118,7 @@ async function fakeServer(page: Page) {
   let sliceRequests = 0;
 
   await page.route('**/api/v1/health', (route) => route.fulfill({ json: HEALTH }));
-  await page.route('**/api/v1/presets', (route) => route.fulfill({ json: PRESETS }));
+  await page.route('**/api/v1/presets', (route) => route.fulfill({ json: presets }));
   await fakeSettings(page, fakeConfigs());
   await page.route('**/api/v1/jobs', (route) => route.fulfill({ json: { jobs: [] } }));
   await page.route('**/api/v1/projects', (route) =>
@@ -552,6 +553,112 @@ test('the gizmos turn on for a selection, and a drag or a face sends the new mat
   await expect
     .poll(() => server.ops.at(-1))
     .toMatchObject({ op: 'instances.transform', kind: 'flatten', instances: [{ object: 0, instance: 0 }] });
+});
+
+/** A box of two parts beside the cube: the part and a modifier inside it. */
+function box(x: number) {
+  const o = object('box.stl', x, 125, 50);
+  o.volumes.push({
+    id: 60,
+    name: 'modifier',
+    type: 'modifier',
+    mesh: 'cube',
+    transform: IDENTITY,
+    extruder: 1,
+    filament: 0,
+  });
+  return o;
+}
+
+test('the object list shows plates, objects and parts, and selects what the 3D view selects', async ({
+  page,
+}) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0), box(60));
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toHaveAttribute('data-objects', '2');
+
+  // A double click on an object shows the objects in the Process panel, as on the desktop.
+  const tree = page.getByRole('tree', { name: 'Objects' });
+  await expect(tree).toBeHidden();
+  const view = (await plate.boundingBox())!;
+  await expect
+    .poll(async () => {
+      await page.mouse.dblclick(view.x + view.width / 2, view.y + view.height / 2);
+      return tree.isVisible();
+    })
+    .toBe(true);
+  await expect(page.getByRole('radio', { name: 'Objects' })).toHaveAttribute('aria-checked', 'true');
+  await expect(tree.getByRole('treeitem')).toHaveText(['Plate 1', /^cube\.stl/, /^box\.stl/]);
+  await expect(tree.getByRole('treeitem', { name: 'cube.stl' })).toHaveAttribute('aria-selected', 'true');
+
+  // A click selects the object in the 3D view too; its arrow shows its parts.
+  const boxRow = tree.getByRole('treeitem', { name: 'box.stl' });
+  await boxRow.click();
+  await expect(plate).toHaveAttribute('data-selected', '1');
+  await boxRow.locator('.object-list-expander').click();
+  await expect(tree.getByRole('treeitem', { name: 'modifier' })).toBeVisible();
+
+  // The search keeps what matches, with the plate and object above it.
+  const search = page.getByRole('searchbox', { name: 'Search plate, object and part.' });
+  await search.fill('modi');
+  await expect(tree.getByRole('treeitem')).toHaveText(['Plate 1', /^box\.stl/, /^modifier/]);
+  await search.fill('');
+
+  // The printable check, then a part's menu.
+  await tree.getByRole('treeitem', { name: 'cube.stl' }).getByRole('checkbox', { name: 'Printable' }).click();
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'object.printable', objects: [0], printable: false });
+  await tree.getByRole('treeitem', { name: 'modifier' }).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'modifier' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Rename', /^Delete/]);
+  await menu.getByRole('menuitem', { name: /Delete/ }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'volume.delete', object: 1, volume: 1 });
+
+  // A double click renames in place; a right click opens the 3D view's object menu.
+  await tree.getByRole('treeitem', { name: 'cube.stl' }).dblclick();
+  const name = tree.getByRole('textbox', { name: 'Rename' });
+  await name.fill('Lid');
+  await name.press('Enter');
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.rename', object: 0, name: 'Lid' });
+  await tree.getByRole('treeitem', { name: 'box.stl', level: 2 }).click({ button: 'right' });
+  await expect(
+    page.getByRole('menu', { name: 'box.stl' }).getByRole('menuitem', { name: 'Center' }),
+  ).toBeVisible();
+});
+
+test("the object list's filament column and the object menu change an object's filament", async ({
+  page,
+}) => {
+  const server = await fakeServer(page, {
+    ...PRESETS,
+    filament: {
+      ...PRESETS.filament,
+      selected: ['Generic PLA @System', 'Generic PETG @System'],
+      colors: ['#F2754E', '#2850E0'],
+    },
+  });
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await page.getByRole('radio', { name: 'Objects' }).click();
+  const tree = page.getByRole('tree', { name: 'Objects' });
+  await tree.getByRole('button', { name: /^Change Filament: Filament 1/ }).click();
+  const choices = page.getByRole('menu', { name: 'Change Filament' });
+  await expect(choices.getByRole('menuitem')).toHaveText(['Generic PLA @System', 'Generic PETG @System']);
+  await choices.getByRole('menuitem', { name: 'Generic PETG @System' }).click();
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'object.set_filament', objects: [0], filament: 2 });
+
+  await tree.getByRole('treeitem', { name: 'cube.stl' }).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'cube.stl' });
+  await menu.getByRole('menuitem', { name: 'Change Filament' }).click();
+  await menu.getByRole('menuitem', { name: 'Generic PLA @System' }).click();
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'object.set_filament', objects: [0], filament: 1 });
 });
 
 test('a long press of a finger opens the object menu', async ({ page }) => {

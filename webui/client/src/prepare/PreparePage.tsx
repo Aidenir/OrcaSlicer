@@ -28,6 +28,11 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const [sidebar, setSidebar] = useState(true);
   const state = presets.data;
   const busy = select.isPending;
+  // The filaments as the desktop's menus name them: by their presets' labels (Preset::label()).
+  const filamentNames =
+    state?.filament.selected.map(
+      (name) => state.filament.presets.find((p) => p.name === name)?.label ?? name,
+    ) ?? [];
 
   useEffect(() => {
     openProject().catch((error: unknown) => console.error('Cannot open a project:', error));
@@ -80,7 +85,13 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
           ))}
         </section>
 
-        {state && <ProcessPanel print={state.print} busy={busy} />}
+        {state && (
+          <ProcessPanel
+            print={state.print}
+            busy={busy}
+            filaments={{ names: filamentNames, colors: state.filament.colors }}
+          />
+        )}
 
         {presets.isError && <p className="sidebar-error">{presets.error.message}</p>}
         {select.isError && <p className="sidebar-error">{select.error.message}</p>}
@@ -99,6 +110,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
         <PlateArea
           bed={state.bed}
           colors={state.filament.colors}
+          filaments={filamentNames}
           sidebar={sidebar}
           onToggleSidebar={() => setSidebar((s) => !s)}
         />

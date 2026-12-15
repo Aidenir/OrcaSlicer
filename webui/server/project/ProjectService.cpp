@@ -3,6 +3,7 @@
 #include "BlobStore.hpp"
 #include "CustomGCodes.hpp"
 #include "MeshBlob.hpp"
+#include "ObjectOps.hpp"
 #include "PlateLayout.hpp"
 #include "ProjectOps.hpp"
 #include "events/EventBus.hpp"
@@ -295,7 +296,9 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                                {"type", volume_type(v->type())},
                                {"mesh", mesh == project->meshes.end() ? std::string() : mesh->second.second},
                                {"transform", matrix(v->get_matrix())},
-                               {"extruder", v->extruder_id()}});
+                               {"extruder", v->extruder_id()},
+                               // the object list's filament: the volume's own, or 0 for the object's
+                               {"filament", v->config.has("extruder") ? v->config.extruder() : 0}});
         }
         json instances = json::array();
         for (size_t i = 0; i < object->instances.size(); ++i) {
@@ -313,6 +316,7 @@ std::optional<json> ProjectService::scene(const std::string& id) const
         objects.push_back({{"id", object->id().id},
                            {"name", object->name},
                            {"auto_drop", object->auto_drop},
+                           {"filament", object_filament(*object)},
                            {"cut", object->is_cut()},
                            // ObjectList::is_splittable(true): Split to objects applies
                            {"splittable", object->volumes.size() > 1 || (!object->volumes.empty() && object->volumes.front()->is_splittable())},

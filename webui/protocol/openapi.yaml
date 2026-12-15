@@ -954,12 +954,15 @@ components:
                 type: string
     ModelObject:
       type: object
-      required: [id, name, auto_drop, cut, splittable, volumes, instances]
+      required: [id, name, auto_drop, filament, cut, splittable, volumes, instances]
       properties:
         id:
           type: integer
         name:
           type: string
+        filament:
+          description: The filament the object prints with, from 1 (the object list's Fila. column).
+          type: integer
         auto_drop:
           description: Whether the object drops to the bed by itself (the desktop's Auto Drop).
           type: boolean
@@ -973,7 +976,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, name, type, mesh, transform, extruder]
+            required: [id, name, type, mesh, transform, extruder, filament]
             properties:
               id:
                 type: integer
@@ -997,6 +1000,9 @@ components:
                 $ref: "#/components/schemas/Matrix4"
               extruder:
                 description: The filament it prints with, from 1; 0 or less when it inherits the object's.
+                type: integer
+              filament:
+                description: Its own filament, from 1, or 0 when it has none and follows the object's.
                 type: integer
         instances:
           type: array
@@ -1446,6 +1452,10 @@ components:
         - $ref: "#/components/schemas/AddPlateOp"
         - $ref: "#/components/schemas/DeletePlateOp"
         - $ref: "#/components/schemas/TransformInstancesOp"
+        - $ref: "#/components/schemas/SetObjectFilamentOp"
+        - $ref: "#/components/schemas/SetVolumeFilamentOp"
+        - $ref: "#/components/schemas/RenameVolumeOp"
+        - $ref: "#/components/schemas/DeleteVolumeOp"
       discriminator:
         propertyName: op
         mapping:
@@ -1467,6 +1477,10 @@ components:
           plate.add: "#/components/schemas/AddPlateOp"
           plate.delete: "#/components/schemas/DeletePlateOp"
           instances.transform: "#/components/schemas/TransformInstancesOp"
+          object.set_filament: "#/components/schemas/SetObjectFilamentOp"
+          volume.set_filament: "#/components/schemas/SetVolumeFilamentOp"
+          volume.rename: "#/components/schemas/RenameVolumeOp"
+          volume.delete: "#/components/schemas/DeleteVolumeOp"
     DeleteObjectsOp:
       description: Delete.
       type: object
@@ -1738,6 +1752,78 @@ components:
                 maxItems: 16
                 items:
                   type: number
+    SetObjectFilamentOp:
+      description: Change Filament of the objects. Their parts' own filaments are cleared, so they follow it.
+      type: object
+      required: [op, objects, filament]
+      properties:
+        op:
+          type: string
+          enum: [object.set_filament]
+        objects:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+        filament:
+          description: From 1 to the number of filaments (0 is taken as 1).
+          type: integer
+          minimum: 0
+    SetVolumeFilamentOp:
+      description: >
+        Change Filament of an object's parts and modifiers, by their index in its volumes. Other volumes (negative
+        parts, support blockers and enforcers) have no filament and are left as they are.
+      type: object
+      required: [op, object, volumes, filament]
+      properties:
+        op:
+          type: string
+          enum: [volume.set_filament]
+        object:
+          type: integer
+          minimum: 0
+        volumes:
+          type: array
+          minItems: 1
+          items:
+            type: integer
+            minimum: 0
+        filament:
+          description: From 1 to the number of filaments, or 0 for "Default", the object's.
+          type: integer
+          minimum: 0
+    RenameVolumeOp:
+      description: Rename of a part or other volume. The name is not empty and holds none of <>:/\|?*".
+      type: object
+      required: [op, object, volume, name]
+      properties:
+        op:
+          type: string
+          enum: [volume.rename]
+        object:
+          type: integer
+          minimum: 0
+        volume:
+          type: integer
+          minimum: 0
+        name:
+          type: string
+    DeleteVolumeOp:
+      description: >
+        Delete of a part or other volume; the object then drops back onto the bed. Refused for the last solid part
+        and for parts of a cut object.
+      type: object
+      required: [op, object, volume]
+      properties:
+        op:
+          type: string
+          enum: [volume.delete]
+        object:
+          type: integer
+          minimum: 0
+        volume:
+          type: integer
+          minimum: 0
     PrinterCatalog:
       type: object
       required: [vendors]

@@ -144,9 +144,38 @@ struct TransformInstances
     Kind              kind = Kind::Move;
 };
 
+// "object.set_filament": Change Filament of the objects (1 to the number of filaments); their parts
+// follow the object.
+struct SetObjectFilament
+{
+    std::vector<size_t> objects;
+    int                 filament = 1;
+};
+// "volume.set_filament": Change Filament of an object's parts and modifiers; 0 is "Default", the
+// object's filament.
+struct SetVolumeFilament
+{
+    size_t              object = 0;
+    std::vector<size_t> volumes;
+    int                 filament = 0;
+};
+// "volume.rename": Rename of a part, modifier or other volume, by its index in the object's volumes.
+struct RenameVolume
+{
+    size_t      object = 0;
+    size_t      volume = 0;
+    std::string name;
+};
+// "volume.delete": Delete of a part, modifier or other volume.
+struct DeleteVolume
+{
+    size_t object = 0;
+    size_t volume = 0;
+};
 using ProjectOp = std::variant<DeleteObjects, CloneObjects, CenterObjects, DropObjects, MirrorObjects, TransformInstance,
                                ArrangeObjects, MoveToPlate, OrientObjects, SetInstances, SplitObject, SetPrintable, SetAutoDrop,
-                               RenameObject, AddPlate, DeletePlate, TransformInstances>;
+                               RenameObject, AddPlate, DeletePlate, TransformInstances, SetObjectFilament, SetVolumeFilament,
+                               RenameVolume, DeleteVolume>;
 
 // The undo step an op makes, named as the desktop names its snapshot.
 std::string op_name(const ProjectOp& op);

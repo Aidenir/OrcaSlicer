@@ -314,19 +314,136 @@
   margin-left: auto;
 }
 
-.process-objects {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.object-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.process-object {
+/* Plater's search bar over the list: a search icon and the field, in a box that lights up on focus. */
+.object-list-search {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 28px;
-  padding: 0 4px;
-  border-bottom: 1px solid var(--orca-separator);
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #cecece;
+}
+
+.object-list-search:focus-within {
+  border-color: var(--orca-accent);
+}
+
+.object-list-search input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--orca-text);
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+/* ObjectList's columns: the name, the printable check and the filament (Fila.). */
+.object-list-tree {
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.object-list-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 24px 36px;
+  gap: 4px;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 4px 0 calc((var(--level, 1) - 1) * 16px + 4px);
+  font-size: 13px;
+  cursor: default;
+  user-select: none;
+}
+
+.object-list-row[aria-level='2'] {
+  --level: 2;
+}
+
+.object-list-row[aria-level='3'] {
+  --level: 3;
+}
+
+.object-list-row:hover {
+  background: var(--orca-dropdown-focused-bg);
+}
+
+.object-list-row[aria-selected='true'] {
+  background: var(--orca-dropdown-checked-bg);
+}
+
+.object-list-plate {
+  grid-template-columns: 16px minmax(0, 1fr);
+  font-weight: 700;
+}
+
+.object-list-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.object-list-edit {
+  min-width: 0;
+  font: inherit;
+  border: 1px solid var(--orca-accent);
+}
+
+.object-list-expander {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.object-list-expander::before {
+  display: block;
+  width: 6px;
+  height: 6px;
+  margin: 4px 0 0 4px;
+  content: '';
+  border-right: 1.5px solid currentcolor;
+  border-bottom: 1.5px solid currentcolor;
+  transform: rotate(-45deg);
+  transition: transform 0.1s;
+}
+
+.object-list-expander[data-open]::before {
+  transform: translate(1px, -1px) rotate(45deg);
+}
+
+.object-list-printable,
+.object-list-filament {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+}
+
+button.object-list-printable,
+button.object-list-filament {
+  cursor: pointer;
+}
+
+.object-list-filament .filament-swatch {
+  width: 20px;
+  height: 18px;
+}
+
+.object-list-default {
+  font-size: 11px;
+  color: var(--orca-text-dim);
 }
 
 .settings-dialog {

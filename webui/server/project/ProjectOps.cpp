@@ -373,6 +373,106 @@ OpResult set_printable(const SetPrintable& op, Model& model, std::string& error)
     return result;
 }
 
+// Operations/ObjectOps.cpp, rename_refusal()
+bool valid_name(const std::string& name, std::string& error)
+{
+    if (name.empty())
+        error = "The name cannot be empty.";
+    else if (name.find_first_of("<>:/\\|?*\"") != std::string::npos)
+        error = "Invalid name, the following characters are not allowed: <>:/\\|?*\"";
+    return error.empty();
+}
+
+// The number of filaments the project prints with, the highest a filament can be.
+int filament_count(const DynamicPrintConfig& config)
+{
+    const auto* colours = config.option<ConfigOptionStrings>("filament_colour");
+    return colours ? int(colours->size()) : 1;
+}
+
+bool check_volume(const Model& model, size_t object, size_t volume, std::string& error)
+{
+    if (object >= model.objects.size())
+        error = "No object " + std::to_string(object) + ".";
+    else if (volume >= model.objects[object]->volumes.size())
+        error = "Object " + std::to_string(object) + " has no volume " + std::to_string(volume) + ".";
+    return error.empty();
+}
+
+OpResult change_object_filament(const SetObjectFilament& op, Model& model, const DynamicPrintConfig& config, std::string& error)
+{
+    if (!check_objects(model, op.objects, error))
+        return OpResult::Refused;
+    if (op.filament < 0 || op.filament > filament_count(config)) {
+        error = "There is no filament " + std::to_string(op.filament) + ".";
+        return OpResult::Refused;
+    }
+    OpResult result = OpResult::Unchanged;
+    for (size_t o : op.objects) {
+        ModelObject& object = *model.objects[o];
+        const auto   before = [&object] {
+            std::vector<int> ids{object.config.has("extruder") ? object.config.extruder() : -1};
+            for (const ModelVolume* v : object.volumes)
+                ids.push_back(v->config.has("extruder") ? v->config.extruder() : -1);
+            return ids;
+        };
+        const std::vector<int> was = before();
+        set_object_filament(object, op.filament);
+        if (before() != was)
+            result = OpResult::Changed;
+    }
+    return result;
+}
+
+OpResult change_volume_filament(const SetVolumeFilament& op, Model& model, const DynamicPrintConfig& config, std::string& error)
+{
+    for (size_t v : op.volumes)
+        if (!check_volume(model, op.object, v, error))
+            return OpResult::Refused;
+    if (op.volumes.empty()) {
+        error = "Name at least one volume.";
+        return OpResult::Refused;
+    }
+    if (op.filament < 0 || op.filament > filament_count(config)) {
+        error = "There is no filament " + std::to_string(op.filament) + ".";
+        return OpResult::Refused;
+    }
+    ModelObject& object = *model.objects[op.object];
+    OpResult     result = OpResult::Unchanged;
+    for (size_t v : op.volumes) {
+        const ModelConfig& vc  = object.volumes[v]->config;
+        const int          was = vc.has("extruder") ? vc.extruder() : -1;
+        // A volume without a filament (a negative part, a blocker) is left as the desktop leaves it.
+        if (set_volume_filament(object, v, op.filament) && was != vc.extruder())
+            result = OpResult::Changed;
+    }
+    return result;
+}
+
+OpResult rename_volume(const RenameVolume& op, Model& model, std::string& error)
+{
+    if (!check_volume(model, op.object, op.volume, error) || !valid_name(op.name, error))
+        return OpResult::Refused;
+    ModelVolume& volume = *model.objects[op.object]->volumes[op.volume];
+    if (volume.name == op.name)
+        return OpResult::Unchanged;
+    volume.name = op.name;
+    return OpResult::Changed;
+}
+
+OpResult delete_part(const DeleteVolume& op, Model& model, std::string& error)
+{
+    if (!check_volume(model, op.object, op.volume, error))
+        return OpResult::Refused;
+    ModelObject& object = *model.objects[op.object];
+    if (!delete_volume(object, op.volume, error))
+        return OpResult::Refused;
+    // Plater::changed_object(): "recenter and re - align to Z = 0"
+    object.invalidate_bounding_box();
+    object.ensure_on_bed(true);
+    return OpResult::Changed;
+}
+
 OpResult set_auto_drop(const SetAutoDrop& op, Model& model, std::string& error)
 {
     if (!check_objects(model, op.objects, error))
@@ -399,15 +499,8 @@ OpResult rename_object(const RenameObject& op, Model& model, std::string& error)
         error = "No object " + std::to_string(op.object) + ".";
         return OpResult::Refused;
     }
-    // Operations/ObjectOps.cpp, rename_refusal()
-    if (op.name.empty()) {
-        error = "The name cannot be empty.";
+    if (!valid_name(op.name, error))
         return OpResult::Refused;
-    }
-    if (op.name.find_first_of("<>:/\\|?*\"") != std::string::npos) {
-        error = "Invalid name, the following characters are not allowed: <>:/\\|?*\"";
-        return OpResult::Refused;
-    }
     if (model.objects[op.object]->name == op.name)
         return OpResult::Unchanged;
     model.objects[op.object]->name = op.name;
@@ -697,6 +790,39 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
             if (error.empty())
                 return op;
         }
+    } else if (name == "object.set_filament") {
+        SetObjectFilament op;
+        if (read_objects(body, op.objects, error) && read_int(body, "filament", op.filament, true, error))
+            return op;
+    } else if (name == "volume.set_filament") {
+        SetVolumeFilament op;
+        int               object = -1;
+        const auto        volumes = body.find("volumes");
+        if (read_int(body, "object", object, true, error) && read_int(body, "filament", op.filament, true, error)) {
+            if (object < 0)
+                error = "Objects are numbered from 0.";
+            else if (volumes == body.end() || !volumes->is_array() || volumes->empty() ||
+                     !std::all_of(volumes->begin(), volumes->end(), [](const json& v) { return v.is_number_integer() && v.get<long long>() >= 0; }))
+                error = "\"volumes\" is a list of the object's volumes, numbered from 0.";
+            else {
+                op.object = size_t(object);
+                for (const json& v : *volumes)
+                    op.volumes.push_back(v.get<size_t>());
+                return op;
+            }
+        }
+    } else if (name == "volume.rename" || name == "volume.delete") {
+        int object = -1, volume = -1;
+        if (read_int(body, "object", object, true, error) && read_int(body, "volume", volume, true, error)) {
+            if (object < 0 || volume < 0)
+                error = "Objects and volumes are numbered from 0.";
+            else if (name == "volume.delete")
+                return DeleteVolume{size_t(object), size_t(volume)};
+            else if (!body.contains("name") || !body["name"].is_string())
+                error = "\"name\" is the volume's new name.";
+            else
+                return RenameVolume{size_t(object), size_t(volume), body["name"].get<std::string>()};
+        }
     } else if (name == "plate.add") {
         return AddPlate{};
     } else if (name == "plate.delete") {
@@ -735,6 +861,10 @@ OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicP
         OpResult operator()(const AddPlate&) { return add_plate(model, plates, config, error); }
         OpResult operator()(const DeletePlate& op) { return delete_plate(op, model, plates, config, error); }
         OpResult operator()(const TransformInstances& op) { return transform_instances(op, model, error); }
+        OpResult operator()(const SetObjectFilament& op) { return change_object_filament(op, model, config, error); }
+        OpResult operator()(const SetVolumeFilament& op) { return change_volume_filament(op, model, config, error); }
+        OpResult operator()(const RenameVolume& op) { return rename_volume(op, model, error); }
+        OpResult operator()(const DeleteVolume& op) { return delete_part(op, model, error); }
     };
     return std::visit(Visitor{model, plates, config, error}, op);
 }
@@ -772,6 +902,10 @@ std::string op_name(const ProjectOp& op)
             }
             return "";
         }
+        std::string operator()(const SetObjectFilament&) const { return "Change Filaments"; }
+        std::string operator()(const SetVolumeFilament&) const { return "Change Filaments"; }
+        std::string operator()(const RenameVolume&) const { return "Rename Part"; }
+        std::string operator()(const DeleteVolume&) const { return "Delete part"; }
     };
     return std::visit(Visitor{}, op);
 }

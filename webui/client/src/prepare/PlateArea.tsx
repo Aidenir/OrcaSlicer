@@ -17,8 +17,10 @@ import { Icon } from '../ui/Icon';
 import type { IconName } from '../ui/icons.gen';
 import { CloneDialog } from './CloneDialog';
 import { InstancesDialog, KeepZDialog, RenameDialog } from './ObjectDialogs';
+import { changeFilament } from './filamentMenu';
 import { PlateList } from './PlateList';
 import { PlateView } from './PlateView';
+import { usePrepareSelection } from './selection';
 import type { Bed, Gizmo, InstanceMatrix, Pick, PlateAction } from './sceneView';
 
 // What the desktop's "Add" dialog offers (Plater::priv::load_files and its file filters).
@@ -29,13 +31,6 @@ const MAX_PLATES = 36;
 const ON_BED = 0.001;
 const CENTRED = 1e-4;
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
-
-interface Menu {
-  x: number;
-  y: number;
-  /** The objects it acts on; empty for the plate's menu. */
-  objects: number[];
-}
 
 /** The plate an object is on, by its first instance as the desktop counts it, or `current`. */
 function plateOf(object: ModelObject, current: number): number {
@@ -88,11 +83,14 @@ function canCenter(
 export function PlateArea({
   bed,
   colors,
+  filaments,
   sidebar,
   onToggleSidebar,
 }: {
   bed: Bed;
   colors: readonly string[];
+  /** The filaments' preset names, by slot, for Change Filament. */
+  filaments: readonly string[];
   /** Whether the sidebar shows; the button at the canvas's top left collapses and expands it. */
   sidebar: boolean;
   onToggleSidebar(): void;
@@ -104,8 +102,11 @@ export function PlateArea({
   const project = useProject();
   const importFiles = useImportFiles();
   const projectOp = useProjectOp();
-  const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
-  const [menu, setMenu] = useState<Menu>();
+  const selection = usePrepareSelection((s) => s.objects);
+  const setSelection = usePrepareSelection((s) => s.select);
+  const menu = usePrepareSelection((s) => s.menu);
+  const setMenu = usePrepareSelection((s) => s.setMenu);
+  const setObjectsMode = usePrepareSelection((s) => s.setObjectsMode);
   const [cloning, setCloning] = useState<number[]>();
   // The object whose number of instances, or name, a dialog asks for, and the one whose split asks
   // whether to keep the pieces' height.
@@ -171,7 +172,7 @@ export function PlateArea({
         () => setSelection(new Set()),
         () => setSplitting(object),
       ),
-    [run],
+    [run, setSelection],
   );
 
   // Plater::priv::can_increase_instances() and can_decrease_instances(): one object, not cut, and
@@ -193,7 +194,7 @@ export function PlateArea({
       if (indices.length > 0)
         run({ op: 'object.delete', objects: [...indices] }, () => setSelection(new Set()));
     },
-    [run],
+    [run, setSelection],
   );
 
   const onPick = useCallback(
@@ -210,7 +211,7 @@ export function PlateArea({
         return next;
       });
     },
-    [setPlate],
+    [setPlate, setMenu, setSelection],
   );
 
   // PartPlate::render_icons()'s buttons, each of which first makes its plate the current one.
@@ -238,6 +239,7 @@ export function PlateArea({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (e.defaultPrevented) return;
       if (target?.closest('input, select, textarea, [contenteditable], dialog, [role="menu"]')) return;
       if (e.key === 'Delete' || e.key === 'Backspace') remove(selected);
       // GLCanvas3D::on_char(): + and − add and remove an instance of the selected object.
@@ -256,7 +258,7 @@ export function PlateArea({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [remove, selected, objects, canAddInstance, canRemoveInstance, setInstances, toggleGizmo]);
+  }, [remove, selected, objects, canAddInstance, canRemoveInstance, setInstances, toggleGizmo, setSelection]);
 
   const load = (files: FileList | null) => {
     if (files && files.length > 0) importFiles.mutate(Array.from(files));
@@ -376,6 +378,9 @@ export function PlateArea({
         onSelect: () => remove(targets),
       },
       'separator',
+      ...changeFilament(t, { names: filaments, colors }, targets.length, false, (filament) =>
+        run({ op: 'object.set_filament', objects: targets, filament }),
+      ),
       // MenuFactory::append_menu_item_printable() and append_menu_item_auto_drop()
       {
         label: t('Printable'),
@@ -453,6 +458,8 @@ export function PlateArea({
         colors={colors}
         selected={selectedSet}
         onPick={onPick}
+        // GLCanvas3D: a double click on an object switches the Process panel to it, elsewhere back.
+        onDoublePick={(pick) => setObjectsMode(pick.object !== undefined)}
         onContextMenu={onContextMenu}
         onPlateAction={onPlateAction}
         gizmo={shownGizmo}

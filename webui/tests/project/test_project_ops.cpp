@@ -1,6 +1,10 @@
 #include "project_test_utils.hpp"
+#include "project/ObjectOps.hpp"
 #include "project/PlateLayout.hpp"
 #include "project/ProjectOps.hpp"
+
+#include "libslic3r/Model.hpp"
+#include "libslic3r/PrintConfig.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -494,4 +498,91 @@ TEST_CASE("Undo returns to the state before each change, and Redo makes it again
     now = scene(server, id);
     REQUIRE(now["objects"].size() == 1);
     CHECK_FALSE(now["objects"][0]["volumes"][0]["mesh"].get<std::string>().empty());
+}
+
+namespace {
+
+// A 20 mm cube with a second part beside it and a modifier, on a model of its own.
+Model two_parts()
+{
+    Model model = Model::read_from_file(std::string(ORCA_TEST_DATA_DIR) + "/20mm_cube.obj");
+    ModelObject& object = *model.objects.front();
+    object.add_volume(*object.volumes.front())->translate(Vec3d(25, 0, 0));
+    object.volumes[1]->name = "second";
+    object.add_volume(*object.volumes.front(), ModelVolumeType::PARAMETER_MODIFIER)->name = "modifier";
+    object.invalidate_bounding_box();
+    return model;
+}
+
+// A printer that prints with two filaments.
+DynamicPrintConfig two_filaments()
+{
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    config.set_key_value("filament_colour", new ConfigOptionStrings{"#FF0000", "#00FF00"});
+    return config;
+}
+
+Web::OpResult apply_to(Model& model, const json& body, std::string& error)
+{
+    error.clear();
+    const auto op = Web::parse_op(body, error);
+    INFO(body.dump() << ": " << error);
+    REQUIRE(op);
+    int plates = 1;
+    return Web::apply_op(*op, model, plates, two_filaments(), error);
+}
+
+} // namespace
+
+TEST_CASE("Change Filament sets an object's filament, which its parts then follow", "[ProjectOps]")
+{
+    Model             model = two_parts();
+    ModelObject&      object = *model.objects.front();
+    std::string       error;
+    // A part's own filament; then the object's clears it.
+    CHECK(apply_to(model, {{"op", "volume.set_filament"}, {"object", 0}, {"volumes", {1}}, {"filament", 2}}, error) == Web::OpResult::Changed);
+    CHECK(object.volumes[1]->extruder_id() == 2);
+    CHECK(apply_to(model, {{"op", "volume.set_filament"}, {"object", 0}, {"volumes", {1}}, {"filament", 2}}, error) == Web::OpResult::Unchanged);
+    CHECK(apply_to(model, {{"op", "object.set_filament"}, {"objects", {0}}, {"filament", 2}}, error) == Web::OpResult::Changed);
+    CHECK(object.config.extruder() == 2);
+    CHECK_FALSE(object.volumes[1]->config.has("extruder"));
+    CHECK(Web::object_filament(object) == 2);
+    // "Default" of a part is the object's filament; of a modifier, none of its own.
+    CHECK(apply_to(model, {{"op", "volume.set_filament"}, {"object", 0}, {"volumes", {0, 2}}, {"filament", 0}}, error) == Web::OpResult::Changed);
+    CHECK(object.volumes[0]->config.extruder() == 2);
+    CHECK(object.volumes[2]->config.extruder() == 0);
+    // There are two filaments.
+    CHECK(apply_to(model, {{"op", "object.set_filament"}, {"objects", {0}}, {"filament", 3}}, error) == Web::OpResult::Refused);
+    CHECK(apply_to(model, {{"op", "volume.set_filament"}, {"object", 0}, {"volumes", {3}}, {"filament", 1}}, error) == Web::OpResult::Refused);
+}
+
+TEST_CASE("Parts are renamed and deleted, but not the last solid one", "[ProjectOps]")
+{
+    Model        model  = two_parts();
+    ModelObject& object = *model.objects.front();
+    std::string  error;
+    CHECK(apply_to(model, {{"op", "volume.rename"}, {"object", 0}, {"volume", 1}, {"name", "Lid"}}, error) == Web::OpResult::Changed);
+    CHECK(object.volumes[1]->name == "Lid");
+    CHECK(apply_to(model, {{"op", "volume.rename"}, {"object", 0}, {"volume", 1}, {"name", "a|b"}}, error) == Web::OpResult::Refused);
+
+    // The modifier, then the second part; the first is the last solid one.
+    CHECK(apply_to(model, {{"op", "volume.delete"}, {"object", 0}, {"volume", 2}}, error) == Web::OpResult::Changed);
+    CHECK(apply_to(model, {{"op", "volume.delete"}, {"object", 0}, {"volume", 1}}, error) == Web::OpResult::Changed);
+    REQUIRE(object.volumes.size() == 1);
+    CHECK(object.raw_mesh_bounding_box().size().x() == Approx(20));
+    CHECK(apply_to(model, {{"op", "volume.delete"}, {"object", 0}, {"volume", 0}}, error) == Web::OpResult::Refused);
+    CHECK(error == "Deleting the last solid part is not allowed.");
+    CHECK(object.volumes.size() == 1);
+}
+
+TEST_CASE("The scene gives each object's and part's filament for the object list", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    const json        object = scene(server, id)["objects"][0];
+    CHECK(object["filament"] == 1);
+    CHECK(object["volumes"][0]["filament"] == 0);
+    std::string error;
+    CHECK_FALSE(Web::parse_op(json{{"op", "volume.set_filament"}, {"object", 0}, {"filament", 1}}, error));
+    CHECK_FALSE(Web::parse_op(json{{"op", "volume.delete"}, {"object", 0}}, error));
 }

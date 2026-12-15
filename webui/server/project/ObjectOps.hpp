@@ -66,4 +66,16 @@ enum class SplitResult {
 // asked when a piece floats and the object drops to the bed by itself.
 SplitResult split_object(Model& model, size_t object, std::optional<bool> keep_z);
 
+// Change Filament of an object: its filament (1 for 0), which its parts then follow
+// (ObjectList::set_extruder_for_items()).
+void set_object_filament(ModelObject& object, int extruder);
+// Change Filament of a part or modifier: 0 is the object's filament for a part, and "Default" for a
+// modifier. Returns false for a volume that has no filament (a negative part, a support blocker…).
+bool set_volume_filament(ModelObject& object, size_t volume, int extruder);
+// The filament the object list shows on an object's row.
+int object_filament(const ModelObject& object);
+// Delete of a part, modifier or other volume (ObjectList::del_subobject_from_object()). The last solid
+// part cannot go, nor a part of a cut object; then `error` says why and nothing changed.
+bool delete_volume(ModelObject& object, size_t volume, std::string& error);
+
 }} // namespace Slic3r::Web

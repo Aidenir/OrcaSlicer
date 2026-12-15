@@ -1,13 +1,15 @@
 import { useState } from 'react';
 
 import type { PresetState } from '../api/presets';
-import { useProject } from '../api/projects';
 import { useT } from '../i18n/store';
 import { SettingsTabs } from '../settings/SettingsTabs';
 import { Icon } from '../ui/Icon';
 import { ModeSwitch, SwitchButton, type Mode } from '../ui/Switches';
+import type { Filaments } from './filamentMenu';
+import { ObjectList } from './ObjectList';
 import { PresetActions } from './PresetActions';
 import { PresetCombo } from './PresetCombo';
+import { usePrepareSelection } from './selection';
 import { usePresetSwitch } from './usePresetSwitch';
 
 const MODE_KEY = 'orca.settingsMode';
@@ -19,14 +21,22 @@ function savedMode(): Mode {
 
 /**
  * The desktop sidebar's Process panel (ParamsPanel): its title bar with the Global/Objects switch and
- * the settings mode, then the process preset and its settings pages, or in Objects mode the objects
- * whose settings can be set apart.
+ * the settings mode, then the process preset and its settings pages, or in Objects mode the object
+ * list.
  */
-export function ProcessPanel({ print, busy }: { print: PresetState['print']; busy: boolean }) {
+export function ProcessPanel({
+  print,
+  busy,
+  filaments,
+}: {
+  print: PresetState['print'];
+  busy: boolean;
+  filaments: Filaments;
+}) {
   const { t } = useT();
   const select = usePresetSwitch('print', print);
-  const project = useProject();
-  const [objects, setObjects] = useState(false);
+  const objects = usePrepareSelection((s) => s.objectsMode);
+  const setObjects = usePrepareSelection((s) => s.setObjectsMode);
   const [mode, setMode] = useState<Mode>(savedMode);
   const changeMode = (next: Mode) => {
     localStorage.setItem(MODE_KEY, next);
@@ -47,14 +57,7 @@ export function ProcessPanel({ print, busy }: { print: PresetState['print']; bus
         <ModeSwitch value={mode} onChange={changeMode} />
       </header>
       {objects ? (
-        <ul className="process-objects" aria-label={t('Objects')}>
-          {(project.data?.objects ?? []).map((object) => (
-            <li key={object.id} className="process-object">
-              <Icon name="obj_printable" size={16} />
-              <span>{object.name}</span>
-            </li>
-          ))}
-        </ul>
+        <ObjectList filaments={filaments} />
       ) : (
         <>
           <div className="preset-row">

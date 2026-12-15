@@ -166,6 +166,8 @@ function matrix(values: readonly number[]): THREE.Matrix4 {
 export class SceneView {
   /** Called on a click or tap. */
   onPick: (pick: Pick) => void = () => {};
+  /** A double click: on an object, the desktop shows its settings; elsewhere, the global ones. */
+  onDoublePick: (pick: Pick) => void = () => {};
   /** Called on a right click, or a long press of a finger, with where it happened in the page. */
   onContextMenu: (pick: Pick, x: number, y: number) => void = () => {};
   /** Called when a gizmo's drag ends, or a face is laid on the bed, with the instances' new matrices. */
@@ -236,6 +238,9 @@ export class SceneView {
     canvas.addEventListener('pointercancel', this.cancelLongPress);
     canvas.addEventListener('pointerleave', this.pointerLeave);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('dblclick', (e) => {
+      if (!this.transform.dragging) this.onDoublePick(this.pick(e));
+    });
     this.resize = new ResizeObserver(() => this.layout());
     this.resize.observe(host);
     this.layout();

@@ -23,6 +23,7 @@ interface PlateViewProps {
   /** The selected objects' indices. */
   selected: ReadonlySet<number>;
   onPick(pick: Pick): void;
+  onDoublePick(pick: Pick): void;
   /** A right click or a long press, at (x, y) in the page. */
   onContextMenu(pick: Pick, x: number, y: number): void;
   /** A click of one of the buttons beside a plate. */
@@ -52,6 +53,7 @@ export function PlateView({
   colors,
   selected,
   onPick,
+  onDoublePick,
   onContextMenu,
   onPlateAction,
   gizmo,
@@ -91,6 +93,7 @@ export function PlateView({
   useEffect(() => {
     if (!view.current) return;
     view.current.onPick = onPick;
+    view.current.onDoublePick = onDoublePick;
     view.current.onContextMenu = onContextMenu;
     view.current.onPlateAction = onPlateAction;
     view.current.onPlateHover = (h) => setHovered(h?.action);
@@ -100,7 +103,7 @@ export function PlateView({
         if (!ok) v?.cancelPreview();
       });
     };
-  }, [onPick, onContextMenu, onPlateAction, onTransform]);
+  }, [onPick, onDoublePick, onContextMenu, onPlateAction, onTransform]);
 
   useEffect(() => {
     view.current?.setGizmo(gizmo);
