@@ -247,7 +247,7 @@ test('imports models, slices the plate and downloads its G-code', async ({ page 
   await expect(info).toContainText('4.53');
   await expect(slice).toBeEnabled();
 
-  // The print button's mode is "Export G-code file" while printing waits for the Device tab.
+  // The print button's mode is "Export G-code file" by default.
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export G-code file' }).click();
   expect((await download).suggestedFilename()).toBe('cube_plate_1.gcode');
@@ -269,7 +269,7 @@ test('chooses what the slice and print buttons do from their menus', async ({ pa
 
   await page.getByRole('group', { name: 'Print plate' }).getByRole('button', { name: 'Options' }).click();
   const printing = page.getByRole('menu', { name: 'Print plate' });
-  await expect(printing.getByRole('menuitemradio', { name: 'Print plate' })).toBeDisabled();
+  await expect(printing.getByRole('menuitemradio', { name: 'Print plate' })).toBeEnabled();
   await expect(printing.getByRole('menuitemradio', { name: 'Export G-code file' })).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(printing).toBeHidden();
@@ -739,4 +739,67 @@ test('a long press of a finger opens the object menu', async ({ page }) => {
     })
     .toBe(true);
   await expect(menu.getByRole('menuitem', { name: 'Center' })).toBeVisible();
+});
+
+test('reviews a plate, refuses changed slices and queues all reviewed plates together', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  const first = { plate: 0, name: 'cube.gcode', time: 120, slice_id: 'first', warnings: [] };
+  const second = { ...first, plate: 1, name: 'second.gcode', slice_id: 'second' };
+  const submissions: unknown[] = [];
+  let ready = false;
+  await page.route('**/api/v1/projects/1/print-plan', (route) => {
+    const { plate } = route.request().postDataJSON() as { plate: number | null };
+    return route.fulfill({
+      json: {
+        plate,
+        printer: 'MyKlipper',
+        queue: 'Workshop',
+        revision: 1,
+        items:
+          plate === null
+            ? [first, ready ? second : { plate: 1, issue: 'Slice this plate before printing.' }]
+            : [first],
+      },
+    });
+  });
+  await page.route('**/api/v1/projects/1/print', (route) => {
+    submissions.push(route.request().postDataJSON());
+    return ready
+      ? route.fulfill({ status: 202, json: { job: '8' } })
+      : route.fulfill({ status: 409, json: { error: 'print_refused', message: 'Slice changed.' } });
+  });
+  await page.route('**/api/v1/jobs/8', (route) =>
+    route.fulfill({ json: job('done', 100, '', { id: '8', kind: 'print' }) }),
+  );
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  const select = async (name: string) => {
+    await group.getByRole('button', { name: 'Options' }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+    await group.getByRole('button', { name, exact: true }).click();
+  };
+  const dialog = page.getByRole('dialog');
+  const confirm = dialog.getByRole('button', { name: 'Queue print' });
+  await select('Print plate');
+  await expect(confirm).toBeEnabled();
+  expect(submissions).toEqual([]);
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Slice changed.');
+  await dialog.getByText('Close').click();
+  await select('Print all');
+  await expect(confirm).toBeDisabled();
+  await expect(dialog.getByRole('alert')).toHaveText('Slice this plate before printing.');
+  await dialog.getByText('Close').click();
+  ready = true;
+  await group.getByRole('button', { name: 'Print all', exact: true }).click();
+  await expect(confirm).toBeEnabled();
+  await page.screenshot({ path: 'test-results/print-all.png' });
+  await confirm.click();
+  await expect(dialog.getByRole('status')).toHaveText('Batch queued for printing.');
+  expect(submissions).toEqual([
+    expect.objectContaining({ plate: 0, items: [first] }),
+    expect.objectContaining({ plate: null, items: [first, second] }),
+  ]);
 });

@@ -108,6 +108,7 @@ int main(int argc, char** argv)
             "Address and port to listen on. Use 0.0.0.0:8080 to accept other machines; "
             "the server has no login yet, so do that only on a network you trust.")
         ("datadir", po::value<std::string>(), "User data directory: presets, projects, settings. Default: the per-user config directory's OrcaSlicer-web.")
+        ("print-queue", po::value<std::string>(), "Existing directory watched by a local print service. Disabled by default.")
         ("resources", po::value<std::string>(), "OrcaSlicer resources directory (profiles, printers, images).")
         ("www", po::value<std::string>(), "Directory of the built web client to serve. Default: www beside the binary.")
         ("http-threads", po::value<int>()->default_value(2), "Threads for HTTP I/O.")
@@ -187,7 +188,16 @@ int main(int argc, char** argv)
 
     Web::BlobStore      blobs;
     Web::ProjectService projects(presets, blobs, &events);
-    Web::SliceService   slicing(projects, presets, jobs);
+    std::string print_queue;
+    if (args.count("print-queue")) {
+        const auto path = fs::canonical(fs::u8path(args["print-queue"].as<std::string>()), ec);
+        if (ec || !fs::is_directory(path, ec) || path.filename().empty()) {
+            std::cerr << "orca-server: --print-queue requires an existing queue directory." << std::endl;
+            return EXIT_FAILURE;
+        }
+        print_queue = path.u8string();
+    }
+    Web::SliceService slicing(projects, presets, jobs, print_queue);
 
     Web::HttpServer server(http);
     server.websocket("/api/v1/events", events.websocket_handler());

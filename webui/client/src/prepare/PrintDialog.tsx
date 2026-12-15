@@ -1,0 +1,148 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+
+import { api, unwrap } from '../api/client';
+import type { components } from '../api/schema.gen';
+import { useT } from '../i18n/store';
+import { gcodeWarning } from './gcodeWarning';
+import { shortTime } from './time';
+
+type PrintPlan = components['schemas']['PrintPlan'];
+
+/** Hold the reviewed plan fixed until confirmation. A newer slice needs a fresh review. */
+export function PrintDialog({
+  id,
+  plate,
+  onClose,
+}: {
+  id: string;
+  plate: number | null;
+  onClose: () => void;
+}) {
+  const { t } = useT();
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => ref.current?.showModal(), []);
+  const title = plate === null ? t('Print all') : t('Print plate');
+  const params = { path: { id } };
+  const review = useQuery({
+    queryKey: ['print-plan', id, plate],
+    queryFn: ({ signal }) =>
+      unwrap(api.POST('/api/v1/projects/{id}/print-plan', { params, body: { plate }, signal })),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  const submit = useMutation({
+    mutationFn: (body: PrintPlan) => unwrap(api.POST('/api/v1/projects/{id}/print', { params, body })),
+    retry: false,
+  });
+  const job = submit.data?.job;
+  const status = useQuery({
+    queryKey: ['print-job', job],
+    enabled: !!job,
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/jobs/{id}', { params: { path: { id: job! } }, signal })),
+    refetchInterval: (query) => (query.state.data?.state === 'running' ? 500 : false),
+    retry: 1,
+  });
+  const plan = review.data;
+  const blocked =
+    !plan?.queue || !plan.items.length || plan.items.some((item) => item.issue || !item.slice_id);
+  const error = review.error ?? submit.error ?? status.error;
+  const progress = status.data;
+  return createPortal(
+    <dialog
+      ref={ref}
+      className="printer-dialog setup-wizard print-review"
+      aria-label={title}
+      onClose={onClose}
+      onCancel={(e) => {
+        if (submit.isPending) e.preventDefault();
+      }}
+    >
+      <header className="dialog-header">
+        <h2>{title}</h2>
+      </header>
+      <div className="printer-dialog-body">
+        {review.isPending && <p>{t('Loading')}…</p>}
+        {plan && (
+          <>
+            <h3>{plan.printer}</h3>
+            {plan.queue ? (
+              <p>
+                {t('Print queue')} · {plan.queue}
+              </p>
+            ) : (
+              <p className="dialog-error" role="alert">
+                {t(
+                  'No print queue configured. Start orca-server with --print-queue and a directory watched by your print service.',
+                )}
+              </p>
+            )}
+            {!plan.items.length && <p>{t('No printable objects.')}</p>}
+            {plan.items.map((item) => (
+              <section key={item.plate}>
+                <strong>
+                  {t('Plate')} {item.plate + 1}
+                </strong>
+                {item.issue ? (
+                  <p className="dialog-error" role="alert">
+                    {t(item.issue)}
+                  </p>
+                ) : (
+                  <p>
+                    {item.name} · {shortTime(item.time ?? 0)}
+                  </p>
+                )}
+                {item.warnings?.map((warning, index) => (
+                  <p key={index} className="sliced-warning">
+                    {gcodeWarning(t, warning).text}
+                  </p>
+                ))}
+              </section>
+            ))}
+            {!blocked && submit.isIdle && (
+              <p>
+                {t(
+                  'Check the printer, loaded filaments and build plate. Your print service may start printing as soon as the batch arrives.',
+                )}
+              </p>
+            )}
+          </>
+        )}
+        {error && (
+          <p role="alert" className="dialog-error">
+            {error.message}
+          </p>
+        )}
+        {job && !error && (
+          <p role="status">
+            {progress?.state === 'done'
+              ? t('Batch queued for printing.')
+              : progress?.state === 'failed'
+                ? progress.error
+                : progress?.state === 'cancelled'
+                  ? t('Cancelled')
+                  : t('Preparing print queue') + ' ' + (progress?.percent ?? 0) + '%'}
+          </p>
+        )}
+      </div>
+      <footer className="preset-dialog-buttons">
+        <button className="preset-dialog-button" type="button" disabled={submit.isPending} onClick={onClose}>
+          {job || error || blocked ? t('Close') : t('Cancel')}
+        </button>
+        {plan && !job && !error && (
+          <button
+            className="preset-dialog-button preset-dialog-primary"
+            type="button"
+            disabled={blocked || submit.isPending}
+            onClick={() => submit.mutate(plan)}
+          >
+            {t('Queue print')}
+          </button>
+        )}
+      </footer>
+    </dialog>,
+    document.body,
+  );
+}

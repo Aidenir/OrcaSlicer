@@ -184,15 +184,15 @@ std::string safe_file_name(std::string name)
 
 } // namespace
 
-SliceService::SliceService(ProjectService& projects, PresetService& presets, JobRegistry& jobs)
-    : m_projects(projects), m_presets(presets), m_jobs(jobs)
+SliceService::SliceService(ProjectService& projects, PresetService& presets, JobRegistry& jobs, std::string print_queue)
+    : m_projects(projects), m_presets(presets), m_jobs(jobs), m_print_queue(std::move(print_queue))
 {}
 
 SliceService::~SliceService()
 {
     // The jobs' work refers to this service: let none outlive it.
     for (const json& job : m_jobs.list())
-        if (job.value("kind", std::string()) == "slice" && job.value("state", std::string()) == "running") {
+        if ((job.value("kind", std::string()) == "slice" || job.value("kind", std::string()) == "print") && job.value("state", std::string()) == "running") {
             const std::string id = job["id"].get<std::string>();
             m_jobs.cancel(id);
             m_jobs.wait(id, std::chrono::minutes(5));
@@ -370,6 +370,89 @@ std::optional<json> SliceService::gcode_lines(const std::string& project, int pl
     return json{{"total", ends.size()}, {"from", from}, {"lines", std::move(lines)}};
 }
 
+// A print confirmation describes exactly the slices the operator reviewed.
+// Null plate means every occupied printable plate, in the project's plate order.
+json SliceService::print_plan(const std::string& project, const json& plate) const
+{
+    const auto scene = m_projects.scene(project);
+    if (!scene)
+        throw std::invalid_argument("No such project.");
+    if (!plate.is_null() && (!plate.is_number_integer() || plate < 0 || plate >= (*scene)["plates"].size()))
+        throw std::invalid_argument("No such plate.");
+    std::set<int> occupied;
+    for (const auto& object : (*scene)["objects"])
+        for (const auto& instance : object["instances"])
+            if (instance["printable"] == true && instance["plate"] >= 0)
+                occupied.insert(instance["plate"].get<int>());
+
+    json items = json::array();
+    for (int index : occupied) {
+        if (!plate.is_null() && plate != index)
+            continue;
+        const auto summary = result(project, index);
+        json item = {{"plate", index}};
+        if (summary["state"] != "done" || summary["stale"] == true)
+            item["issue"] = "Slice this plate before printing.";
+        else if (summary["printable"] != true)
+            item["issue"] = "Resolve the slicing errors before printing.";
+        else {
+            item["slice_id"] = summary["slice_id"];
+            item["name"] = summary["gcode_name"];
+            item["time"] = summary["print_time"];
+            item["warnings"] = summary["gcode_warnings"];
+        }
+        items.push_back(std::move(item));
+    }
+    return {{"revision", (*scene)["revision"]}, {"plate", plate}, {"printer", m_presets.state()["printer"]["selected"]},
+            {"queue", bfs::path(m_print_queue).filename().string()}, {"items", items}};
+}
+
+std::string SliceService::queue_print(const std::string& project, const json& plan)
+{
+    if (m_print_queue.empty())
+        throw std::invalid_argument("No print queue configured.");
+    if (plan != print_plan(project, plan.at("plate")) || plan.at("items").empty())
+        throw std::invalid_argument("The plate selection or slices changed. Review the print again.");
+    std::vector<std::shared_ptr<const Result>> slices;
+    for (const auto& item : plan.at("items")) {
+        const auto slice = find(project, item.at("plate").get<int>());
+        if (!slice || item.contains("issue") || slice->summary["slice_id"] != item.at("slice_id"))
+            throw std::invalid_argument("Every plate needs a current printable slice.");
+        slices.push_back(slice);
+    }
+
+    json info = {{"project", project}, {"plates", slices.size()}};
+    return m_jobs.start("print", std::move(info),
+                        [this, project, plan, slices = std::move(slices)](JobContext& ctx) {
+        const bfs::path root(m_print_queue);
+        const auto batch = bfs::unique_path("batch-%%%%%%%%%%%%%%%%").string();
+        const auto staging = root / ("." + batch);
+        if (!bfs::create_directory(staging))
+            throw std::runtime_error("Cannot stage the print batch.");
+        try {
+            json manifest = plan;
+            for (size_t i = 0; i < slices.size(); ++i) {
+                ctx.throw_if_cancelled();
+                ctx.progress(int(95 * i / slices.size()), "Preparing print queue");
+                const auto file = "plate-" + std::to_string(plan["items"][i]["plate"].get<int>() + 1) + ".gcode";
+                bfs::copy_file(slices[i]->gcode_path, staging / file);
+                manifest["items"][i]["file"] = file;
+            }
+            save_string_file(staging / "manifest.json", manifest.dump(2));
+            if (plan != print_plan(project, plan["plate"]))
+                throw std::runtime_error("The project changed while preparing the print.");
+            ctx.throw_if_cancelled();
+            // The queue consumer sees the whole batch or none of it.
+            bfs::rename(staging, root / batch);
+        } catch (...) {
+            boost::system::error_code ec;
+            bfs::remove_all(staging, ec);
+            throw;
+        }
+        return json{{"batch", batch}, {"plates", slices.size()}};
+    });
+}
+
 static HttpResponse read_preview(const SliceService::Result& result, uint64_t start, uint64_t end)
 {
     boost::nowide::ifstream in(result.toolpath_path, std::ios::binary);
@@ -381,6 +464,25 @@ static HttpResponse read_preview(const SliceService::Result& result, uint64_t st
 
 void SliceService::add_routes(HttpServer& server)
 {
+    server.route("POST", "/api/v1/projects/{id}/print-plan", [this](const HttpRequest& req) {
+        try {
+            const auto body = json::parse(req.body);
+            return HttpResponse::json(200, print_plan(req.params.at("id"), body.at("plate")).dump());
+        } catch (const std::exception& e) {
+            return HttpResponse::error(400, "invalid_selection", e.what());
+        }
+    });
+    server.route("POST", "/api/v1/projects/{id}/print", [this](const HttpRequest& req) {
+        if (req.content_type.substr(0, req.content_type.find(';')) != "application/json")
+            return HttpResponse::error(415, "bad_request", "Expected application/json.");
+        try {
+            const auto job = queue_print(req.params.at("id"), json::parse(req.body));
+            return HttpResponse::json(202, json{{"job", job}}.dump());
+        } catch (const std::exception& e) {
+            return HttpResponse::error(409, "print_refused", e.what());
+        }
+    });
+
     // Wraps a handler of one project's plate, which reads {id} and {plate} from the path.
     auto plate_request_route = [](auto handler) {
         return [handler](const HttpRequest& req) {

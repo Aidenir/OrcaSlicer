@@ -785,6 +785,58 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/print-plan:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: reviewPrint
+      summary: Review a zero-based plate, or all occupied plates when plate is null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plate]
+              properties:
+                plate: { type: [integer, "null"], minimum: 0 }
+      responses:
+        "200":
+          description: The selection to confirm
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrintPlan"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/v1/projects/{id}/print:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: queuePrint
+      summary: Submit the exact reviewed plan as a single batch to the configured local printer queue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrintPlan"
+      responses:
+        "202":
+          description: Job preparing the batch
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: { type: string }
+        "409":
+          description: The print cannot proceed, or a slice has changed since review.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/projects/{id}/settings:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1223,6 +1275,27 @@ components:
                     $ref: "#/components/schemas/Point3"
                   max:
                     $ref: "#/components/schemas/Point3"
+    PrintPlan:
+      type: object
+      required: [printer, queue, revision, plate, items]
+      properties:
+        printer: { type: string }
+        queue: { type: string, description: Empty when no queue is configured. }
+        revision: { type: integer }
+        plate: { type: [integer, "null"] }
+        items:
+          type: array
+          items:
+            type: object
+            required: [plate]
+            properties:
+              plate: { type: integer }
+              name: { type: string }
+              time: { type: number }
+              issue: { type: string }
+              slice_id: { type: string }
+              warnings:
+                $ref: "#/components/schemas/SliceResult/properties/gcode_warnings"
     SliceResult:
       description: A plate's latest slice; state none when it has none.
       type: object
