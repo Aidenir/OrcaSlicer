@@ -7,6 +7,7 @@
 #include "project_test_utils.hpp"
 #include "project/CustomGCodes.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
@@ -18,6 +19,7 @@
 
 using namespace Slic3r;
 using namespace project_test;
+using Catch::Approx;
 using nlohmann::json;
 
 namespace {
@@ -64,10 +66,16 @@ TEST_CASE("Objects imported one after another do not overlap, and deleting one f
     Server            server;
     const std::string id = server.import("20mm_cube.obj");
     std::string       error;
+    // The first object goes to the middle of the plate; the next beside it, and the first stays.
+    const json cube = (*server.projects.scene(id))["objects"][0]["instances"][0]["transform"];
+    CHECK(cube[12].get<double>() == Approx(125.).margin(1e-6));
+    CHECK(cube[13].get<double>() == Approx(125.).margin(1e-6));
     REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
 
     json scene = *server.projects.scene(id);
     REQUIRE(scene["objects"].size() == 2);
+    CHECK(scene["objects"][0]["instances"][0]["transform"] == cube);
+    CHECK(scene["objects"][1]["instances"][0]["plate"] == 0);
     const json& a = scene["objects"][0]["instances"][0]["bbox"];
     const json& b = scene["objects"][1]["instances"][0]["bbox"];
     // Apart by the desktop's gap: each object keeps its brim width, 1 mm without supports, free.
@@ -84,6 +92,19 @@ TEST_CASE("Objects imported one after another do not overlap, and deleting one f
     CHECK(scene["objects"].size() == 1);
     CHECK(scene["revision"].get<uint64_t>() > revision);
     CHECK_FALSE(server.blobs.get(pyramid_mesh));
+}
+
+TEST_CASE("An object is imported to the plate asked for, and to none that is not there", "[ProjectService]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    std::string       error;
+    REQUIRE(server.projects.apply(id, Web::AddPlate{}, error) == Web::ProjectService::OpStatus::Changed);
+    CHECK_FALSE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error, std::nullopt, 2));
+    REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error, std::nullopt, 1));
+    const json scene = *server.projects.scene(id);
+    CHECK(scene["objects"][0]["instances"][0]["plate"] == 0);
+    CHECK(scene["objects"][1]["instances"][0]["plate"] == 1);
 }
 
 TEST_CASE("A file that is not a model is refused", "[ProjectService]")

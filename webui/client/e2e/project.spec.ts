@@ -62,11 +62,15 @@ const object = (name: string, x: number, y: number, id: number) => ({
   filament: 1,
   cut: false,
   splittable: true,
+  size: [20, 20, 20],
   volumes: [{ id: id + 1, name, type: 'part', mesh: 'cube', transform: IDENTITY, extruder: 1, filament: 0 }],
   instances: [
     {
       id: id + 2,
       transform: at(x, y),
+      offset: [x, y, 10],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
       plate: 0,
       inside: true,
       printable: true,
@@ -675,6 +679,63 @@ test('the gizmos turn on for a selection, and a drag or a face sends the new mat
   await expect
     .poll(() => server.ops.at(-1))
     .toMatchObject({ op: 'instances.transform', kind: 'flatten', instances: [{ object: 0, instance: 0 }] });
+});
+
+test('the Move, Rotate and Scale gizmos show the object operations of the selected object', async ({
+  page,
+}) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.project.objects[0]!.instances[0]!.rotation = [0, 0, 30];
+  // It floats 5 mm above the bed, so Drop has something to do; it is in the middle, so Center has not.
+  server.project.objects[0]!.instances[0]!.bbox = { min: [115, 115, 5], max: [135, 135, 25] };
+  await page.goto('/');
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  const panel = page.getByRole('group', { name: 'Object operations' });
+  await expect(panel).toHaveCount(0);
+
+  await page.keyboard.press('m');
+  await expect(panel.getByRole('textbox', { name: 'Position X' })).toHaveValue('125.00');
+  await expect(panel.getByRole('textbox', { name: 'Position Z' })).toHaveValue('10.00');
+  await panel.getByRole('textbox', { name: 'Position X' }).fill('100');
+  await panel.getByRole('textbox', { name: 'Position X' }).press('Enter');
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'instance.transform', object: 0, instance: 0, position: [100, 125, 10] });
+  await expect(panel.getByRole('button', { name: 'Center' })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Drop' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.drop', objects: [0] });
+
+  await page.keyboard.press('r');
+  await expect(panel.getByRole('textbox', { name: 'Absolute Z' })).toHaveValue('30.00');
+  await panel.getByRole('textbox', { name: 'Relative Z' }).fill('15');
+  await panel.getByRole('textbox', { name: 'Relative Z' }).press('Enter');
+  await expect(panel.getByRole('textbox', { name: 'Relative Z' })).toHaveValue('0.00');
+  await expect
+    .poll(() => (server.ops.at(-1) as { rotation?: number[] }).rotation?.map((r) => Math.round(r)))
+    .toEqual([0, 0, 45]);
+  await panel.getByRole('button', { name: 'Reset current rotation to real zeros.' }).click();
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'instance.transform', object: 0, instance: 0, rotation: [0, 0, 0] });
+
+  await page.keyboard.press('s');
+  await expect(panel.getByRole('textbox', { name: 'Scale ratios X' })).toHaveValue('100.00');
+  await panel.getByRole('textbox', { name: 'Size Y' }).fill('40');
+  await panel.getByRole('textbox', { name: 'Size Y' }).press('Enter');
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'instance.transform', object: 0, instance: 0, scale: [2, 2, 2] });
+  await panel.getByRole('checkbox', { name: 'Uniform scale' }).uncheck();
+  await panel.getByRole('textbox', { name: 'Scale ratios X' }).fill('50');
+  await panel.getByRole('textbox', { name: 'Scale ratios X' }).press('Enter');
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toEqual({ op: 'instance.transform', object: 0, instance: 0, scale: [0.5, 1, 1] });
+
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel).toHaveCount(0);
 });
 
 test('dragging an object selects it and moves it along the bed', async ({ page }) => {

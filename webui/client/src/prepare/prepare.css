@@ -1387,3 +1387,90 @@ button.object-list-filament {
   width: auto;
   min-width: 72px;
 }
+
+/* GizmoObjectManipulation's window under the Move, Rotate and Scale gizmos. */
+.manipulation-panel {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-separator);
+  border-radius: 6px;
+  transform: translateX(-50%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+  font-size: 12px;
+}
+
+.manipulation-axes,
+.manipulation-row {
+  display: grid;
+  grid-template-columns: 6.5em repeat(3, 5.5em) 2em 1.5em;
+  gap: 4px;
+  align-items: center;
+}
+
+.manipulation-axes {
+  text-align: center;
+  font-weight: 600;
+}
+
+/* ColorRGBA::X(), Y() and Z(). */
+.axis-x {
+  color: #e64d4d;
+}
+
+.axis-y {
+  color: #33b333;
+}
+
+.axis-z {
+  color: #4d80e6;
+}
+
+.manipulation-field {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  color: var(--orca-text);
+  text-align: right;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-separator);
+  border-radius: 3px;
+  font: inherit;
+}
+
+.manipulation-field:focus {
+  border-color: var(--orca-accent);
+  outline: none;
+}
+
+.manipulation-reset {
+  padding: 0;
+  color: var(--orca-accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.manipulation-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.manipulation-buttons {
+  display: flex;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--orca-separator);
+}
+
+.manipulation-done {
+  margin-left: auto;
+}

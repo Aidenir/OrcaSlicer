@@ -73,6 +73,46 @@ bool is_project_file(const std::string& filename)
     return boost::iends_with(filename, ".3mf");
 }
 
+// Where on `plate` to put the middle of `object`'s first instance so that its box lies on the plate,
+// 2 mm or more from every other object's, nearest the plate's middle; nothing when there is no room.
+// The desktop's get_nearest_empty_cell() only keeps the middle out of the other objects, so that a
+// loaded model can land half on top of one; this looks for room for the whole of it.
+std::optional<Vec2d> free_spot(const Model& model, const ModelObject& object, const BoundingBoxf& plate)
+{
+    constexpr double GAP = 2., STEP = 5.;
+    const BoundingBoxf3 box    = object.instance_bounding_box(0);
+    const Vec2d         half   = to_2d(box.size()) / 2.;
+    const Vec2d         centre = to_2d(box.center()) - to_2d(object.instances.front()->get_offset());
+    std::vector<BoundingBoxf> taken;
+    for (const ModelObject* other : model.objects)
+        if (other != &object)
+            for (size_t i = 0; i < other->instances.size(); ++i) {
+                const BoundingBoxf3 b = other->instance_bounding_box(i);
+                taken.emplace_back(to_2d(b.min) - Vec2d(GAP, GAP), to_2d(b.max) + Vec2d(GAP, GAP));
+            }
+    std::optional<Vec2d> best;
+    const Vec2d          middle = plate.center();
+    for (double x = plate.min.x() + half.x(); x <= plate.max.x() - half.x() + 1e-9; x += STEP)
+        for (double y = plate.min.y() + half.y(); y <= plate.max.y() - half.y() + 1e-9; y += STEP) {
+            // The grid from the plate's corner misses its middle: try that first.
+            for (const Vec2d spot : {middle, Vec2d(x, y)}) {
+                const BoundingBoxf at(spot - half, spot + half);
+                if (at.min.x() < plate.min.x() - 1e-9 || at.max.x() > plate.max.x() + 1e-9 || at.min.y() < plate.min.y() - 1e-9 ||
+                    at.max.y() > plate.max.y() + 1e-9)
+                    continue;
+                const bool free = std::none_of(taken.begin(), taken.end(), [&](const BoundingBoxf& t) {
+                    return at.min.x() < t.max.x() && t.min.x() < at.max.x() && at.min.y() < t.max.y() && t.min.y() < at.max.y();
+                });
+                if (free && (!best || (spot - middle).norm() < (*best - middle).norm()))
+                    best = spot;
+            }
+        }
+    // The instance's offset that puts its box's middle there.
+    if (best)
+        *best -= centre;
+    return best;
+}
+
 } // namespace
 
 // The state an undo step returns to (the desktop's UndoRedo::Stack snapshots the Model the same way,
@@ -538,18 +578,29 @@ std::optional<json> ProjectService::scene(const std::string& id) const
             const BoundingBoxf3  box      = object->instance_bounding_box(i);
             const int            plate    = plate_of(box, layout);
             const bool           inside   = plate >= 0 && fits(box, layout, plate);
+            const Geometry::Transformation& trafo = instance->get_transformation();
             instances.push_back({{"id", instance->id().id},
                                  {"transform", matrix(instance->get_matrix())},
+                                 // The object manipulation panel's fields (GizmoObjectManipulation::update_settings_value()).
+                                 {"offset", vec3(trafo.get_offset())},
+                                 {"rotation", vec3(trafo.get_rotation_by_quaternion() * (180. / PI))},
+                                 {"scale", vec3(trafo.get_scaling_factor())},
                                  {"plate", plate},
                                  {"inside", inside},
                                  {"printable", instance->printable},
                                  {"bbox", {{"min", vec3(box.min)}, {"max", vec3(box.max)}}}});
         }
+        // The object's parts as loaded, unscaled and unturned: the Scale panel's 100%.
+        BoundingBoxf3 unscaled;
+        for (const ModelVolume* v : object->volumes)
+            if (v->is_model_part())
+                unscaled.merge(v->mesh().transformed_bounding_box(v->get_matrix()));
         json ranges = json::array();
         for (const auto& [bounds, settings] : object->layer_config_ranges)
             ranges.push_back({bounds.first, bounds.second});
         objects.push_back({{"id", object->id().id},
                            {"ranges", ranges},
+                           {"size", vec3(unscaled.defined ? unscaled.size() : Vec3d::Zero())},
                            {"name", object->name},
                            {"auto_drop", object->auto_drop},
                            {"filament", object_filament(*object)},
@@ -581,7 +632,7 @@ std::optional<json> ProjectService::scene(const std::string& id) const
 }
 
 bool ProjectService::import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error,
-                                 std::optional<Into> into)
+                                 std::optional<Into> into, int plate)
 {
     const auto project = find(id);
     if (!project) {
@@ -672,30 +723,51 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         changed(*project);
         return true;
     }
+    if (plate < 0 || plate >= project->plates) {
+        error = "There is no plate " + std::to_string(plate) + ".";
+        return false;
+    }
     project->push_undo(project->snapshot("Load File"));
     // A project file opened into an empty project keeps its layout, plates and all, as the desktop opens it.
-    const bool keep_layout = is_project_file(filename) && project->model.objects.empty();
+    const bool        keep_layout = is_project_file(filename) && project->model.objects.empty();
+    const PlateLayout layout      = plate_layout(config, project->plates);
+    BoundingBoxf      on_plate    = layout.box;
+    on_plate.translate(layout.offset(plate));
+    if (is_project_file(filename) && !keep_layout)
+        // Plater::priv::load_files(): a 3MF's objects keep their places around one another, in the
+        // middle of the plate.
+        loaded.center_instances_around_point(on_plate.center());
     for (ModelObject* object : loaded.objects) {
-        if (!is_project_file(filename))
-            object->center_around_origin(false);
         if (object->name.empty())
             object->name = bfs::path(filename).filename().string();
-        project->model.add_object(*object);
+        ModelObject* added = project->model.add_object(*object);
+        if (is_project_file(filename)) {
+            added->ensure_on_bed(keep_layout);
+            continue;
+        }
+        // Plater::priv::load_model_objects() (AUTOPLACEMENT_ON_LOAD): an object without a position
+        // goes to the middle of the current plate, or to the empty spot nearest it when the plate
+        // has objects; nothing else moves.
+        added->center_around_origin();
+        const Vec2d cell = free_spot(project->model, *added, on_plate)
+                               .value_or(nearest_empty_cell(project->model, on_plate, on_plate.center(), Vec2d(10, 10),
+                                                            std::max(layout.width(), layout.depth())));
+        for (ModelInstance* instance : added->instances)
+            instance->set_offset(Vec3d(cell.x(), cell.y(), instance->get_offset().z()));
+        added->ensure_on_bed();
+        for (ModelInstance* instance : added->instances)
+            instance->set_assemble_transformation(instance->get_transformation());
+        project->model.set_assembly_pos(added);
     }
     if (project->model.objects.size() == loaded.objects.size() && project->name == "Untitled")
         project->name = bfs::path(filename).stem().string();
-    for (ModelObject* object : project->model.objects)
-        object->ensure_on_bed(keep_layout);
 
-    PlateLayout layout = plate_layout(config, project->plates);
     if (keep_layout) {
         project->plates = std::max(1, file_plates);
         project->plate_names = std::move(file_plate_names);
         // The plates' layer codes, as the desktop opens them with the project.
         project->model.plates_custom_gcodes = loaded.plates_custom_gcodes;
     }
-    else
-        project->plates = arrange_model(project->model, config, layout);
     const double place_seconds = seconds(placing);
     const auto   publishing    = std::chrono::steady_clock::now();
     changed(*project);
@@ -874,7 +946,7 @@ void ProjectService::add_routes(HttpServer& server)
 
     // The file is the request's body; ?filename= names it, and its extension its format.
     server.route("POST", "/api/v1/projects/{id}/import", [this, scene_response](const HttpRequest& req) {
-        std::string filename, object_param, type_param;
+        std::string filename, object_param, type_param, plate_param;
         for (const std::string& pair : [&] {
                  std::vector<std::string> parts;
                  size_t                   start = 0;
@@ -893,6 +965,8 @@ void ProjectService::add_routes(HttpServer& server)
                 object_param = pair.substr(7);
             else if (pair.rfind("type=", 0) == 0)
                 type_param = pair.substr(5);
+            else if (pair.rfind("plate=", 0) == 0)
+                plate_param = pair.substr(6);
         }
         if (filename.empty())
             return HttpResponse::error(400, "bad_request", "Name the file with ?filename=.");
@@ -915,7 +989,11 @@ void ProjectService::add_routes(HttpServer& server)
                                            "modifier, support_blocker or support_enforcer).");
             into = Into{size_t(std::stoul(object_param)), int(type->second)};
         }
-        if (!import_file(req.params.at("id"), filename, req.body, error, into)) {
+        // ?plate=N (from 0): the plate the new objects go to, the first by default.
+        if (!plate_param.empty() && (plate_param.size() > 6 || plate_param.find_first_not_of("0123456789") != std::string::npos))
+            return HttpResponse::error(400, "bad_request", "?plate= is a plate's number, from 0.");
+        const int plate = plate_param.empty() ? 0 : std::stoi(plate_param);
+        if (!import_file(req.params.at("id"), filename, req.body, error, into, plate)) {
             if (!find(req.params.at("id")))
                 return HttpResponse::error(404, "not_found", error);
             return HttpResponse::error(422, "import_failed", error);

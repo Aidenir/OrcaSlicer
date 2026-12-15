@@ -83,10 +83,11 @@ async function importFile(id: string, file: File, query = ''): Promise<Project> 
 
 export function useImportFiles() {
   return useMutation({
-    mutationFn: async (files: readonly File[]) => {
+    /** The new objects go to `plate` (from 0), beside what is on it, as the desktop places a loaded model. */
+    mutationFn: async ({ files, plate }: { files: readonly File[]; plate: number }) => {
       const id = useCurrentProject.getState().id ?? (await openProject());
       let project: Project | undefined;
-      for (const file of files) project = await importFile(id, file);
+      for (const file of files) project = await importFile(id, file, `&plate=${plate}`);
       return project;
     },
   });

@@ -765,12 +765,21 @@ paths:
         description: With `object`, the new volume's type.
         schema:
           $ref: "#/components/schemas/VolumeType"
+      - name: plate
+        in: query
+        required: false
+        description: >
+          The plate, from 0, the new objects go to: the middle of it, or the empty spot nearest it when it has
+          objects, as the desktop places a loaded model. The first plate by default.
+        schema:
+          type: integer
+          minimum: 0
     post:
       operationId: importFile
       summary: >
-        Adds the objects of a model file, the request's body, to the project. Objects are arranged on as
-        many plates as they need; a project file (3MF) opened into an empty project keeps its layout and
-        plates. Publishes project.changed.
+        Adds the objects of a model file, the request's body, to the project, on the plate `plate`; the
+        objects already there stay where they are. A project file (3MF) opened into an empty project keeps
+        its layout and plates. Publishes project.changed.
       requestBody:
         required: true
         content:
@@ -1495,12 +1504,17 @@ components:
                 type: string
     ModelObject:
       type: object
-      required: [id, name, auto_drop, filament, cut, splittable, volumes, instances]
+      required: [id, name, auto_drop, filament, cut, splittable, size, volumes, instances]
       properties:
         id:
           type: integer
         name:
           type: string
+        size:
+          description: >
+            The size of its parts as loaded, before any instance's scale and rotation (the Scale panel's 100%),
+            in millimetres.
+          $ref: "#/components/schemas/Point3"
         filament:
           description: The filament the object prints with, from 1 (the object list's Fila. column).
           type: integer
@@ -1556,13 +1570,22 @@ components:
           type: array
           items:
             type: object
-            required: [id, transform, plate, inside, printable, bbox]
+            required: [id, transform, offset, rotation, scale, plate, inside, printable, bbox]
             properties:
               id:
                 type: integer
               transform:
                 description: From the object to the scene.
                 $ref: "#/components/schemas/Matrix4"
+              offset:
+                description: Its position in the scene, in millimetres.
+                $ref: "#/components/schemas/Point3"
+              rotation:
+                description: Its Euler angles about X, Y and Z, in degrees.
+                $ref: "#/components/schemas/Point3"
+              scale:
+                description: Its scale factors along X, Y and Z (1 is 100%).
+                $ref: "#/components/schemas/Point3"
               plate:
                 description: The plate the instance lies on, from 0; -1 when on none.
                 type: integer

@@ -18,6 +18,7 @@ import { ContextMenu, type MenuEntry } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
 import type { IconName } from '../ui/icons.gen';
 import { CloneDialog } from './CloneDialog';
+import { ManipulationPanel } from './ManipulationPanel';
 import { InstancesDialog, KeepZDialog, PrimitiveSizeDialog, RenameDialog } from './ObjectDialogs';
 import {
   addVolumeMenu,
@@ -298,7 +299,7 @@ export function PlateArea({
   }, [remove, selected, objects, canAddInstance, canRemoveInstance, setInstances, toggleGizmo, setSelection]);
 
   const load = (files: FileList | null) => {
-    if (files && files.length > 0) importFiles.mutate(Array.from(files));
+    if (files && files.length > 0) importFiles.mutate({ files: Array.from(files), plate });
   };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -602,6 +603,20 @@ export function PlateArea({
           onClick={() => remove(selected)}
         />
       </div>
+      {single && (shownGizmo === 'move' || shownGizmo === 'rotate' || shownGizmo === 'scale') && (
+        <ManipulationPanel
+          key={`${shownGizmo}:${selected[0]!}`}
+          gizmo={shownGizmo}
+          object={single}
+          index={selected[0]!}
+          plate={plate}
+          canDrop={canDrop(objects, selected)}
+          canCenter={canCenter(bed, plates, objects, selected, plate)}
+          busy={busy}
+          run={(op) => run(op)}
+          onDone={() => setGizmo(undefined)}
+        />
+      )}
       <input
         ref={input}
         type="file"
