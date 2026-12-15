@@ -1,0 +1,31 @@
+{
+  "model_id": "C11",
+  "hms_catalog": "093",
+  "reports": [
+    {
+      "print": {
+        "command": "push_status",
+        "gcode_state": "RUNNING",
+        "mc_percent": 32,
+        "nozzle_diameter": "0.6",
+        "nozzle_temper": 219,
+        "bed_temper": 55,
+        "layer_num": 16,
+        "total_layer_num": 50,
+        "mc_remaining_time": 12
+      }
+    },
+    {
+      "print": {
+        "command": "push_status",
+        "gcode_state": "FAILED",
+        "hms": [
+          {
+            "attr": 83886859,
+            "code": 65540
+          }
+        ]
+      }
+    }
+  ]
+}

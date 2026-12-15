@@ -1,5 +1,7 @@
 """Offline P2S archive contract test against the built orca-server."""
 
+from fake_ftps import FakeStorage
+
 import hashlib
 import io
 import json
@@ -23,12 +25,17 @@ class SlicedArchive(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.storage = FakeStorage(tmp.name)
+        self.addCleanup(self.storage.listener.close)
+        config = Path(tmp.name) / "storage.json"
+        config.touch(mode=0o600)
+        config.write_text(json.dumps(self.storage.config))
         log = Path(tmp.name) / "server.log"
         with log.open("wb") as stream:
             proc = subprocess.Popen(
                 [SERVER, "--resources", ROOT / "resources", "--listen", "127.0.0.1:0",
                  "--bambu-replay", ROOT / "webui/tests/server/fixtures/bambu/p2s.json",
-                 "--datadir", tmp.name, "--loglevel", "1"],
+                 "--bambu-storage", config, "--datadir", tmp.name, "--loglevel", "1"],
                 stdout=stream, stderr=subprocess.STDOUT,
             )
         self.addCleanup(proc.wait, timeout=15)
@@ -54,8 +61,8 @@ class SlicedArchive(unittest.TestCase):
                 return json.load(response)
             return response.read()
 
-    def run_job(self, path):
-        job = self.api(path, {})["job"]
+    def run_job(self, path, body=None):
+        job = self.api(path, body or {})["job"]
         for _ in range(600):
             state = self.api("jobs/" + job)
             if state["state"] != "running":
@@ -75,6 +82,12 @@ class SlicedArchive(unittest.TestCase):
             plate = f"{project}/plates/{index}"
             result = self.run_job(plate + "/slice")
             url = plate + "/sliced/" + result["slice_id"]
+            preview = self.api(url + "/thumbnail")
+            self.assertTrue(preview.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(int.from_bytes(preview[16:20], "big"), 144)
+            with self.assertRaises(HTTPError) as wrong:
+                self.api(plate + "/sliced/unknown/thumbnail")
+            self.assertEqual(wrong.exception.code, 409)
             self.assertEqual(self.run_job(url)["name"], result["gcode_name"] + ".3mf")
             data = self.api(url)
             self.assertEqual(self.api(url), data)
@@ -102,6 +115,27 @@ class SlicedArchive(unittest.TestCase):
                 self.assertTrue(filament.get("tray_info_idx").startswith("G"))
                 self.assertEqual(bounds["filament_colors"], [filament.get("color")])
         plan = self.api(project + "/print-plan", {"plate": None})
+        for item in plan["items"]:
+            self.assertTrue(item["has_thumbnail"])
+            self.assertGreater(item["weight_g"], 0)
+            self.assertEqual(item["nozzle_diameters"], [0.4])
+        self.assertNotIn("storage", plan)
+        upload = project + "/bambu/upload"
+        single = self.api(project + "/print-plan", {"plate": 1})
+        self.assertEqual(single["storage"], "Test storage")
+        self.assertNotIn("testonly", json.dumps(single))
+        for bad in (plan, dict(single, storage="different"), dict(single, revision=-1)):
+            with self.assertRaises(HTTPError) as refused:
+                self.api(upload, bad)
+            self.assertEqual(refused.exception.code, 409)
+        try:
+            sent = self.run_job(upload, single)
+        finally:
+            if self.storage.error:
+                raise self.storage.error
+        self.assertEqual(sent["name"], self.storage.filename)
+        self.assertRegex(sent["name"], r"^Orca_plate_2_[a-f0-9]+\.gcode\.3mf$")
+        self.assertEqual(self.storage.data, data)
         self.assertEqual(plan["model_id"], "N7")
         self.assertEqual(plan["items"][0]["materials"][0]["type"], "PLA")
         device = self.api("bambu/devices")[0]
@@ -126,6 +160,9 @@ class SlicedArchive(unittest.TestCase):
         with self.assertRaises(HTTPError) as failed:
             self.api(url)
         self.assertEqual(failed.exception.code, 409)
+        with self.assertRaises(HTTPError) as old_image:
+            self.api(url + "/thumbnail")
+        self.assertEqual(old_image.exception.code, 409)
         with self.assertRaises(HTTPError) as stale:
             self.api(check, request)
         self.assertEqual(stale.exception.code, 409)

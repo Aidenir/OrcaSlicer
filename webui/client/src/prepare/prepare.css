@@ -1474,3 +1474,13 @@ button.object-list-filament {
 .manipulation-done {
   margin-left: auto;
 }
+
+.print-review-plate {
+  display: flow-root;
+}
+.print-review-plate img {
+  float: inline-start;
+  margin-inline-end: 14px;
+  border-radius: 6px;
+  background: var(--orca-panel-bg);
+}

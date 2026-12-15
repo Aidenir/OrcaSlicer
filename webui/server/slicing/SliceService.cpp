@@ -1,4 +1,5 @@
 #include "SliceService.hpp"
+#include "bambu/Storage.hpp"
 #include "SlicedArchive.hpp"
 #include <atomic>
 
@@ -49,6 +50,7 @@ struct SliceService::Result
     std::string                                 gcode_path;
     std::string                                 gcode_name;
     std::vector<size_t>                         lines_ends; // the offset after each line's '\n'
+    std::string                                 thumbnail;
     std::string                                 toolpath_path;
     std::vector<uint64_t>                       chunk_ends;
     json                                        summary;
@@ -199,7 +201,7 @@ SliceService::~SliceService()
     // The jobs' work refers to this service: let none outlive it.
     for (const json& job : m_jobs.list())
         if ((job.value("kind", std::string()) == "slice" || job.value("kind", std::string()) == "print" ||
-             job.value("kind", std::string()) == "export_3mf") && job.value("state", std::string()) == "running") {
+             job.value("kind", std::string()) == "storage_upload" || job.value("kind", std::string()) == "export_3mf") && job.value("state", std::string()) == "running") {
             const std::string id = job["id"].get<std::string>();
             m_jobs.cancel(id);
             m_jobs.wait(id, std::chrono::minutes(5));
@@ -297,6 +299,13 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
                                  {"color", index < colors.size() ? colors[index] : ""}});
         }
         result->lines_ends = std::move(processed.lines_ends);
+        try {
+            result->thumbnail = review_thumbnail(model, config, ctx);
+        } catch (const JobCancelled&) {
+            throw;
+        } catch (const std::runtime_error& e) {
+            BOOST_LOG_TRIVIAL(warning) << "Cannot render plate preview: " << e.what();
+        }
 
         ctx.progress(99, "Preparing the preview");
         result->toolpath_path = result->gcode_path + ".ovgc";
@@ -328,6 +337,8 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"layers", zs.size()},
             {"gcode_warnings", gcode_warnings(processed, zs)},
             {"printable", processed.gcode_check_result.error_code == 0 && !processed.filament_printable_reuslt.has_value()},
+            {"has_thumbnail", !result->thumbnail.empty()},
+            {"nozzle_diameters", config.option<ConfigOptionFloats>("nozzle_diameter")->values},
             {"materials", std::move(materials)},
             {"filament_used_mm", stats.total_used_filament},
             {"filament_weight_g", stats.total_weight},
@@ -351,6 +362,11 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
 
 std::string SliceService::export_archive(const std::string& project, int plate, const std::string& slice)
 {
+    return archive_job(project, plate, slice, false);
+}
+
+std::string SliceService::archive_job(const std::string& project, int plate, const std::string& slice, bool upload)
+{
     const auto source = find(project, plate);
     auto current = [this, project, plate, slice] {
         const auto info = result(project, plate);
@@ -358,8 +374,8 @@ std::string SliceService::export_archive(const std::string& project, int plate, 
     };
     if (!source || source->summary.at("slice_id") != slice || !current())
         throw std::invalid_argument("Slice the plate again before exporting.");
-    return m_jobs.start("export_3mf", {{"project", project}, {"plate", plate}},
-                        [this, project, plate, source, current](JobContext& ctx) {
+    return m_jobs.start(upload ? "storage_upload" : "export_3mf", {{"project", project}, {"plate", plate}},
+                        [this, project, plate, source, current, upload](JobContext& ctx) {
         std::unique_lock lock(m_slice_mutex);
         ctx.throw_if_cancelled();
         if (!source->archive_ready) {
@@ -380,6 +396,11 @@ std::string SliceService::export_archive(const std::string& project, int plate, 
         }
         if (!current())
             throw std::runtime_error("The slice has changed.");
+        lock.unlock();
+        if (upload) {
+            const auto name = m_storage->upload(source->gcode_path + ".3mf", plate, ctx);
+            return json{{"name", name}, {"slice_id", source->summary.at("slice_id")}};
+        }
         return json{{"name", source->gcode_name + ".3mf"}, {"slice_id", source->summary.at("slice_id")}};
     });
 }
@@ -452,16 +473,22 @@ json SliceService::print_plan(const std::string& project, const json& plate) con
             item["slice_id"] = summary["slice_id"];
             item["name"] = summary["gcode_name"];
             item["time"] = summary["print_time"];
+            item["has_thumbnail"] = summary["has_thumbnail"];
+            item["weight_g"] = summary["filament_weight_g"];
             item["warnings"] = summary["gcode_warnings"];
             item["materials"] = summary["materials"];
+            item["nozzle_diameters"] = summary["nozzle_diameters"];
         }
         items.push_back(std::move(item));
     }
     const auto printer = m_presets.state().at("printer");
     const auto& model = printer.at("model");
-    return {{"revision", (*scene)["revision"]}, {"plate", plate}, {"printer", printer.at("selected")},
+    json plan = {{"revision", (*scene)["revision"]}, {"plate", plate}, {"printer", printer.at("selected")},
             {"model_id", model.is_object() ? model.value("device_id", "") : ""},
             {"queue", bfs::path(m_print_queue).filename().string()}, {"items", items}};
+    if (m_storage && m_storage->model() == plan.at("model_id") && !plate.is_null())
+        plan["storage"] = m_storage->name();
+    return plan;
 }
 
 std::string SliceService::queue_print(const std::string& project, const json& plan)
@@ -529,6 +556,25 @@ void SliceService::add_routes(HttpServer& server)
             return HttpResponse::error(400, "invalid_selection", e.what());
         }
     });
+    server.route("POST", "/api/v1/projects/{id}/bambu/upload", [this](const HttpRequest& req) {
+        if (req.content_type.substr(0, req.content_type.find(';')) != "application/json")
+            return HttpResponse::error(415, "bad_request", "Expected application/json.");
+        try {
+            const auto reviewed = json::parse(req.body);
+            const auto& id = req.params.at("id");
+            const auto plan = print_plan(id, reviewed.at("plate"));
+            if (plan != reviewed || !plan.contains("storage") || plan.at("items").size() != 1 ||
+                !plan.at("items")[0].contains("slice_id"))
+                throw std::invalid_argument("Review one current plate with a matching storage destination.");
+            const auto& item = plan.at("items")[0];
+            const auto job = archive_job(id, item.at("plate").get<int>(), item.at("slice_id").get<std::string>(), true);
+            return HttpResponse::json(202, json{{"job", job}}.dump());
+        } catch (const json::exception&) {
+            return HttpResponse::error(400, "bad_request", "Expected a reviewed plate.");
+        } catch (const std::invalid_argument& e) {
+            return HttpResponse::error(409, "upload_refused", e.what());
+        }
+    });
     server.route("POST", "/api/v1/projects/{id}/print", [this](const HttpRequest& req) {
         if (req.content_type.substr(0, req.content_type.find(';')) != "application/json")
             return HttpResponse::error(415, "bad_request", "Expected application/json.");
@@ -578,6 +624,16 @@ void SliceService::add_routes(HttpServer& server)
         } catch (const std::invalid_argument& e) {
             return HttpResponse::error(409, "slice_changed", e.what());
         }
+    }));
+    server.route("GET", archive + "/thumbnail", plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
+        const auto source = find(project, plate);
+        const auto info = result(project, plate);
+        if (!source || source->summary.at("slice_id") != req.params.at("slice") ||
+            info.value("stale", true) || info.at("slice_id") != source->summary.at("slice_id"))
+            return HttpResponse::error(409, "slice_changed", "The slice has changed.");
+        if (source->thumbnail.empty())
+            return HttpResponse::error(404, "no_preview", "No preview for this slice.");
+        return HttpResponse{200, "image/png", source->thumbnail, {{"Cache-Control", "no-store"}}};
     }));
     server.route("GET", archive, plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
         const auto source = find(project, plate);

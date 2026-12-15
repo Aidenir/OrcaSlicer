@@ -71,13 +71,59 @@ paths:
                     files:
                       type: array
                       items: { type: string }
+  /api/v1/bambu/models/{model}/image:
+    get:
+      operationId: getBambuImage
+      parameters:
+        - name: model
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Bundled printer thumbnail
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        "404":
+          description: No image for this model
+  /api/v1/bambu/replay:
+    post:
+      operationId: controlBambuReplay
+      summary: Change the local fixture playback only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, action]
+              properties:
+                revision: { type: integer, minimum: 0 }
+                action: { type: string, enum: [pause, resume, stop, restart] }
+      responses:
+        "200":
+          description: Simulation updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [simulated]
+                properties:
+                  simulated: { type: boolean }
+        "409":
+          description: Action unavailable or stale revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/bambu/devices:
     get:
       operationId: listBambuDevices
       summary: Read-only device snapshots. Replay devices are always marked as simulated.
       responses:
         "200":
-          description: Empty unless a replay is active
+          description: Empty unless a LAN monitor or replay is active
           content:
             application/json:
               schema:
@@ -89,6 +135,7 @@ paths:
                     id: { type: string }
                     model_id: { type: string }
                     simulated: { type: boolean }
+                    name: { type: string }
                     print_options:
                       $ref: "#/components/schemas/BambuCapabilities"
                     revision: { type: integer, minimum: 0 }
@@ -1009,6 +1056,34 @@ paths:
                 $ref: "#/components/schemas/PrintPlan"
         "400":
           $ref: "#/components/responses/BadRequest"
+  /api/v1/projects/{id}/bambu/upload:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: uploadBambuPlate
+      summary: Transfer one reviewed 3MF to configured printer storage over FTPS without starting a print.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrintPlan"
+      responses:
+        "202":
+          description: Storage upload job
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: { type: string }
+        "409":
+          description: The destination or slice does not match the reviewed plate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/projects/{id}/print:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1148,6 +1223,27 @@ paths:
                 $ref: "#/components/schemas/SliceResult"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/plates/{plate}/sliced/{slice}/thumbnail:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+      - name: slice
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getSlicedThumbnail
+      summary: Small image of the reviewed slice. Does not require 3MF export.
+      responses:
+        "200":
+          description: Plate preview
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        "404":
+          description: No image for this slice
+        "409":
+          description: Missing or changed slice
   /api/v1/projects/{id}/plates/{plate}/sliced/{slice}:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1386,7 +1482,21 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AmsSlot"
+        connection:
+          type: string
+          enum: [connecting, waiting, online, offline, refused]
+        firmware: { type: string }
         gcode_state: { type: string }
+        nozzle_diameter: { type: number }
+        hms:
+          type: array
+          items:
+            type: object
+            required: [code, level]
+            properties:
+              code: { type: string }
+              level: { type: integer }
+              message: { type: string }
         percent: { type: integer, minimum: 0, maximum: 100 }
         remaining_seconds: { type: integer, minimum: 0 }
         print_error: { type: integer }
@@ -1608,6 +1718,7 @@ components:
       properties:
         model_id: { type: string }
         printer: { type: string }
+        storage: { type: string, description: Configured storage label for one matching Bambu plate. }
         queue: { type: string, description: Empty when no queue is configured. }
         revision: { type: integer }
         plate: { type: [integer, "null"] }
@@ -1620,6 +1731,11 @@ components:
               plate: { type: integer }
               name: { type: string }
               time: { type: number }
+              has_thumbnail: { type: boolean }
+              weight_g: { type: number }
+              nozzle_diameters:
+                type: array
+                items: { type: number }
               materials:
                 $ref: "#/components/schemas/PlateMaterials"
               issue: { type: string }
@@ -1708,6 +1824,10 @@ components:
             Whether the G-code may be printed or exported: false when its paths go beyond the plate or its
             height, or a filament can't be printed, as the desktop decides.
           type: boolean
+        has_thumbnail: { type: boolean }
+        nozzle_diameters:
+          type: array
+          items: { type: number }
         materials:
           $ref: "#/components/schemas/PlateMaterials"
         filament_used_mm:

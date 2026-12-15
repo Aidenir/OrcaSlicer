@@ -10,6 +10,10 @@
         "src/slic3r/GUI/DeviceManager.cpp": {
           "sha256": "31d216fd8ae87a2af9215bb13dd9ca358f4d0849f34753068e5a80fb259351c0",
           "commit": "6d1bdd8ed0c6e9e1631a83dfb2355c6d2ead70d2"
+        },
+        "src/slic3r/GUI/DeviceCore/DevHMS.cpp": {
+          "sha256": "b87f5d42f62e638d001f660ad49a9c500cd02442b064111d4daf202e5832a6ac",
+          "commit": "430e5c6ac74697070cc6667ec83a778caaf658c9"
         }
       }
     },

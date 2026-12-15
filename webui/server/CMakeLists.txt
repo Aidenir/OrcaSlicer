@@ -6,11 +6,14 @@ target_link_libraries(orca_web_bambu PUBLIC orca_web_events)
 add_executable(orca-server
     main.cpp
     bambu/PluginInventory.cpp
+    bambu/LanMonitor.cpp
     services/HealthService.cpp
     services/HealthService.hpp
     services/SchemaService.cpp
     services/SchemaService.hpp
     )
+find_path(ASYNC_MQTT_INCLUDE_DIR async_mqtt/asio_bind/client.hpp REQUIRED)
+target_include_directories(orca-server SYSTEM PRIVATE ${ASYNC_MQTT_INCLUDE_DIR})
 target_include_directories(orca-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # The commit /api/v1/health reports, read at each build (services/GitCommit.cmake).
 add_custom_target(orca_web_commit
@@ -19,7 +22,7 @@ add_custom_target(orca_web_commit
     BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/WebCommit.h
     VERBATIM)
 add_dependencies(orca-server orca_web_commit)
-target_link_libraries(orca-server PRIVATE orca_web_bambu orca_web_http orca_web_events orca_web_schema orca_web_presets orca_web_project orca_web_slicing libslic3r boost_libs nlohmann_json ${CMAKE_DL_LIBS})
+target_link_libraries(orca-server PRIVATE orca_web_bambu orca_web_http orca_web_events orca_web_schema orca_web_presets orca_web_project orca_web_slicing libslic3r boost_libs nlohmann_json OpenSSL::SSL OpenSSL::Crypto ${CMAKE_DL_LIBS})
 target_compile_definitions(orca-server PRIVATE
     ORCA_SOURCE_RESOURCES_DIR="${SLIC3R_RESOURCES_DIR}"
     -DBOOST_ALL_NO_LIB -DBOOST_USE_WINAPI_VERSION=0x602 -DBOOST_SYSTEM_USE_UTF8)

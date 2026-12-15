@@ -13,6 +13,7 @@
 
 namespace Slic3r { namespace Web {
 
+class BambuStorage;
 class HttpServer;
 class JobRegistry;
 class PresetService;
@@ -54,6 +55,7 @@ public:
 
     // POST /api/v1/projects/{id}/plates/{plate}/slice, GET …/slice, GET …/gcode, GET …/gcode/lines,
     // GET …/toolpaths.
+    void set_storage(std::shared_ptr<const BambuStorage> storage) { m_storage = std::move(storage); }
     void add_routes(HttpServer& server);
 
     struct Result; // public only so SliceService.cpp can name it
@@ -61,6 +63,8 @@ public:
 private:
     std::shared_ptr<const Result> find(const std::string& project, int plate) const;
 
+    std::string archive_job(const std::string& project, int plate, const std::string& slice, bool upload);
+    std::shared_ptr<const BambuStorage> m_storage;
     ProjectService& m_projects;
     PresetService&  m_presets;
     JobRegistry&    m_jobs;

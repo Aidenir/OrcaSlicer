@@ -1,4 +1,5 @@
 import { useServerEvents } from '../api/serverEvents';
+import { DevicePage } from '../device/DevicePage';
 import { PreparePage } from '../prepare/PreparePage';
 import { StatusBar } from './StatusBar';
 import { TopBar } from './TopBar';
@@ -15,6 +16,7 @@ export function App() {
     <div className="shell">
       <TopBar />
       <main className="page" data-tab={tab} aria-label={label(tab)}>
+        {tab === 'device' && <DevicePage />}
         {(tab === 'prepare' || tab === 'preview') && <PreparePage preview={tab === 'preview'} />}
       </main>
       <StatusBar />

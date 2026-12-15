@@ -9,6 +9,8 @@
 #include "nanosvg/nanosvgrast.h"
 
 #include "bambu/BambuService.hpp"
+#include "bambu/Storage.hpp"
+#include "bambu/LanMonitor.hpp"
 #include "events/EventBus.hpp"
 #include "events/JobRegistry.hpp"
 #include "http/HttpServer.hpp"
@@ -110,6 +112,8 @@ int main(int argc, char** argv)
             "Address and port to listen on. Use 0.0.0.0:8080 to accept other machines; "
             "the server has no login yet, so do that only on a network you trust.")
         ("datadir", po::value<std::string>(), "User data directory: presets, projects, settings. Default: the per-user config directory's OrcaSlicer-web.")
+        ("bambu-monitor", po::value<std::string>(), "Read-only LAN status from a private Bambu configuration file.")
+        ("bambu-storage", po::value<std::string>(), "Private LAN printer storage configuration file for FTPS uploads.")
         ("bambu-replay", po::value<std::string>(), "Replay a local JSON fixture as a simulated Bambu printer.")
         ("print-queue", po::value<std::string>(), "Existing directory watched by a local print service. Disabled by default.")
         ("resources", po::value<std::string>(), "OrcaSlicer resources directory (profiles, printers, images).")
@@ -202,12 +206,32 @@ int main(int argc, char** argv)
     }
     Web::SliceService slicing(projects, presets, jobs, print_queue);
 
+    if (args.count("bambu-storage")) {
+        try {
+            auto storage = std::make_shared<Web::BambuStorage>(fs::u8path(args["bambu-storage"].as<std::string>()));
+            if (!Web::bambu_models(resources).contains(storage->model()))
+                throw std::invalid_argument("Unknown model.");
+            slicing.set_storage(std::move(storage));
+        } catch (const std::exception&) {
+            std::cerr << "orca-server: invalid --bambu-storage file. Check permissions, model and FTPS settings." << std::endl;
+            return EXIT_FAILURE;
+        }
+    }
     Web::BambuService bambu(events, resources);
     if (args.count("bambu-replay")) {
         try {
             bambu.load_replay(fs::u8path(args["bambu-replay"].as<std::string>()));
         } catch (const std::exception& e) {
             std::cerr << "orca-server: invalid Bambu replay file: " << e.what() << std::endl;
+            return EXIT_FAILURE;
+        }
+    }
+    std::unique_ptr<Web::LanMonitor> monitor;
+    if (args.count("bambu-monitor")) {
+        try {
+            monitor = std::make_unique<Web::LanMonitor>(fs::u8path(args["bambu-monitor"].as<std::string>()), bambu);
+        } catch (const std::exception&) {
+            std::cerr << "orca-server: invalid --bambu-monitor configuration. Check the file, model and permissions, and disable replay." << std::endl;
             return EXIT_FAILURE;
         }
     }
@@ -253,7 +277,8 @@ int main(int argc, char** argv)
     boost::asio::signal_set signals(signals_ioc, SIGINT, SIGTERM);
     boost::asio::steady_timer replay(signals_ioc);
     std::function<void()> tick = [&] {
-        if (bambu.advance()) {
+        if (args.count("bambu-replay")) {
+            bambu.advance();
             replay.expires_after(std::chrono::seconds(2));
             replay.async_wait([&](const boost::system::error_code& error) {
                 if (!error)

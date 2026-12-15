@@ -1114,3 +1114,144 @@ test('checks simulated AMS mapping without submitting a print', async ({ page })
   await expect(dialog.getByText('Queue print')).toBeVisible();
   expect(queued).toBe(false);
 });
+
+test('sends a single plate to printer storage without queueing a print', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  const plan = {
+    plate: 0,
+    printer: 'Bambu Lab P2S 0.4 nozzle',
+    model_id: 'N7',
+    queue: 'Workshop',
+    revision: 1,
+    storage: 'Studio P2S',
+    items: [{ plate: 0, name: 'cube.gcode', time: 120, slice_id: 'first' }],
+  };
+  let queued = false;
+  let done = false;
+  const calls: unknown[] = [];
+  await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/projects/1/print-plan', (route) => route.fulfill({ json: plan }));
+  await page.route('**/api/v1/projects/1/print', (route) => {
+    queued = true;
+    return route.abort();
+  });
+  await page.route('**/api/v1/projects/1/bambu/upload', (route) => {
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({ status: 202, json: { job: '99' } });
+  });
+  await page.route('**/api/v1/jobs/99', (route) =>
+    route.fulfill({
+      json: done
+        ? { state: 'done', result: { name: 'plate_1.gcode.3mf' } }
+        : { state: 'running', percent: 67 },
+    }),
+  );
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Print plate', exact: true }).click();
+  await group.getByRole('button', { name: 'Print plate', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Destination')).toHaveValue('storage');
+  await expect(dialog.getByText('Queue print')).toHaveCount(0);
+  await expect(dialog.getByText(/Printing will not start/)).toBeVisible();
+  expect(calls).toEqual([]);
+  await dialog.getByRole('button', { name: 'Send to printer' }).click();
+  await expect(dialog.getByRole('status')).toContainText('67%');
+  await expect(dialog.getByText('Cancel upload')).toBeVisible();
+  await page.screenshot({ path: 'test-results/storage.png' });
+  done = true;
+  await expect(dialog.getByRole('status')).toContainText('plate_1.gcode.3mf');
+  expect(calls).toEqual([plan]);
+  expect(queued).toBe(false);
+});
+
+test('monitors printer reports and clears old fields when a simulation restarts', async ({ page }) => {
+  const server = await fakeServer(page);
+  const device = {
+    id: 'replay',
+    model_id: 'N7',
+    name: 'Bambu Lab P2S',
+    revision: 1,
+    simulated: true,
+    state: {
+      gcode_state: 'RUNNING',
+      layer_num: 2,
+      total_layer_num: 3,
+      slots: [{ slot: 4, type: 'PLA', remaining: 0 }],
+    },
+  };
+  await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [device] }));
+  await page.route('**/api/v1/bambu/plugin', (route) =>
+    route.fulfill({ json: [{ series: '01.10.01', latest: false, files: [] }] }),
+  );
+  await page.goto('/device');
+  const main = page.getByRole('main');
+  await expect(main.getByText('AMS 2')).toBeVisible();
+  await expect(main.getByText('0%', { exact: true })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await server.emit({
+    type: 'bambu.status',
+    seq: 1,
+    data: {
+      id: 'replay',
+      revision: 2,
+      patch: {
+        gcode_state: 'FAILED',
+        hms: [{ message: 'Test warning', code: '0500030000010004', level: 1 }],
+      },
+    },
+  });
+  await expect(main.getByRole('alert')).toContainText('Test warning');
+  await expect(main.getByText('AMS 2')).toBeVisible();
+  await server.emit({
+    type: 'bambu.status',
+    seq: 2,
+    data: { id: 'replay', revision: 3, replace: true, patch: { gcode_state: 'IDLE' } },
+  });
+  await expect(main.getByRole('heading', { name: 'Idle' })).toBeVisible();
+  await expect(main.getByRole('alert')).toHaveCount(0);
+  await expect(main.getByText('AMS 2')).toHaveCount(0);
+});
+
+test('keeps LAN status read-only and removes stale readings on disconnect', async ({ page }) => {
+  const server = await fakeServer(page);
+  const device = {
+    id: 'lan',
+    model_id: 'N7',
+    name: 'Studio P2S',
+    revision: 1,
+    simulated: false,
+    state: {
+      connection: 'online',
+      firmware: '01.02.03.04',
+      gcode_state: 'RUNNING',
+      percent: 42,
+      nozzle_temper: 206,
+    },
+  };
+  await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [device] }));
+  await page.route('**/api/v1/bambu/plugin', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/bambu/models/N7/image', (route) => route.fulfill({ status: 404 }));
+  await page.goto('/device');
+  const main = page.getByRole('main');
+  await expect(main.getByText('LAN · Read only')).toBeVisible();
+  await expect(main.getByText(/01.02.03.04/)).toBeVisible();
+  await expect(main.getByText('42%')).toBeVisible();
+  await expect(main.getByRole('button', { name: /^(Pause|Stop|Restart simulation)$/ })).toHaveCount(0);
+  await server.emit({
+    type: 'bambu.status',
+    seq: 1,
+    data: { id: 'lan', revision: 2, replace: true, patch: { connection: 'offline' } },
+  });
+  await expect(main.getByRole('alert')).toContainText('Retrying automatically');
+  await expect(main.getByText('42%')).toHaveCount(0);
+  await server.emit({
+    type: 'bambu.status',
+    seq: 2,
+    data: { id: 'lan', revision: 3, replace: true, patch: { connection: 'refused' } },
+  });
+  await expect(main.getByRole('alert')).toContainText('refused LAN access');
+});
