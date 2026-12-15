@@ -15,7 +15,9 @@
 #include "libslic3r/Config.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/Model.hpp"
+#include "libslic3r/ParameterUtils.hpp"
 #include "libslic3r/Point.hpp"
+#include <climits>
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/TriangleMesh.hpp"
@@ -227,6 +229,99 @@ static bool local_option(const std::string& key, bool plate, bool object, bool r
            std::find(keys.begin(), keys.end(), key) != keys.end();
 }
 
+// PartPlate keeps one-based filament IDs. Adapt saved orders to the current
+// slot count on both read and slice, without mutating the undo snapshot.
+static size_t filament_count(const DynamicPrintConfig& config)
+{
+    return std::max<size_t>(1, config.option<ConfigOptionStrings>("filament_colour")->values.size());
+}
+
+static void set_ranges(DynamicPrintConfig& config, const std::vector<LayerPrintSequence>& ranges)
+{
+    if (ranges.empty()) {
+        config.erase("other_layers_print_sequence");
+        config.erase("other_layers_print_sequence_nums");
+        return;
+    }
+    int count = 0;
+    std::vector<int> data;
+    get_other_layers_print_sequence(ranges, count, data);
+    config.set_key_value("other_layers_print_sequence", new ConfigOptionInts(data));
+    config.set_key_value("other_layers_print_sequence_nums", new ConfigOptionInt(count));
+}
+
+static std::vector<LayerPrintSequence> layer_orders(const DynamicPrintConfig& config)
+{
+    if (!config.has("other_layers_print_sequence_nums"))
+        return {};
+    return get_other_layers_print_sequence(config.opt_int("other_layers_print_sequence_nums"),
+                                          config.option<ConfigOptionInts>("other_layers_print_sequence")->values);
+}
+
+static void resize_orders(DynamicPrintConfig& config, size_t count)
+{
+    auto resize = [count](std::vector<int>& order) {
+        order.erase(std::remove_if(order.begin(), order.end(), [count](int n) { return n > int(count); }), order.end());
+        while (order.size() < count)
+            order.push_back(int(order.size()) + 1);
+    };
+    if (auto* first = config.option<ConfigOptionInts>("first_layer_print_sequence"))
+        resize(first->values);
+    auto ranges = layer_orders(config);
+    for (auto& range : ranges)
+        resize(range.second);
+    if (!ranges.empty())
+        set_ranges(config, ranges);
+}
+
+static void apply_orders(DynamicPrintConfig& config, const json& sequences, size_t count)
+{
+    auto order = [count](const json& ids) {
+        if (!ids.is_array() || ids.size() != count)
+            throw std::invalid_argument("Include every filament once.");
+        std::vector<bool> used(count + 1);
+        for (const auto& id : ids) {
+            if (!id.is_number_integer() || id < 1 || id > count || used[id.get<size_t>()])
+                throw std::invalid_argument("Invalid or repeated filament.");
+            used[id.get<size_t>()] = true;
+        }
+        return ids.get<std::vector<int>>();
+    };
+    const auto& first = sequences.at("first");
+    if (first.is_array() && first.empty())
+        config.erase("first_layer_print_sequence");
+    else
+        config.set_key_value("first_layer_print_sequence", new ConfigOptionInts(order(first)));
+    const auto& other = sequences.at("other");
+    if (!other.is_array())
+        throw std::invalid_argument("Expected layer ranges.");
+    int previous = 1;
+    std::vector<LayerPrintSequence> ranges;
+    for (const auto& item : other) {
+        const auto& from = item.at("from");
+        const auto to = item.contains("to") ? item.at("to") : json(INT_MAX);
+        if (!from.is_number_integer() || !to.is_number_integer() || from <= previous || to < from || to > INT_MAX)
+            throw std::invalid_argument("Use ascending, non-overlapping ranges starting at layer 2 or later.");
+        previous = to.get<int>();
+        ranges.push_back({{from.get<int>(), previous}, order(item.at("order"))});
+    }
+    set_ranges(config, ranges);
+}
+
+static json plate_orders(const DynamicPrintConfig& config)
+{
+    json result = {{"first", json::array()}, {"other", json::array()}};
+    if (const auto* first = config.option<ConfigOptionInts>("first_layer_print_sequence"))
+        result["first"] = first->values;
+    for (const auto& [bounds, order] : layer_orders(config)) {
+        json row = {{"from", bounds.first}, {"order", order}};
+        if (bounds.second != INT_MAX)
+            row["to"] = bounds.second;
+        result["other"].push_back(row);
+    }
+    return result;
+}
+
 json ProjectService::settings(const std::string& id, const json& request)
 {
     const auto project = find(id);
@@ -290,7 +385,11 @@ json ProjectService::settings(const std::string& id, const json& request)
     DynamicPrintConfig next;
     if (local)
         next = local->get();
-    if (request.contains("key")) {
+    if (request.contains("sequences")) {
+        if (!plate || request.contains("key") || request.contains("value"))
+            throw std::invalid_argument("Filament sequences require a plate.");
+        apply_orders(next, request.at("sequences"), filament_count(config));
+    } else if (request.contains("key")) {
         const auto key = request.at("key").get<std::string>();
         if (!allowed(key))
             throw std::invalid_argument("Invalid local setting.");
@@ -306,6 +405,8 @@ json ProjectService::settings(const std::string& id, const json& request)
             }
         } else
             next.erase(key);
+    }
+    if (request.contains("key") || request.contains("sequences")) {
         if (local ? next != local->get() : !next.empty()) {
             project->push_undo(project->snapshot("Change settings"));
             if (range && next.empty())
@@ -321,13 +422,17 @@ json ProjectService::settings(const std::string& id, const json& request)
             changed(*project);
         }
     }
+    if (plate)
+        resize_orders(next, filament_count(config));
     config.apply(next);
     json values = json::object();
     for (const auto& key : config.keys())
         if (allowed(key))
             values[key] = config.option(key)->serialize();
     json result = {{"values", values}, {"modified", next.keys()}, {"revision", project->revision}};
-    if (!plate)
+    if (plate)
+        result["sequences"] = plate_orders(next);
+    else
         m_presets.local_toggles(std::move(config), result);
     return result;
 }
@@ -625,6 +730,7 @@ bool ProjectService::plate_model(const std::string& id, int plate, Model& out, u
     if (overrides) {
         const auto it = project->plate_settings.find(plate);
         *overrides = it == project->plate_settings.end() ? DynamicPrintConfig() : it->second.get();
+        resize_orders(*overrides, filament_count(config));
     }
     out      = project->model;
     revision = project->revision;

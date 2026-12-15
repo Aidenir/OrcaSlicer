@@ -1,3 +1,4 @@
+import { PlateOrder } from './PlateOrder';
 import { useState } from 'react';
 import { useLocalSettings, type Project, type SettingsTarget } from '../api/projects';
 import { useT } from '../i18n/store';
@@ -191,7 +192,15 @@ function Overrides({
           </div>
         );
       })}
-      {!fields.length && <p>{t('No settings available in this mode.')}</p>}
+      {read.data.sequences && (
+        <PlateOrder
+          sequences={read.data.sequences}
+          pending={write.isPending}
+          error={write.error?.message}
+          save={(sequences, done) => write.mutate({ sequences }, { onSuccess: done })}
+        />
+      )}
+      {!fields.length && !read.data.sequences && <p>{t('No settings available in this mode.')}</p>}
     </>
   );
 }

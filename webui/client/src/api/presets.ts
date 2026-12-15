@@ -30,6 +30,14 @@ export function usePresets() {
 function presetsChanged(state: PresetState) {
   queryClient.setQueryData(PRESETS_KEY, state);
   void queryClient.invalidateQueries({ queryKey: ['preset-config'] });
+  void queryClient.invalidateQueries({ queryKey: ['local-settings'] });
+}
+
+export function useFilamentCount() {
+  return useMutation({
+    mutationFn: (count: number) => unwrap(api.PUT('/api/v1/presets/filaments', { body: { count } })),
+    onSuccess: presetsChanged,
+  });
 }
 
 export interface SelectRequest {

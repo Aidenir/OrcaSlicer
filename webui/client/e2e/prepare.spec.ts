@@ -213,6 +213,7 @@ async function fakeServer(page: Page) {
     }
     await route.fulfill({ json: state });
   });
+  return state;
 }
 
 const combo = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
@@ -691,4 +692,91 @@ test('edits and resets local settings without changing the global process', asyn
   await expect(walls).toHaveValue('2');
   await page.getByRole('radio', { name: 'Global' }).click();
   await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper');
+});
+
+test('sets and resets plate filament order across layer ranges', async ({ page }) => {
+  const state = await fakeServer(page);
+  const project = { id: '1', name: 'Test', revision: 1, plates: [{ index: 0, offset: [0, 0] }], objects: [] };
+  const auto = { first: [], other: [] };
+  let sequences = auto;
+  await page.route('**/api/v1/presets/filaments', (route) => {
+    const { count } = route.request().postDataJSON() as { count: number };
+    state.filament.selected = Array<string>(count).fill('Generic PLA @System');
+    state.filament.colors = Array<string>(count).fill('#F2754E');
+    return route.fulfill({ json: state });
+  });
+  await page.route('**/api/v1/projects', (route) => route.fulfill({ json: { projects: [project] } }));
+  await page.route('**/api/v1/projects/1', (route) => route.fulfill({ json: project }));
+  await page.route('**/api/v1/projects/1/settings', (route) => {
+    const body = route.request().postDataJSON() as { plate: number; sequences?: typeof auto };
+    expect(body.plate).toBe(0);
+    if (body.sequences) {
+      sequences = body.sequences;
+      project.revision++;
+    }
+    return route.fulfill({ json: { revision: project.revision, values: {}, modified: [], sequences } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add filament', exact: true }).click();
+  await expect(combo(page, 'Filament 2')).toBeVisible();
+  await page.getByRole('radio', { name: 'Objects' }).click();
+  const open = page.getByRole('button', { name: /Filament sequence/ });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Filament sequence' });
+  await dialog.getByLabel('Customize').check();
+  await dialog.getByLabel('Position 1').selectOption('2');
+  await expect(dialog.getByLabel('Position 2')).toHaveValue('1');
+  const add = dialog.getByRole('button', { name: 'Add layer range' });
+  await add.click();
+  await dialog.getByLabel('To', { exact: true }).fill('8');
+  await add.click();
+  const from = dialog.getByLabel('From', { exact: true }).last();
+  await from.fill('8');
+  const ok = dialog.getByRole('button', { name: 'OK', exact: true });
+  await expect(ok).toBeDisabled();
+  await from.fill('9');
+  await page.screenshot({ path: 'test-results/plate-order.png' });
+  await ok.click();
+  await expect(dialog).toBeHidden();
+  expect(sequences).toEqual({
+    first: [2, 1],
+    other: [
+      { from: 2, to: 8, order: [1, 2] },
+      { from: 9, order: [1, 2] },
+    ],
+  });
+  await open.click();
+  await dialog.getByRole('button', { name: 'Reset' }).click();
+  await ok.click();
+  await expect(dialog).toBeHidden();
+  expect(sequences).toEqual(auto);
+  await page.getByRole('button', { name: 'Remove last filament' }).click();
+  await expect(combo(page, 'Filament 2')).toBeHidden();
+});
+
+test('keeps the last filament when a part uses it', async ({ page }) => {
+  const state = await fakeServer(page);
+  state.filament.selected.push('Generic PETG @System');
+  state.filament.colors.push('#123456');
+  const project = {
+    id: '1',
+    name: 'Test',
+    revision: 1,
+    plates: [{ index: 0, offset: [0, 0] }],
+    objects: [
+      {
+        id: 7,
+        name: 'Cube',
+        filament: 1,
+        instances: [],
+        volumes: [{ id: 8, name: 'Part', filament: 2, type: 'part' }],
+      },
+    ],
+  };
+  await page.route('**/api/v1/projects', (route) => route.fulfill({ json: { projects: [project] } }));
+  await page.route('**/api/v1/projects/1', (route) => route.fulfill({ json: project }));
+  await page.goto('/');
+  const remove = page.getByRole('button', { name: 'Remove last filament' });
+  await expect(remove).toHaveAttribute('title', /Reassign objects/);
+  await expect(remove).toBeDisabled();
 });
