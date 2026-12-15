@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { colouredShare, fakePreviewServer, gcodeLine, toolpathCanvas } from './fakePreview';
+import { CUBE_TOOLPATHS, colouredShare, fakePreviewServer, gcodeLine, toolpathCanvas } from './fakePreview';
 
 test.use({ locale: 'en-US' });
 
@@ -512,4 +512,33 @@ test('toggles translucent object shells without reloading the toolpaths', async 
   await toggle.click();
   await expect.poll(async () => (await snapshot()) === original).toBe(true);
   expect(server.state.toolpathRequests).toBe(1);
+});
+
+test('renders complete layers while the final preview block is still in flight', async ({ page }) => {
+  const server = await fakePreviewServer(page);
+  const end = 1024 * 1024;
+  Object.assign(server.state.result, { slice_id: 'abc', toolpath_ends: [end, CUBE_TOOLPATHS.length] });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/toolpaths/abc/0', (route) => route.fulfill({ body: CUBE_TOOLPATHS.subarray(0, end) }));
+  await page.route('**/toolpaths/abc/1', async (route) => {
+    await wait;
+    await route.fulfill({ body: CUBE_TOOLPATHS.subarray(end) });
+  });
+  await page.goto('/preview');
+  const canvas = await toolpathCanvas(page);
+  try {
+    await expect(canvas).toHaveAttribute('data-vertices', /^[1-9]/);
+    expect(Number(await canvas.getAttribute('data-vertices'))).toBeLessThan(31367);
+    await expect(page.getByText(/Loading toolpaths/)).toBeVisible();
+    await expect(page.locator('.layer-slider')).toBeHidden();
+    await page.screenshot({ path: 'test-results/progressive.png' });
+  } finally {
+    release();
+  }
+  await expect(canvas).toHaveAttribute('data-vertices', '31367');
+  await expect(page.locator('.layer-slider')).toHaveAttribute('data-higher', '99');
+  expect(server.state.codePuts).toEqual([]);
 });

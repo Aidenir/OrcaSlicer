@@ -14,12 +14,13 @@ interface ToolpathCanvasProps {
   current: number;
   /** The plate's toolpaths (binary.md), or undefined while it has none. */
   toolpaths: Uint8Array | undefined;
+  complete: boolean;
   /** The view, once it is ready and each time new toolpaths are loaded into it. */
   onView(view: ToolpathView | undefined): void;
 }
 
 /** The Preview tab's canvas (toolpathView.ts). */
-export function ToolpathCanvas({ bed, plates, current, toolpaths, onView }: ToolpathCanvasProps) {
+export function ToolpathCanvas({ bed, plates, current, toolpaths, complete, onView }: ToolpathCanvasProps) {
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<ToolpathView>();
   const [error, setError] = useState<string>();
@@ -60,8 +61,8 @@ export function ToolpathCanvas({ bed, plates, current, toolpaths, onView }: Tool
   useEffect(() => {
     if (!view) return;
     view.load(toolpaths);
-    onView(view);
-  }, [view, toolpaths, onView]);
+    onView(complete ? view : undefined);
+  }, [view, toolpaths, complete, onView]);
 
   useEffect(() => () => onView(undefined), [onView]);
 

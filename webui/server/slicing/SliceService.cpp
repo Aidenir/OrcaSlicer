@@ -47,12 +47,15 @@ struct SliceService::Result
     std::string                                 gcode_path;
     std::string                                 gcode_name;
     std::vector<size_t>                         lines_ends; // the offset after each line's '\n'
-    std::shared_ptr<const std::vector<uint8_t>> toolpaths;
+    std::string                                 toolpath_path;
+    std::vector<uint64_t>                       chunk_ends;
     json                                        summary;
 
     ~Result()
     {
         boost::system::error_code ec;
+        if (!toolpath_path.empty())
+            bfs::remove(toolpath_path, ec);
         if (!gcode_path.empty())
             bfs::remove(gcode_path, ec);
     }
@@ -279,8 +282,15 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         result->lines_ends = std::move(processed.lines_ends);
 
         ctx.progress(99, "Preparing the preview");
-        result->toolpaths = std::make_shared<const std::vector<uint8_t>>(
-            export_toolpaths(processed, config.option<ConfigOptionStrings>("filament_colour")->values));
+        result->toolpath_path = result->gcode_path + ".ovgc";
+        {
+            boost::nowide::ofstream out(result->toolpath_path, std::ios::binary);
+            result->chunk_ends = stream_toolpaths(out, toolpaths_of(processed, config.option<ConfigOptionStrings>("filament_colour")->values));
+            out.close();
+            if (!out)
+                throw std::runtime_error("Cannot save the preview.");
+        }
+        ctx.throw_if_cancelled();
 
         const PrintStatistics&   stats = print->print_statistics();
         const std::vector<float> zs    = layer_heights(processed);
@@ -293,7 +303,9 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"gcode_name", result->gcode_name},
             {"gcode_size", ec ? 0 : gcode_size},
             {"gcode_lines", result->lines_ends.size()},
-            {"toolpaths_size", result->toolpaths->size()},
+            {"slice_id", bfs::unique_path("%%%%%%%%%%%%%%%%%%%%%%%%").string()},
+            {"toolpath_ends", result->chunk_ends},
+            {"toolpaths_size", result->chunk_ends.back()},
             {"print_time", processed.print_statistics.modes[size_t(PrintEstimatedStatistics::ETimeMode::Normal)].time},
             {"time_modes", time_modes(processed.print_statistics)},
             {"layers", zs.size()},
@@ -356,6 +368,15 @@ std::optional<json> SliceService::gcode_lines(const std::string& project, int pl
         lines.push_back(std::move(line));
     }
     return json{{"total", ends.size()}, {"from", from}, {"lines", std::move(lines)}};
+}
+
+static HttpResponse read_preview(const SliceService::Result& result, uint64_t start, uint64_t end)
+{
+    boost::nowide::ifstream in(result.toolpath_path, std::ios::binary);
+    std::string bytes(end - start, '\0');
+    if (!in.seekg(start).read(bytes.data(), bytes.size()))
+        return HttpResponse::error(500, "io_error", "Cannot read the preview.");
+    return HttpResponse{200, "application/octet-stream", std::move(bytes), {{"Cache-Control", "no-store"}}};
 }
 
 void SliceService::add_routes(HttpServer& server)
@@ -425,11 +446,27 @@ void SliceService::add_routes(HttpServer& server)
                      return HttpResponse::json(200, lines->dump());
                  }));
 
+    server.route("GET", "/api/v1/projects/{id}/plates/{plate}/toolpaths/{slice}/{chunk}",
+                 plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
+                     const auto result = find(project, plate);
+                     if (!result || result->summary["slice_id"] != req.params.at("slice"))
+                         return HttpResponse::error(409, "slice_changed", "The plate has been sliced again.");
+                     const auto& text = req.params.at("chunk");
+                     if (text.empty() || text.size() > 9 || text.find_first_not_of("0123456789") != std::string::npos)
+                         return HttpResponse::error(400, "bad_chunk", "Expected a chunk number.");
+                     const size_t i = std::stoul(text);
+                     if (i >= result->chunk_ends.size())
+                         return HttpResponse::error(404, "not_found", "No such preview chunk.");
+                     return read_preview(*result, i ? result->chunk_ends[i - 1] : 0, result->chunk_ends[i]);
+                 }));
+
     server.route("GET", "/api/v1/projects/{id}/plates/{plate}/toolpaths", plate_route([this](const std::string& project, int plate) {
         const auto result = find(project, plate);
         if (!result)
             return HttpResponse::error(404, "not_sliced", "The plate has not been sliced.");
-        return HttpResponse{200, "application/octet-stream", std::string(result->toolpaths->begin(), result->toolpaths->end()), {}};
+        if (result->chunk_ends.back() > (192u << 20))
+            return HttpResponse::error(413, "use_chunks", "Use chunked preview downloads for this plate.");
+        return read_preview(*result, 0, result->chunk_ends.back());
     }));
 }
 

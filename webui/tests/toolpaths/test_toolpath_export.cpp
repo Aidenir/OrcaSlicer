@@ -31,6 +31,7 @@
 #include <cmath>
 #include <cstdint>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -134,4 +135,21 @@ TEST_CASE("Filament colours are drawn as on the desktop", "[ToolpathExport]")
     CHECK(data.tools_colors[1][3] == 255);
     // without colour changes, they take the tool colours
     CHECK(data.color_print_colors == data.tools_colors);
+}
+
+TEST_CASE("Chunked OVGC is byte-identical across layers and oversized layers", "[ToolpathExport]")
+{
+    libvgcode::GCodeInputData data;
+    data.layers_closed = {0, 1, 2};
+    data.vertices.resize(50000);
+    for (size_t i = 0; i < data.vertices.size(); ++i)
+        data.vertices[i].layer_id = i < 10000 ? 0 : i < 40000 ? 1 : 2;
+    const auto original = Web::write_toolpaths(data);
+    std::ostringstream stream;
+    const auto ends = Web::stream_toolpaths(stream, std::move(data));
+    REQUIRE(ends.size() >= 4);
+    CHECK(ends.front() == 36 + 10000 * 76);
+    CHECK(ends.back() == original.size());
+    const auto bytes = stream.str();
+    CHECK(std::vector<uint8_t>(bytes.begin(), bytes.end()) == original);
 }
