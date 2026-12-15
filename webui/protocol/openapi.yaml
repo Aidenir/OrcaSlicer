@@ -1000,6 +1000,34 @@ paths:
                 $ref: "#/components/schemas/PrintPlan"
         "400":
           $ref: "#/components/responses/BadRequest"
+  /api/v1/projects/{id}/bambu/upload:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: uploadBambuPlate
+      summary: Transfer one reviewed 3MF to configured printer storage over FTPS without starting a print.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrintPlan"
+      responses:
+        "202":
+          description: Storage upload job
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: { type: string }
+        "409":
+          description: The destination or slice does not match the reviewed plate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/projects/{id}/print:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1585,6 +1613,7 @@ components:
       properties:
         model_id: { type: string }
         printer: { type: string }
+        storage: { type: string, description: Configured storage label for one matching Bambu plate. }
         queue: { type: string, description: Empty when no queue is configured. }
         revision: { type: integer }
         plate: { type: [integer, "null"] }

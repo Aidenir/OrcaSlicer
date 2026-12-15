@@ -35,7 +35,10 @@ export function PrintDialog({
     retry: false,
   });
   const submit = useMutation({
-    mutationFn: (body: PrintPlan) => unwrap(api.POST('/api/v1/projects/{id}/print', { params, body })),
+    mutationFn: ({ body, upload }: { body: PrintPlan; upload: boolean }) =>
+      upload
+        ? unwrap(api.POST('/api/v1/projects/{id}/bambu/upload', { params, body }))
+        : unwrap(api.POST('/api/v1/projects/{id}/print', { params, body })),
     retry: false,
   });
   const job = submit.data?.job;
@@ -55,11 +58,20 @@ export function PrintDialog({
     gcTime: 0,
   });
   const replay = devices.data?.find((device) => device.simulated);
-  const [queueSelected, setQueueSelected] = useState(false);
-  const simulation = replay && !queueSelected && submit.isIdle;
+  const [selection, setSelection] = useState<string>();
+  const destination = selection ?? (replay ? 'simulation' : plan?.storage ? 'storage' : 'queue');
+  const simulation = replay && destination === 'simulation';
+  const storage = submit.variables?.upload ?? destination === 'storage';
+  const cancel = useMutation({
+    mutationFn: (id: string) => unwrap(api.POST('/api/v1/jobs/{id}/cancel', { params: { path: { id } } })),
+    retry: false,
+  });
   const loadingDevices = !!plan?.model_id && devices.isPending;
   const blocked =
-    !plan?.queue || !plan.items.length || plan.items.some((item) => item.issue || !item.slice_id);
+    !plan ||
+    !(storage ? plan.storage : destination === 'queue' && plan.queue) ||
+    !plan.items.length ||
+    plan.items.some((item) => item.issue || !item.slice_id);
   const error = review.error ?? submit.error ?? status.error ?? (submit.isIdle ? devices.error : null);
   const progress = status.data;
   return createPortal(
@@ -80,25 +92,33 @@ export function PrintDialog({
         {plan && (
           <>
             <h3>{plan.printer}</h3>
-            {replay && plan.queue && submit.isIdle && (
-              <select
-                aria-label={t('Destination')}
-                value={queueSelected ? 'queue' : 'simulation'}
-                onChange={(e) => setQueueSelected(e.target.value === 'queue')}
-              >
-                <option value="simulation">
-                  {t('Simulation')} · {replay.model_id}
-                </option>
-                <option value="queue">
-                  {t('Print queue')} · {plan.queue}
-                </option>
-              </select>
-            )}
             {loadingDevices ? (
               <p>{t('Loading')}…</p>
-            ) : (devices.error && submit.isIdle) || (simulation && plan.queue) ? null : simulation ? (
+            ) : devices.error && submit.isIdle ? null : (replay || plan.storage) && submit.isIdle ? (
+              <select
+                aria-label={t('Destination')}
+                value={destination}
+                onChange={(e) => setSelection(e.target.value)}
+              >
+                {replay && (
+                  <option value="simulation">
+                    {t('Simulation')} · {replay.model_id}
+                  </option>
+                )}
+                {plan.storage && (
+                  <option value="storage">
+                    {t('Printer storage')} · {plan.storage}
+                  </option>
+                )}
+                {plan.queue && (
+                  <option value="queue">
+                    {t('Print queue')} · {plan.queue}
+                  </option>
+                )}
+              </select>
+            ) : storage ? (
               <p>
-                {t('Simulated printer')} · {replay.model_id}
+                {t('Printer storage')} · {plan.storage}
               </p>
             ) : plan.queue ? (
               <p>
@@ -146,9 +166,11 @@ export function PrintDialog({
             )}
             {!error && !loadingDevices && !simulation && !blocked && submit.isIdle && (
               <p>
-                {t(
-                  'Check the printer, loaded filaments and build plate. Your print service may start printing as soon as the batch arrives.',
-                )}
+                {storage
+                  ? t('Upload the sliced 3MF to printer storage. Printing will not start.')
+                  : t(
+                      'Check the printer, loaded filaments and build plate. Your print service may start printing as soon as the batch arrives.',
+                    )}
               </p>
             )}
           </>
@@ -161,16 +183,36 @@ export function PrintDialog({
         {job && !error && (
           <p role="status">
             {progress?.state === 'done'
-              ? t('Batch queued for printing.')
+              ? storage
+                ? t('Saved to printer storage') + ' · ' + (progress.result as { name: string }).name
+                : t('Batch queued for printing.')
               : progress?.state === 'failed'
                 ? progress.error
                 : progress?.state === 'cancelled'
                   ? t('Cancelled')
-                  : t('Preparing print queue') + ' ' + (progress?.percent ?? 0) + '%'}
+                  : (storage ? t('Sending to printer storage') : t('Preparing print queue')) +
+                    ' ' +
+                    (progress?.percent ?? 0) +
+                    '%'}
           </p>
         )}
       </div>
+      {cancel.error && (
+        <p role="alert" className="dialog-error">
+          {cancel.error.message}
+        </p>
+      )}
       <footer className="preset-dialog-buttons">
+        {storage && job && progress?.state === 'running' && (
+          <button
+            type="button"
+            className="preset-dialog-button"
+            disabled={cancel.isPending || cancel.isSuccess}
+            onClick={() => cancel.mutate(job)}
+          >
+            {t('Cancel upload')}
+          </button>
+        )}
         <button className="preset-dialog-button" type="button" disabled={submit.isPending} onClick={onClose}>
           {simulation || job || error || blocked ? t('Close') : t('Cancel')}
         </button>
@@ -179,9 +221,9 @@ export function PrintDialog({
             className="preset-dialog-button preset-dialog-primary"
             type="button"
             disabled={blocked || submit.isPending}
-            onClick={() => submit.mutate(plan)}
+            onClick={() => submit.mutate({ body: plan, upload: storage })}
           >
-            {t('Queue print')}
+            {storage ? t('Send to printer') : t('Queue print')}
           </button>
         )}
       </footer>

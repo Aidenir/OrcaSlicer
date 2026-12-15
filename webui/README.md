@@ -70,6 +70,7 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `--listen host:port` | `127.0.0.1:8080`. The server has no login yet (M9-1), so listen on other addresses only on a network you trust. |
 | `--datadir dir` | `OrcaSlicer-web` in the per-user config directory (`~/.config` on Linux, `%APPDATA%` on Windows). It has the desktop's datadir layout, so it can also point at the desktop's datadir, but not while the desktop app is running. |
 | `--resources dir` | `resources` beside the binary's directory, else the source tree's. |
+| `--bambu-storage file` | Private JSON configuration for a single Bambu LAN FTPS destination. Disabled by default. |
 | `--bambu-replay file` | Read a local JSON fixture to simulate Bambu status reports. Off by default. |
 | `--print-queue dir` | Existing directory watched by a local G-code print service. Disabled by default. |
 | `--www dir` | `www` beside the binary: the web client. The build copies `server/www`, a placeholder page, there; pass `--www webui/client/dist` to serve the client's build ([client/README.md](client/README.md)). |
@@ -113,6 +114,39 @@ state and shows the assignments for each plate. The simulation never creates a p
 writes to the queue. The separate **Print queue** destination still submits plain G-code,
 without simulated AMS assignments. The remaining percentages are estimates from the fixture.
 This check does not verify that a spool contains enough material to finish the job.
+
+### Send to printer storage
+
+Start the server with `--bambu-storage /private/printer.json` only on a trusted network.
+The server has no login. Anyone with API access can upload to the configured printer.
+Keep this file outside the web root and source tree, owner-only (mode 0600 on Linux).
+
+```json
+{
+  "name": "Studio P2S",
+  "model_id": "N7",
+  "serial": "PRINTERSERIAL",
+  "ip": "192.168.1.40",
+  "access_code": "REPLACE",
+  "ca_file": "printer-ca.pem"
+}
+```
+
+Use a trusted PEM certificate authority for the printer, relative to the configuration file
+or absolute. The printer must accept implicit FTPS (default port 990, optional integer
+`port`), present a valid certificate for its serial and support protected passive transfers
+and rename. The server connects directly to the configured IPv4 address. It checks the
+certificate and serial on connection. The browser only sees the destination label.
+
+Slice one plate with a matching printer model. Open **Print plate**, choose **Printer storage**
+and press **Send to printer**. The server generates the reviewed G-code 3MF and uploads it
+under a unique name. No start command is sent. The dialog shows progress, cancellation
+and the final filename. Closing the dialog leaves the job running. An interrupted transfer
+may leave a .part file on the printer. **Print all** does not offer storage upload.
+
+The offline archive test uses Python and the OpenSSL CLI to run a temporary loopback FTPS
+receiver and compare the uploaded archive with the downloaded export. Physical printer
+firmware compatibility remains unverified.
 
 ### Export a sliced plate
 

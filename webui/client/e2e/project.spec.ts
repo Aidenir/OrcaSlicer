@@ -1053,3 +1053,56 @@ test('checks simulated AMS mapping without submitting a print', async ({ page })
   await expect(dialog.getByText('Queue print')).toBeVisible();
   expect(queued).toBe(false);
 });
+
+test('sends a single plate to printer storage without queueing a print', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  const plan = {
+    plate: 0,
+    printer: 'Bambu Lab P2S 0.4 nozzle',
+    model_id: 'N7',
+    queue: 'Workshop',
+    revision: 1,
+    storage: 'Studio P2S',
+    items: [{ plate: 0, name: 'cube.gcode', time: 120, slice_id: 'first' }],
+  };
+  let queued = false;
+  let done = false;
+  const calls: unknown[] = [];
+  await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/projects/1/print-plan', (route) => route.fulfill({ json: plan }));
+  await page.route('**/api/v1/projects/1/print', (route) => {
+    queued = true;
+    return route.abort();
+  });
+  await page.route('**/api/v1/projects/1/bambu/upload', (route) => {
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({ status: 202, json: { job: '99' } });
+  });
+  await page.route('**/api/v1/jobs/99', (route) =>
+    route.fulfill({
+      json: done
+        ? { state: 'done', result: { name: 'plate_1.gcode.3mf' } }
+        : { state: 'running', percent: 67 },
+    }),
+  );
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Print plate', exact: true }).click();
+  await group.getByRole('button', { name: 'Print plate', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Destination')).toHaveValue('storage');
+  await expect(dialog.getByText('Queue print')).toHaveCount(0);
+  await expect(dialog.getByText(/Printing will not start/)).toBeVisible();
+  expect(calls).toEqual([]);
+  await dialog.getByRole('button', { name: 'Send to printer' }).click();
+  await expect(dialog.getByRole('status')).toContainText('67%');
+  await expect(dialog.getByText('Cancel upload')).toBeVisible();
+  await page.screenshot({ path: 'test-results/storage.png' });
+  done = true;
+  await expect(dialog.getByRole('status')).toContainText('plate_1.gcode.3mf');
+  expect(calls).toEqual([plan]);
+  expect(queued).toBe(false);
+});
