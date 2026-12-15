@@ -81,7 +81,7 @@ last inventory. An empty array clears it. Each loaded spool has a zero-based slo
 (`4 * unit + tray`) and a material type. Color and remaining percentage are optional.
 The print dialog refreshes the device snapshot after an inventory event. The read-only
 `POST /api/v1/projects/{id}/bambu/check` operation also checks the reviewed inventory
-and slice IDs before returning simulated per-plate mappings.
+and slice IDs before returning per-plate mappings. For a LAN source, the server also requires an online connection. No operation is sent to the printer.
 
 When `replace` is true, discard the previous state and use the patch as a complete
 snapshot. This happens on replay restart. The client applies consecutive events to

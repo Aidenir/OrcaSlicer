@@ -57,10 +57,10 @@ export function PrintDialog({
     retry: false,
     gcTime: 0,
   });
-  const replay = devices.data?.find((device) => device.simulated);
+  const printer = devices.data?.find((device) => device.model_id === plan?.model_id) ?? devices.data?.[0];
   const [selection, setSelection] = useState<string>();
-  const destination = selection ?? (replay ? 'simulation' : plan?.storage ? 'storage' : 'queue');
-  const simulation = replay && destination === 'simulation';
+  const destination = selection ?? (printer ? 'checking' : plan?.storage ? 'storage' : 'queue');
+  const checking = printer && destination === 'checking' && submit.isIdle;
   const storage = submit.variables?.upload ?? destination === 'storage';
   const cancel = useMutation({
     mutationFn: (id: string) => unwrap(api.POST('/api/v1/jobs/{id}/cancel', { params: { path: { id } } })),
@@ -94,15 +94,16 @@ export function PrintDialog({
             <h3>{plan.printer}</h3>
             {loadingDevices ? (
               <p>{t('Loading')}…</p>
-            ) : devices.error && submit.isIdle ? null : (replay || plan.storage) && submit.isIdle ? (
+            ) : devices.error && submit.isIdle ? null : (printer || plan.storage) && submit.isIdle ? (
               <select
                 aria-label={t('Destination')}
                 value={destination}
                 onChange={(e) => setSelection(e.target.value)}
               >
-                {replay && (
-                  <option value="simulation">
-                    {t('Simulation')} · {replay.model_id}
+                {printer && (
+                  <option value="checking">
+                    {printer.simulated ? t('Simulation') : t('Check AMS')} ·{' '}
+                    {printer.name ?? printer.model_id}
                   </option>
                 )}
                 {plan.storage && (
@@ -177,18 +178,27 @@ export function PrintDialog({
                 ))}
               </section>
             ))}
-            {simulation && (
+            {checking && (
               <AmsMapping
-                key={JSON.stringify([replay.state.slots, replay.print_options, replay.state.nozzle_diameter])}
+                key={JSON.stringify([
+                  printer.id,
+                  printer.state.connection,
+                  printer.state.slots,
+                  printer.print_options,
+                  printer.state.nozzle_diameter,
+                ])}
                 id={id}
                 plan={plan}
-                capabilities={replay.print_options}
-                device={replay.id}
-                model={replay.model_id}
-                slots={replay.state.slots ?? []}
+                capabilities={printer.print_options}
+                simulated={printer.simulated}
+                connection={printer.state.connection}
+                nozzle={printer.state.nozzle_diameter}
+                device={printer.id}
+                model={printer.model_id}
+                slots={printer.state.slots ?? []}
               />
             )}
-            {!error && !loadingDevices && !simulation && !blocked && submit.isIdle && (
+            {!error && !loadingDevices && !checking && !blocked && submit.isIdle && (
               <p>
                 {storage
                   ? t('Upload the sliced 3MF to printer storage. Printing will not start.')
@@ -238,9 +248,9 @@ export function PrintDialog({
           </button>
         )}
         <button className="preset-dialog-button" type="button" disabled={submit.isPending} onClick={onClose}>
-          {simulation || job || error || blocked ? t('Close') : t('Cancel')}
+          {checking || job || error || blocked ? t('Close') : t('Cancel')}
         </button>
-        {plan && !loadingDevices && !simulation && !job && !error && (
+        {plan && !loadingDevices && !checking && !job && !error && (
           <button
             className="preset-dialog-button preset-dialog-primary"
             type="button"

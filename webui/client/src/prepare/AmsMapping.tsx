@@ -10,6 +10,9 @@ type Capabilities = components['schemas']['BambuCapabilities'];
 
 export function AmsMapping({
   capabilities,
+  simulated,
+  connection,
+  nozzle,
   id,
   plan,
   slots,
@@ -17,6 +20,9 @@ export function AmsMapping({
   model,
 }: {
   capabilities?: Capabilities;
+  simulated: boolean;
+  connection?: string;
+  nozzle?: number;
   id: string;
   plan: Plan;
   slots: Slot[];
@@ -64,10 +70,33 @@ export function AmsMapping({
         {t('Select the matching printer profile and slice again.')}
       </p>
     );
+  if (!simulated && connection !== 'online')
+    return (
+      <p role="alert" className="dialog-error">
+        {t('Wait for a current printer report before checking the AMS.')}
+      </p>
+    );
+  if (
+    nozzle &&
+    plan.items.some((item) => item.nozzle_diameters?.length === 1 && item.nozzle_diameters[0] !== nozzle)
+  )
+    return (
+      <p role="alert" className="dialog-error">
+        {t('Nozzle diameter differs from the sliced profile. Check the nozzle and slice again.')} · {nozzle}{' '}
+        mm
+      </p>
+    );
   return (
     <section className="ams-mapping">
       <strong>{t('AMS mapping')}</strong>
-      <p>{t('Simulation only. This check will not send or queue a print.')}</p>
+      <p>
+        {simulated
+          ? t('Simulation only. This check will not send or queue a print.')
+          : t('Read-only check against LAN reports. No file or print command will be sent.')}
+      </p>
+      {!simulated && (!nozzle || plan.items.some((item) => item.nozzle_diameters?.length !== 1)) && (
+        <p className="sliced-warning">{t('Nozzle size could not be verified.')}</p>
+      )}
       {!slots.length && (
         <p role="alert" className="dialog-error">
           {t('No loaded AMS slots reported.')}
@@ -171,7 +200,11 @@ export function AmsMapping({
       )}
       {check.data && (
         <div role="status">
-          <strong>{t('Mapping verified in simulation')}</strong>
+          <strong>
+            {check.data.simulated
+              ? t('Mapping verified in simulation')
+              : t('Mapping matches the reported AMS slots')}
+          </strong>
           {check.data.plates.map((item) => (
             <p key={item.plate}>
               {t('Plate')} {item.plate + 1} ·{' '}

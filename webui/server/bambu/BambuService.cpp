@@ -100,10 +100,12 @@ static json rehearsal_params(const json& supported, const json& options)
 json BambuService::check_mapping(const json& plan, const json& request)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_device.is_null() || !m_device.at("simulated").get<bool>() || request.at("device") != m_device.at("id") ||
+    if (m_device.is_null() || request.at("device") != m_device.at("id") ||
         plan.at("model_id") != m_device.at("model_id"))
         throw std::invalid_argument("Select the matching printer profile and slice again.");
     const auto& state = m_device.at("state");
+    if (!m_device.at("simulated").get<bool>() && state.value("connection", "") != "online")
+        throw std::invalid_argument("Wait for a current printer report before checking the AMS.");
     if (!state.contains("slots") || state.at("slots") != request.at("slots"))
         throw std::invalid_argument("The AMS inventory changed. Review the slots again.");
     const auto& mapping = request.at("mapping");
@@ -147,7 +149,7 @@ json BambuService::check_mapping(const json& plan, const json& request)
         params["ams_mapping"] = slots;
         plates.push_back(params);
     }
-    return {{"simulated", true}, {"plates", plates}};
+    return {{"simulated", m_device.at("simulated")}, {"plates", plates}};
 }
 
 static std::map<std::string, std::string> hms_messages(const std::filesystem::path& resources, const std::string& catalog)
@@ -213,6 +215,7 @@ void BambuService::configure_lan(const std::string& model, const std::string& na
         throw std::invalid_argument("Expected one known LAN printer.");
     m_messages = hms_messages(m_resources, catalog);
     m_device = {{"id", "lan"}, {"simulated", false}, {"model_id", model}, {"name", name},
+                {"print_options", print_options(m_models.at(model))},
                 {"state", {{"connection", "connecting"}}}, {"revision", 0}};
 }
 

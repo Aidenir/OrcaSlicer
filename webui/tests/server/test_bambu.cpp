@@ -220,3 +220,27 @@ TEST_CASE("Synthetic P1P failure resolves a bundled HMS message", "[bambu]")
     CHECK(device.at("state").at("hms")[0].at("message").get<std::string>().find("Filament Buffer") != std::string::npos);
     CHECK(device.at("state").at("nozzle_diameter") == 0.6);
 }
+
+TEST_CASE("LAN preflight checks the latest spool and nozzle without issuing commands", "[bambu]")
+{
+    EventBus events;
+    BambuService service(events, ORCA_TEST_RESOURCES);
+    service.configure_lan("N7", "Studio", "093");
+    auto plan = json::parse(R"({"model_id":"N7","items":[{"plate":0,"nozzle_diameters":[0.4],"materials":[{"filament":0,"type":"PLA"}]}]})");
+    const auto report = json::parse(std::ifstream(BAMBU_TEST_FIXTURE)).at("reports")[0];
+    json body = {{"device", "lan"}, {"slots", bambu_status_patch(report).at("slots")}, {"mapping", {{"0", 0}}}};
+    CHECK_THROWS_AS(service.check_mapping(plan, body), std::invalid_argument);
+    REQUIRE(service.receive_report(report));
+    const auto seq = events.last_seq();
+    const auto result = service.check_mapping(plan, body);
+    CHECK(result.at("simulated") == false);
+    CHECK(result.at("plates")[0].at("ams_mapping") == json::array({0}));
+    CHECK(events.last_seq() == seq);
+    REQUIRE(service.receive_report(json::parse(R"({"print":{"command":"push_status","nozzle_diameter":"0.6"}})")));
+    CHECK_THROWS_AS(service.check_mapping(plan, body), std::invalid_argument);
+    REQUIRE(service.receive_report(report));
+    REQUIRE(service.receive_report(json::parse(R"({"print":{"command":"push_status","ams":{"ams":[]}}})")));
+    CHECK_THROWS_AS(service.check_mapping(plan, body), std::invalid_argument);
+    service.connection("offline");
+    CHECK_THROWS_AS(service.check_mapping(plan, body), std::invalid_argument);
+}

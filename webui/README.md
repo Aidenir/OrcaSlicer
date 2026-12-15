@@ -129,7 +129,15 @@ from the bundled English catalog. Unknown messages retain their hexadecimal code
 These examples are synthetic and do not establish device or firmware compatibility.
 The network plugin panel lists local files only.
 
-### Check AMS assignments without a printer
+### Check AMS assignments
+
+With LAN monitoring enabled, choose **Check AMS** in **Print plate** or **Print all**.
+The server compares the current slice with the monitored model, nozzle and loaded
+spools. This is a read-only check. No command, file or job is sent to the printer.
+A changed nozzle, changed inventory or lost connection clears the result.
+If the printer has not reported its nozzle or the slice uses multiple nozzles, the
+dialog warns that nozzle size could not be verified. Storage and queue are separate
+destinations and do not receive these assignments.
 
 With the P2S replay running, slice a plate using the Bambu Lab P2S profile. Open **Print plate**
 or **Print all** and choose **Simulation** if the server also has a print queue. The fixture
@@ -138,7 +146,7 @@ the same material, preferring exact color matches. It flags different colors and
 override the suggestions. Filaments on the same plate need distinct slots. Different plates
 can reuse a spool.
 
-The simulation uses the model's baseline capabilities for bed leveling, flow calibration
+The check uses the model's baseline capabilities for bed leveling, flow calibration
 and timelapse. Calibration defaults to **Auto** where supported and **Off** otherwise.
 Timelapse starts off. Settings apply to every selected plate. Changing a setting clears
 the verification result. The check returns the one-based archive plate index and desktop
@@ -180,6 +188,13 @@ and press **Send to printer**. The server generates the reviewed G-code 3MF and 
 under a unique name. No start command is sent. The dialog shows progress, cancellation
 and the final filename. Closing the dialog leaves the job running. An interrupted transfer
 may leave a .part file on the printer. **Print all** does not offer storage upload.
+
+In **Device**, choose **Print files** to list .3mf and .gcode files in the storage
+root, or **Timelapses** for .mp4 and .avi names inside the timelapse folder. The
+printer must support FTPS directory listings (NLST). No listing is requested until
+you select a folder. **Refresh** reads it again and the filter searches the loaded
+names locally. Filenames are visible in job results to other connected clients.
+The browser lists names only. Playback, deletion and reprinting are unavailable.
 
 The offline archive test uses Python and the OpenSSL CLI to run a temporary loopback FTPS
 receiver and compare the uploaded archive with the downloaded export. Physical printer
