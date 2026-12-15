@@ -463,6 +463,32 @@ test.describe('prepare', () => {
     await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper*');
   }
 
+  test('compares edited values without changing selection and renames a user preset', async ({ page }) => {
+    await fakeServer(page);
+    await page.route('**/api/v1/presets/print/compare', (route) =>
+      route.fulfill({ json: [{ key: 'layer_height', saved: '0.2', edited: '0.12' }] }),
+    );
+    await page.goto('/');
+    await editLayerHeight(page);
+    await page.getByRole('button', { name: 'Compare presets' }).click();
+    const compare = page.getByRole('dialog', { name: 'Compare presets' });
+    await expect(compare.getByRole('cell', { name: '0.12' })).toBeVisible();
+    await page.screenshot({ path: 'test-results/compare.png' });
+    await compare.getByRole('button', { name: 'Close' }).click();
+    await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper*');
+    await page.getByRole('button', { name: 'Save current Process' }).click();
+    const save = page.getByRole('dialog', { name: 'Save preset' });
+    await save.getByRole('textbox').fill('Fine');
+    await save.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Rename' }).click();
+    const rename = page.getByRole('dialog', { name: 'Rename' });
+    await rename.getByRole('textbox').fill('Finer');
+    const req = page.waitForRequest((r) => r.url().endsWith('/presets/print/save'));
+    await rename.getByRole('button', { name: 'Rename' }).click();
+    expect((await req).postDataJSON()).toEqual({ name: 'Finer', rename_from: 'Fine' });
+    await expect(combo(page, 'Process')).toHaveText('Finer');
+  });
+
   test('saves an edited process as a new user preset, then deletes it', async ({ page }) => {
     await fakeServer(page);
     await page.goto('/');
@@ -581,4 +607,26 @@ test.describe('prepare', () => {
     await dialog.getByRole('button', { name: 'Discard' }).click();
     await expect(combo(page, 'Printer')).toHaveText('MyKlipper 0.6 nozzle');
   });
+});
+
+test('uploads the original preset and downloads a ZIP', async ({ page }) => {
+  await fakeServer(page);
+  let uploaded = '';
+  await page.route('**/api/v1/presets/bundle', (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({ body: 'PKarchive', contentType: 'application/zip' });
+    uploaded = route.request().postDataBuffer()?.toString() ?? '';
+    return route.fulfill({ json: { imported: 1, skipped: 2 } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'User presets', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'User presets' });
+  await dialog
+    .locator('input')
+    .setInputFiles({ name: 'one.json', mimeType: 'application/json', buffer: Buffer.from('{"name":"one"}') });
+  await expect(dialog.getByRole('status')).toHaveText('Imported 1, skipped 2');
+  expect(uploaded).toBe('{"name":"one"}');
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export presets' }).click();
+  expect((await download).suggestedFilename()).toBe('orca-presets.zip');
 });

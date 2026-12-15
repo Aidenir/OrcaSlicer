@@ -4,7 +4,7 @@ import { ApiError } from '../api/client';
 import { useDeletePreset, useDiscardChanges, type EditableType, type PresetSummary } from '../api/presets';
 import { useT } from '../i18n/store';
 import { Icon } from '../ui/Icon';
-import { ConfirmDialog, SavePresetDialog } from './PresetDialogs';
+import { ComparePresetsDialog, ConfirmDialog, SavePresetDialog } from './PresetDialogs';
 import { typeTitle } from './presetNames';
 
 /** What a combo box of an editable preset type shows: its presets, the selection and its dirty mark. */
@@ -22,7 +22,8 @@ export function PresetActions({ type, state }: { type: EditableType; state: Edit
   const { t } = useT();
   const discard = useDiscardChanges(type);
   const remove = useDeletePreset(type);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<'rename' | 'save'>();
+  const [compare, setCompare] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const preset = state.presets.find((p) => p.name === state.selected);
   const deletable = preset?.kind === 'user';
@@ -46,7 +47,7 @@ export function PresetActions({ type, state }: { type: EditableType; state: Edit
         className="preset-action"
         aria-label={t('Save current %s', typeTitle(t, type))}
         title={t('Save current %s', typeTitle(t, type))}
-        onClick={() => setSaving(true)}
+        onClick={() => setSaving('save')}
       >
         <Icon name="save" size={16} />
       </button>
@@ -76,12 +77,41 @@ export function PresetActions({ type, state }: { type: EditableType; state: Edit
           <Icon name="cross" size={16} />
         </button>
       )}
+      <button
+        type="button"
+        className="preset-action"
+        title={t('Compare presets')}
+        aria-label={t('Compare presets')}
+        onClick={() => setCompare(true)}
+      >
+        <Icon name="compare" size={16} />
+      </button>
+      {compare && (
+        <ComparePresetsDialog
+          type={type}
+          presets={state.presets}
+          selected={state.selected}
+          onClose={() => setCompare(false)}
+        />
+      )}
+      {deletable && (
+        <button
+          type="button"
+          className="preset-action"
+          title={t('Rename')}
+          aria-label={t('Rename')}
+          onClick={() => setSaving('rename')}
+        >
+          <Icon name="edit" size={16} />
+        </button>
+      )}
       <SavePresetDialog
+        rename={saving === 'rename'}
         type={type}
-        open={saving}
+        open={!!saving}
         preset={preset}
         selected={state.selected}
-        onClose={() => setSaving(false)}
+        onClose={() => setSaving(undefined)}
       />
       <ConfirmDialog
         open={deleting}

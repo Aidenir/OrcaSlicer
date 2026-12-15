@@ -558,3 +558,51 @@ TEST_CASE("Filament edits reach slicing and Save As targets the selected slot", 
     CHECK(service.state()["filament"]["selected"] == json::array({original, "Custom filament"}));
     CHECK(service.full_config().option<ConfigOptionFloats>("filament_density")->get_at(1) == 1.73);
 }
+
+TEST_CASE("Rename preserves user settings after restart and refuses stale or occupied names", "[PresetService]")
+{
+    DataDir dir;
+    std::string error;
+    {
+        Web::PresetService service;
+        load(service);
+        auto system = service.state()["print"]["selected"].get<std::string>();
+        REQUIRE(service.edit_config("print", json::array({{{"key", "wall_loops"}, {"value", "7"}}}), error));
+        REQUIRE(service.save_preset("print", "Seven", false, error));
+        CHECK_FALSE(service.save_preset("print", system, false, error, "Seven"));
+        CHECK_FALSE(service.save_preset("print", "Walls", false, error, "Other"));
+        const bool renamed = service.save_preset("print", "Walls", false, error, "Seven");
+        INFO(error);
+        REQUIRE(renamed);
+    }
+    Web::PresetService restarted;
+    load(restarted);
+    CHECK(restarted.state()["print"]["selected"] == "Walls");
+    CHECK_FALSE(contains(names(restarted.state()["print"]["presets"]), "Seven"));
+    CHECK(restarted.full_config().opt_int("wall_loops") == 7);
+}
+
+TEST_CASE("User preset archives round trip and never replace existing profiles", "[presets]")
+{
+    std::string bytes, error;
+    {
+        DataDir dir;
+        Web::PresetService service;
+        load(service);
+        REQUIRE(service.save_preset("print", "Travel preset", true, error));
+        REQUIRE(service.save_preset("print", "Z second", true, error));
+        bytes = service.export_bundle();
+    }
+    DataDir dir;
+    Web::PresetService service;
+    load(service);
+    CHECK_THROWS(service.import_bundle("PKbroken"));
+    CHECK_THROWS(service.import_bundle("{}"));
+    REQUIRE(service.save_preset("print", "Travel preset", true, error));
+    const auto counts = service.import_bundle(bytes);
+    CHECK(counts["imported"] == 1);
+    CHECK(counts["skipped"] == 1);
+    CHECK(contains(names(service.state()["print"]["presets"]), "Z second"));
+    CHECK(contains(names(service.state()["print"]["presets"]), "Travel preset"));
+    CHECK(service.import_bundle(bytes)["skipped"] == 2);
+}

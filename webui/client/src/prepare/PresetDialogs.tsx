@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 
 import {
   checkPresetName,
+  useComparePreset,
   useEditedConfig,
   useSavePreset,
   type EditableType,
@@ -65,17 +66,19 @@ export function SavePresetDialog({
   selected,
   onClose,
   onSaved,
+  rename = false,
 }: {
   type: EditableType;
   open: boolean;
   preset: PresetSummary | undefined;
   selected: string;
   onClose: () => void;
+  rename?: boolean;
   onSaved?: (name: string) => void;
 }) {
   const tr = useT();
   const { t } = tr;
-  const save = useSavePreset(type);
+  const save = useSavePreset(type, rename ? selected : undefined);
   const [name, setName] = useState('');
   const [check, setCheck] = useState<{ name: string; result: PresetNameCheck }>();
   const [wasOpen, setWasOpen] = useState(false);
@@ -84,7 +87,7 @@ export function SavePresetDialog({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setName(proposedName(tr, preset, selected));
+      setName(rename ? selected : proposedName(tr, preset, selected));
       setCheck(undefined);
       save.reset();
     }
@@ -119,10 +122,10 @@ export function SavePresetDialog({
   };
 
   return (
-    <Modal open={open} title={t('Save preset')} onClose={onClose}>
+    <Modal open={open} title={rename ? t('Rename') : t('Save preset')} onClose={onClose}>
       <form className="preset-dialog-body" onSubmit={submit}>
         <label className="preset-dialog-label">
-          <span>{t('Save %s as', typeTitle(t, type))}</span>
+          <span>{rename ? t('Rename') : t('Save %s as', typeTitle(t, type))}</span>
           <input
             className="preset-dialog-input"
             value={name}
@@ -143,9 +146,14 @@ export function SavePresetDialog({
           <button
             type="submit"
             className="preset-dialog-button preset-dialog-primary"
-            disabled={!current || current.status === 'invalid' || save.isPending}
+            disabled={
+              !current ||
+              current.status === 'invalid' ||
+              save.isPending ||
+              (rename && (name === selected || current.status === 'warning'))
+            }
           >
-            {t('Save')}
+            {rename ? t('Rename') : t('Save')}
           </button>
           <button type="button" className="preset-dialog-button" onClick={onClose}>
             {t('Cancel')}
@@ -306,6 +314,76 @@ export function ConfirmDialog({
           </button>
           <button type="button" className="preset-dialog-button" autoFocus onClick={onClose}>
             {t('No')}
+          </button>
+        </footer>
+      </div>
+    </Modal>
+  );
+}
+
+export function ComparePresetsDialog({
+  type,
+  selected,
+  presets,
+  onClose,
+}: {
+  type: EditableType;
+  selected: string;
+  presets: readonly PresetSummary[];
+  onClose: () => void;
+}) {
+  const { t } = useT();
+  const [name, setName] = useState(selected);
+  const schema = useConfigSchema();
+  const comparison = useComparePreset(type, name);
+  return (
+    <Modal open title={t('Compare presets')} className="unsaved-dialog" onClose={onClose}>
+      <div className="preset-dialog-body">
+        <select
+          aria-label={t('Old Value')}
+          className="preset-dialog-input"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        >
+          {presets.map((preset) => (
+            <option key={preset.name} value={preset.name}>
+              {preset.name}
+            </option>
+          ))}
+        </select>
+        {comparison.isPending && <p>{t('Loading')}…</p>}
+        {comparison.isError && <p role="alert">{comparison.error.message}</p>}
+        {comparison.data?.length === 0 && <p>{t('No differences')}</p>}
+        {!!comparison.data?.length && (
+          <div className="comparison-scroll">
+            <table className="unsaved-dialog-list">
+              <thead>
+                <tr>
+                  <th>{typeTitle(t, type)}</th>
+                  <th>{t('Old Value')}</th>
+                  <th>
+                    {t('New Value')} · {selected}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {comparison.data.map((row) => {
+                  const option = schema.data?.options[row.key];
+                  return (
+                    <tr key={row.key}>
+                      <td title={row.key}>{option ? t(option.full_label || option.label) : row.key}</td>
+                      <td>{row.saved}</td>
+                      <td>{row.edited}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <footer className="preset-dialog-buttons">
+          <button type="button" className="preset-dialog-button" onClick={onClose}>
+            {t('Close')}
           </button>
         </footer>
       </div>

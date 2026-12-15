@@ -3,6 +3,8 @@
 add_library(orca_web_presets STATIC
     InstalledVendors.hpp
     PresetName.hpp
+    PresetArchive.cpp
+    PresetArchive.hpp
     PresetService.cpp
     PresetService.hpp
     ConfigManipulation.hpp

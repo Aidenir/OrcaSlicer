@@ -6,6 +6,7 @@ import { useT } from '../i18n/store';
 import { PreviewArea } from '../preview/PreviewArea';
 import { Icon } from '../ui/Icon';
 import { PlateArea } from './PlateArea';
+import { PresetArchiveDialog } from './PresetArchiveDialog';
 import { PresetCombo } from './PresetCombo';
 import { PrinterCard } from './PrinterCard';
 import { PrinterDialog } from './PrinterDialog';
@@ -24,6 +25,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const { t } = useT();
   const presets = usePresets();
   const [filamentSettings, setFilamentSettings] = useState(false);
+  const [archive, setArchive] = useState(false);
   const [printerDialog, setPrinterDialog] = useState(false);
   const [printerSettings, setPrinterSettings] = useState(false);
   const [sidebar, setSidebar] = useState(true);
@@ -49,6 +51,9 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
           <header className="sidebar-title">
             <Icon name="printer" size={18} />
             <span>{t('Printer')}</span>
+            <button type="button" className="sidebar-link" onClick={() => setArchive(true)}>
+              {t('User presets')}
+            </button>
           </header>
           {state && (
             <PrinterCard
@@ -143,6 +148,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
         <div className="plate-area" />
       )}
 
+      {archive && <PresetArchiveDialog onClose={() => setArchive(false)} />}
       <PrinterDialog open={printerDialog} onClose={() => setPrinterDialog(false)} />
       <PrinterSettingsDialog
         open={printerSettings}

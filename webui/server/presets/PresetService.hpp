@@ -99,7 +99,9 @@ public:
     // empty name over the selected preset, which only a user preset allows. A new name makes a user
     // preset inheriting from the selected one (none with `detach`) and selects it; the name of another
     // user preset overwrites that one. The preset is no longer dirty.
-    bool save_preset(const std::string& type, const std::string& name, bool detach, std::string& error);
+    std::string export_bundle();
+    nlohmann::json import_bundle(const std::string& bytes);
+    bool save_preset(const std::string& type, const std::string& name, bool detach, std::string& error, const std::string& rename_from = {});
     // Drops the unsaved changes of the edited preset of `type`.
     bool discard_changes(const std::string& type, std::string& error);
     // Deletes the selected preset of `type`, which must be the user preset `name`, and selects its

@@ -289,6 +289,81 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/presets/bundle:
+    get:
+      operationId: exportPresets
+      summary: Download saved user presets as a ZIP of desktop JSON files.
+      responses:
+        "200":
+          description: User presets
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "422":
+          description: No exportable presets or archive error
+    post:
+      operationId: importPresets
+      summary: Import desktop user preset JSON or ZIP, skipping existing names.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Import counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [imported, skipped]
+                properties:
+                  imported: { type: integer }
+                  skipped: { type: integer }
+        "422":
+          description: Invalid archive or unsaved changes
+
+  /api/v1/presets/{type}/compare:
+    post:
+      operationId: comparePreset
+      summary: Compare the edited settings with a saved preset without changing the selection.
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/EditableType"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        "200":
+          description: Each changed setting, with the saved and edited values serialized as in a preset.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [key, saved, edited]
+                  properties:
+                    key:
+                      type: string
+                    saved:
+                      type: string
+                    edited:
+                      type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/presets/{type}/check-name:
     parameters:
       - name: type
@@ -341,6 +416,9 @@ paths:
               type: object
               properties:
                 name:
+                  type: string
+                rename_from:
+                  description: Rename this selected user preset to an unused name. Refuses presets with dependents.
                   type: string
                 detach:
                   description: Save the preset without a parent, with all of its settings.

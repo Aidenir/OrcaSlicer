@@ -3,6 +3,7 @@
 #include "ConfigManipulation.hpp"
 #include "InstalledVendors.hpp"
 #include "PresetName.hpp"
+#include "PresetArchive.hpp"
 #include "events/EventBus.hpp"
 #include "http/HttpServer.hpp"
 
@@ -562,7 +563,8 @@ bool PresetService::check_name(const std::string& type, const std::string& name,
 }
 
 // As the desktop's Tab::save_preset, after its SavePresetDialog accepted the name.
-bool PresetService::save_preset(const std::string& type, const std::string& name_in, bool detach, std::string& error)
+bool PresetService::save_preset(const std::string& type, const std::string& name_in, bool detach, std::string& error,
+                                const std::string& rename_from)
 {
     {
         std::lock_guard   lock(m_mutex);
@@ -579,6 +581,33 @@ bool PresetService::save_preset(const std::string& type, const std::string& name
             return false;
         }
         const bool existed = presets->find_preset(name, false) != nullptr;
+        if (!rename_from.empty()) {
+            const Preset& current = presets->get_selected_preset();
+            if (existed || current.name != rename_from || !current.is_user() || !current.can_overwrite() ||
+                current.is_project_embedded || current.is_external || detach) {
+                error = "Rename requires a selected user preset and an unused name.";
+                return false;
+            }
+            for (const Preset& other : *presets)
+                if (other.inherits() == rename_from) {
+                    error = "Other presets inherit this preset.";
+                    return false;
+                }
+            if (type == "printer" && (!m_bundle->filaments.get_user_presets_for_printer(rename_from).empty() ||
+                                      !m_bundle->prints.get_user_presets_for_printer(rename_from).empty())) {
+                error = "Other presets are attached to this printer.";
+                return false;
+            }
+            Preset target = current;
+            target.name = name;
+            boost::system::error_code ec;
+            if (boost::filesystem::symlink_status(presets->path_for_preset(target), ec).type() != boost::filesystem::file_not_found) {
+                error = "The destination preset file already exists or cannot be checked.";
+                return false;
+            }
+            // Saving a base as a child would leave the new name dependent on the old one.
+            detach = current.inherits().empty();
+        }
         try {
             presets->save_current_preset(name, detach);
         } catch (const std::exception& ex) {
@@ -593,6 +622,23 @@ bool PresetService::save_preset(const std::string& type, const std::string& name
         // What the desktop's preset sync reads, should this data directory be used by the desktop app.
         saved->sync_info = existed ? "update" : "create";
         saved->save_info();
+        if (!rename_from.empty()) {
+            boost::system::error_code ec;
+            if (!boost::filesystem::is_regular_file(saved->file, ec) || boost::filesystem::file_size(saved->file, ec) == 0 || ec) {
+                error = "The renamed preset could not be written.";
+                return false;
+            }
+            presets->select_preset_by_name(rename_from, false);
+            if (presets->get_selected_preset_name() != rename_from || !presets->delete_current_preset()) {
+                error = "The copy was saved, but the original could not be removed.";
+                return false;
+            }
+            presets->select_preset_by_name(name, false);
+            if (type == "filament")
+                for (auto& slot : m_bundle->filament_presets)
+                    if (slot == rename_from)
+                        slot = name;
+        }
         if (type == "filament")
             m_bundle->set_filament_preset(m_filament_slot, name);
         // A saved preset can change which presets are compatible; keep the selected ones, as the desktop does.
@@ -900,9 +946,70 @@ HttpResponse unsaved_changes(const std::string& message, const std::vector<std::
 
 } // namespace
 
+std::string PresetService::export_bundle()
+{
+    std::lock_guard lock(m_mutex);
+    return export_presets(*m_bundle);
+}
+
+json PresetService::import_bundle(const std::string& bytes)
+{
+    namespace fs = boost::filesystem;
+    const auto profiles = read_presets(bytes);
+    struct Staging {
+        fs::path path = fs::temp_directory_path() / fs::unique_path();
+        Staging() {
+            if (!fs::create_directory(path))
+                throw std::runtime_error("Cannot stage presets.");
+        }
+        ~Staging() {
+            boost::system::error_code ec;
+            fs::remove_all(path, ec);
+        }
+    } staging;
+    std::vector<std::string> files;
+    for (const auto& text : profiles) {
+        const auto path = staging.path / (std::to_string(files.size()) + ".json");
+        save_string_file(path, text);
+        files.push_back(path.string());
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_bundle->filaments.current_is_dirty() || m_bundle->prints.current_is_dirty() || m_bundle->printers.current_is_dirty())
+            throw std::runtime_error("Save or discard preset changes before importing.");
+        m_bundle->export_selections(*m_app_config);
+        // Decline one collision at a time. "No to all" also skips subsequent new presets.
+        m_bundle->import_presets(files, [](const std::string&) { return 0; }, SUBSTITUTION_RULE, *m_app_config);
+        if (!files.empty()) {
+            std::string error;
+            if (!reload(error))
+                throw std::runtime_error(error);
+            ++m_generation;
+        }
+    }
+    if (!files.empty())
+        changed();
+    return {{"imported", files.size()}, {"skipped", profiles.size() - files.size()}};
+}
+
 void PresetService::add_routes(HttpServer& server)
 {
     server.route("GET", "/api/v1/presets", [this](const HttpRequest&) { return HttpResponse::json(200, state().dump()); });
+
+    server.route("GET", "/api/v1/presets/bundle", [this](const HttpRequest&) {
+        try {
+            return HttpResponse{200, "application/zip", export_bundle(), {{"Content-Disposition", "attachment; filename=orca-presets.zip"}}};
+        } catch (const std::exception& e) {
+            return HttpResponse::error(422, "export_failed", e.what());
+        }
+    });
+    server.route("POST", "/api/v1/presets/bundle", [this](const HttpRequest& req) {
+        try {
+            return HttpResponse::json(200, import_bundle(req.body).dump());
+        } catch (const std::exception& e) {
+            return HttpResponse::error(422, "import_failed", e.what());
+        }
+    });
 
     server.route("POST", "/api/v1/presets/select", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
@@ -973,6 +1080,27 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, out.dump());
     });
 
+    server.route("POST", "/api/v1/presets/{type}/compare", [this](const HttpRequest& req) {
+        const json body = json::parse(req.body, nullptr, false);
+        if (!body.contains("name") || !body["name"].is_string())
+            return HttpResponse::error(400, "bad_request", "Expected a preset name.");
+        std::lock_guard lock(m_mutex);
+        auto* presets = editable_collection(*m_bundle, req.params.at("type"));
+        // real=true retrieves the saved version even for the active preset.
+        const auto* saved = presets ? presets->find_preset(body.at("name").get<std::string>(), false, true) : nullptr;
+        if (!saved)
+            return HttpResponse::error(404, "not_found", "Unknown preset.");
+        const auto& edited = presets->get_edited_preset().config;
+        json rows = json::array();
+        for (const auto& key : edited.keys()) {
+            const auto before = saved->config.has(key) ? saved->config.opt_serialize(key) : std::string();
+            const auto after = edited.opt_serialize(key);
+            if (before != after)
+                rows.push_back({{"key", key}, {"saved", before}, {"edited", after}});
+        }
+        return HttpResponse::json(200, rows.dump());
+    });
+
     server.route("POST", "/api/v1/presets/{type}/check-name", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
         if (!body.is_object() || !body.contains("name") || !body["name"].is_string())
@@ -986,11 +1114,12 @@ void PresetService::add_routes(HttpServer& server)
 
     server.route("POST", "/api/v1/presets/{type}/save", [this](const HttpRequest& req) {
         const json body = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
-        if (!body.is_object() || (body.contains("name") && !body["name"].is_string()) || (body.contains("detach") && !body["detach"].is_boolean()))
+        if (!body.is_object() || (body.contains("name") && !body["name"].is_string()) || (body.contains("detach") && !body["detach"].is_boolean()) ||
+            (body.contains("rename_from") && (!body["rename_from"].is_string() || body["rename_from"] == "")))
             return HttpResponse::error(400, "bad_request", "Expected {\"name\"?, \"detach\"?}.");
         const std::string type = req.params.at("type");
         std::string       error;
-        if (!save_preset(type, body.value("name", std::string()), body.value("detach", false), error))
+        if (!save_preset(type, body.value("name", std::string()), body.value("detach", false), error, body.value("rename_from", std::string())))
             return HttpResponse::error(type == "print" || type == "printer" || type == "filament" ? 422 : 404, "invalid_name", error);
         return HttpResponse::json(200, state().dump());
     });

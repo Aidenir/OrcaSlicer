@@ -1103,3 +1103,33 @@ button.object-list-filament {
   margin: 4px 3px;
   background: var(--orca-separator);
 }
+
+.comparison-scroll {
+  overflow: auto;
+  max-height: 55vh;
+  overflow-wrap: anywhere;
+}
+
+.sidebar-link {
+  margin-left: auto;
+  padding: 2px 4px;
+  background: transparent;
+  border: 0;
+  color: var(--orca-text);
+  font: inherit;
+  font-size: var(--orca-font-12);
+  cursor: pointer;
+}
+.sidebar-link:hover {
+  text-decoration: underline;
+}
+.preset-transfer {
+  width: min(440px, 92vw);
+  height: auto;
+}
+.preset-transfer .dialog-header {
+  justify-content: space-between;
+}
+.preset-transfer .printer-dialog-body {
+  padding: 6px 20px 20px;
+}

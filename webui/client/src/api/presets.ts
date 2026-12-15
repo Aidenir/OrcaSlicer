@@ -75,11 +75,27 @@ export function checkPresetName(type: EditableType, name: string, signal?: Abort
 }
 
 /** Saves the edited preset: over the selected user preset without a name, else under the name. */
-export function useSavePreset(type: EditableType) {
+export function useSavePreset(type: EditableType, renameFrom?: string) {
   return useMutation({
     mutationFn: (name?: string) =>
-      unwrap(api.POST('/api/v1/presets/{type}/save', { params: { path: { type } }, body: { name } })),
+      unwrap(
+        api.POST('/api/v1/presets/{type}/save', {
+          params: { path: { type } },
+          body: { name, rename_from: renameFrom },
+        }),
+      ),
     onSuccess: presetsChanged,
+  });
+}
+
+export function useComparePreset(type: EditableType, name: string) {
+  return useQuery({
+    queryKey: ['preset-config', type, 'compare', name],
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.POST('/api/v1/presets/{type}/compare', { params: { path: { type } }, body: { name }, signal }),
+      ),
+    gcTime: 0,
   });
 }
 
@@ -158,4 +174,32 @@ export function groupPresets(presets: readonly PresetSummary[]) {
   const system = presets.filter((p) => p.kind === 'system' || p.kind === 'default');
   const user = presets.filter((p) => p.kind === 'user' || p.kind === 'project');
   return { system, user };
+}
+
+export function usePresetArchive() {
+  return useMutation({
+    mutationFn: async (file?: File) => {
+      if (file) {
+        const counts = await unwrap(
+          api.POST('/api/v1/presets/bundle', {
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: file.name,
+            bodySerializer: () => file,
+          }),
+        );
+        await Promise.all(
+          [PRESETS_KEY, ['preset-config'], CATALOG_KEY].map((queryKey) =>
+            queryClient.invalidateQueries({ queryKey }),
+          ),
+        );
+        return counts;
+      }
+      const blob = await unwrap(api.GET('/api/v1/presets/bundle', { parseAs: 'blob' }));
+      const link = document.createElement('a');
+      link.download = 'orca-presets.zip';
+      link.href = URL.createObjectURL(blob);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    },
+  });
 }
