@@ -1,0 +1,88 @@
+.shell:has(.projects) {
+  padding-bottom: 0;
+}
+.shell:has(.projects) .plate-actions {
+  display: none;
+}
+.projects {
+  height: 100%;
+  overflow: auto;
+  background: var(--orca-panel-bg);
+}
+.projects > section {
+  margin: auto;
+  max-width: 760px;
+  padding: clamp(14px, 4vw, 36px);
+}
+.projects header,
+.projects article {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.projects header {
+  justify-content: space-between;
+}
+.projects h1 {
+  font-size: 21px;
+  margin: 0;
+}
+.projects h2 {
+  margin: 24px 0 8px;
+  font-size: 16px;
+}
+.projects article {
+  border: 1px solid var(--orca-separator);
+  background: var(--orca-window-bg);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 8px 0;
+}
+.projects article div {
+  flex: 1 1 124px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.projects small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--orca-text-soft);
+}
+.projects p {
+  line-height: 1.55;
+  margin: 6px 0 12px;
+}
+.projects button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--orca-button-bg);
+  color: var(--orca-text);
+  font: inherit;
+  cursor: pointer;
+}
+.projects button:hover {
+  background: var(--orca-button-bg-hover);
+}
+.projects button.primary {
+  background: var(--orca-accent);
+  color: white;
+}
+.projects .danger,
+.projects [role='alert'],
+.save-status.failed {
+  color: var(--orca-error);
+}
+.save-status {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  color: var(--orca-text-soft);
+  font: inherit;
+  white-space: nowrap;
+  padding: 0;
+}

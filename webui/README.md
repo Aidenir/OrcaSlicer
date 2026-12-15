@@ -238,6 +238,19 @@ coordinate bed clearing between plates, track completion and archive processed b
 interface accepts printers served by a G-code queue. Native Bambu delivery with sliced 3MF is part
 of M5.
 
+## Install on a phone or desktop
+
+Serve the web UI at the root of a trusted HTTPS origin. Localhost also works for development.
+The server has no login yet, so keep it on a trusted network. On **Home**, use **Install app**
+when the browser offers it. In Safari on iPhone or iPad, use **Share → Add to Home Screen**.
+On Android, use the browser's **Install app** or **Add to Home screen** menu.
+
+The installed app opens **Home** in its own window. It still needs the server for preparing,
+slicing and printing. The production service worker shows a retry page if the server is
+unreachable on launch. It does not cache requests, model files or printer responses.
+Browser profiles and installed apps can have separate storage. Download important projects
+before changing browser, device or server address.
+
 ## Prepare and Preview on phones and tablets
 
 Open `/prepare` to work on the server project. The touch layout activates up to
@@ -343,6 +356,21 @@ and selecting an AMS slot before confirming. The models, layer views, estimates 
 are simulated. The prototype never uploads a file, requests a slice or contacts a printer.
 
 ## Preparing and saving projects
+
+**Home** and **Project** list the projects in server memory. Continue one, switch to another
+or start a **New project**. A server restart clears that list. Use **Recovery copies** to
+restore an editable 3MF into a new project without replacing the open one. Check the active
+presets before slicing. Recovery does not resume a print, restore undo history or apply the
+archive's global presets.
+
+After a nonempty project loads or changes, the client waits about two seconds for edits
+to settle and requests a 3MF. **Autosaved** means the browser finished storing it in
+IndexedDB. Tap the status to see recent copies. Edits replace the current page's copy for
+that project. A reload can create another copy. This browser retains up to ten copies for
+this origin, newest first. Use **×** and **Delete copy** to remove one. A failed save keeps the
+previous copy and offers **Retry**. Closing before autosave completes can lose recent edits.
+Site data can be cleared or evicted, and other users of this browser profile can see the copies.
+Use **Save Project** for durable files.
 
 Use **Open Project** (Ctrl+O) to open an editable 3MF in a new project. **Add** imports
 models into the current project. **Save Project** (Ctrl+S) downloads a 3MF you can edit

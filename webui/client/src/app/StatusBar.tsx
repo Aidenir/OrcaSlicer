@@ -1,3 +1,6 @@
+import { useSaveState, useDrafts } from '../api/recovery';
+import { useCurrentProject } from '../api/projects';
+import { navigate } from './routes';
 import { cancelJob, latestRunning, useJobs } from '../api/jobs';
 import { useHealth } from '../api/queries';
 import { useT } from '../i18n/store';
@@ -6,6 +9,10 @@ import { useT } from '../i18n/store';
 export function StatusBar() {
   const { t } = useT();
   const health = useHealth();
+  const id = useCurrentProject((s) => s.id);
+  const saved = useSaveState((s) => (id ? s[id] : undefined));
+  const drafts = useDrafts();
+  const label = saved || (drafts.data?.length ? 'Recovery copies' : '');
   const jobs = useJobs((s) => s.jobs);
   const job = useJobs((state) => latestRunning(state.jobs));
 
@@ -38,6 +45,14 @@ export function StatusBar() {
             {t('Cancel')}
           </button>
         </span>
+      )}
+      {!job && label && (
+        <button
+          className={'save-status' + (saved === 'Save failed' ? ' failed' : '')}
+          onClick={() => navigate('home')}
+        >
+          {t(label)}
+        </button>
       )}
       <details className="job-notifications">
         <summary>

@@ -1,0 +1,113 @@
+import { useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { api, unwrap } from '../api/client';
+import { createProject, useCurrentProject, useProject, useProjectFile } from '../api/projects';
+import { schedule, useSaveState, useDrafts, updateDraft, type Draft } from '../api/recovery';
+import { useT } from '../i18n/store';
+import { navigate } from './routes';
+import { Install } from './Install';
+import './projects.css';
+
+export function Projects() {
+  const { t } = useT();
+  const current = useCurrentProject((s) => s.id);
+  const project = useProject();
+  const failed = useSaveState((s) => current && s[current] === 'Save failed');
+  const drafts = useDrafts();
+  const file = useProjectFile();
+  const [confirm, setConfirm] = useState('');
+  const live = useQuery({
+    queryKey: ['open-projects'],
+    queryFn: () => unwrap(api.GET('/api/v1/projects')),
+    retry: false,
+  });
+  const action = useMutation({
+    mutationFn: async (item: string | Draft | null) => {
+      if (typeof item === 'object' && item) {
+        await file.mutateAsync(new File([item.file], item.name.replace(/\.3mf$/i, '') + '.3mf'));
+      } else {
+        const project = item
+          ? await unwrap(api.GET('/api/v1/projects/{id}', { params: { path: { id: item } } }))
+          : await createProject();
+        useCurrentProject.getState().setId(project.id);
+      }
+      navigate('prepare');
+    },
+  });
+  const remove = useMutation({ mutationFn: updateDraft, onSuccess: () => setConfirm('') });
+  const error = action.error ?? remove.error;
+  return (
+    <div className="projects">
+      <section>
+        <header>
+          <h1>{t('Recent projects')}</h1>
+          <button className="primary" disabled={action.isPending} onClick={() => action.mutate(null)}>
+            {t('New project')}
+          </button>
+        </header>
+        {error && <p role="alert">{error.message}</p>}
+        <h2>{t('Open on server')}</h2>
+        {live.isError && <p role="alert">{t('Cannot reach the server')}</p>}
+        {live.data?.projects.length === 0 && <p>{t('No open projects')}</p>}
+        {live.data?.projects.map((p) => (
+          <article key={p.id}>
+            <div>
+              <strong>{p.name}</strong>
+              <small>
+                #{p.id} · {t('Revision')} {p.revision}
+              </small>
+            </div>
+            <button disabled={action.isPending} onClick={() => action.mutate(p.id)}>
+              {p.id === current ? t('Continue') : t('Open')}
+            </button>
+          </article>
+        ))}
+        <h2>{t('Recovery copies')}</h2>
+        <p>
+          {t(
+            'The last 10 copies stay in this browser. Restore opens a new project with the current printer and presets.',
+          )}
+        </p>
+        {failed && project.data && (
+          <div role="alert">
+            <p>{t('Autosave failed. Check the connection and browser storage, or use Save Project.')}</p>
+            <button onClick={() => schedule(project.data!)}>{t('Retry')}</button>
+          </div>
+        )}
+        {drafts.isError && (
+          <p role="alert">{t('Browser storage unavailable. Use Save Project to keep a copy.')}</p>
+        )}
+        {drafts.data?.length === 0 && <p>{t('No autosaves yet')}</p>}
+        {drafts.data?.map((d) => (
+          <article key={d.key}>
+            <div>
+              <strong>{d.name}</strong>
+              <small>{new Date(d.saved).toLocaleString()}</small>
+              <small>
+                {t('Objects')} {d.objects} · {t('Plates')} {d.plates} · {Math.ceil(d.file.size / 1024)} KB
+              </small>
+            </div>
+            {confirm === d.key ? (
+              <>
+                <button onClick={() => setConfirm('')}>{t('Cancel')}</button>
+                <button className="danger" disabled={remove.isPending} onClick={() => remove.mutate(d.key)}>
+                  {t('Delete copy')}
+                </button>
+              </>
+            ) : (
+              <>
+                <button disabled={action.isPending} onClick={() => action.mutate(d)}>
+                  {t('Restore')}
+                </button>
+                <button aria-label={t('Remove') + ' ' + d.name} onClick={() => setConfirm(d.key)}>
+                  ×
+                </button>
+              </>
+            )}
+          </article>
+        ))}
+        <Install />
+      </section>
+    </div>
+  );
+}

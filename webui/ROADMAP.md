@@ -322,9 +322,9 @@ Bambu LAN monitoring is read-only. Sending an archive to storage does not start 
 | WP | Status | Task |
 |---|---|---|
 | **M9-1** | 🟡 Partial. Printer credentials stay on the server. Web access still lacks authentication. | Access: one password or token for the single user, secure cookie, CSRF and origin checks; HTTPS through a reverse proxy documented. Printer access codes and plugin tokens never reach the client. |
-| **M9-2** | ⬜ Open | Multi-project tabs, recent projects, autosave/recovery (desktop "restore unsaved project" behaviour). |
+| **M9-2** | 🟡 Partial. Home and Project switch live projects and restore browser-local 3MF autosaves. Verified restore and slicing after a server restart. Multi-project tabs remain. | Multi-project tabs, recent projects, autosave/recovery (desktop "restore unsaved project" behaviour). |
 | **M9-3** | 🟡 Partial. Themes and locale switching work. Verify translation coverage and accessibility. | Dark mode, all languages, accessibility pass. |
-| **M9-4** | ⬜ Open | Performance: large models (decimated display meshes), many objects, low-end hardware; PWA install. |
+| **M9-4** | 🟡 Partial. Standalone app manifest, install flow and offline retry page implemented. Verify installation on physical devices and complete large-scene performance work. | Performance: large models (decimated display meshes), many objects, low-end hardware; PWA install. |
 | **M9-5** | 🟡 Partial. Docker image available. Add NAS templates. | Packaging: Docker (amd64 first, since the Bambu plugin decides the architecture; arm64 if and when it works), Unraid/TrueNAS templates. |
 | **M9-6** | 🟡 Partial. Build and usage guides in [README.md](README.md). Add the HLSD design document. | Docs: `docs/HLSD/web-ui.md` describing the design as it stands (per AGENTS.md), user guide. |
 | **M9-7** *(later)* | ⬜ Open | Python plugins in the server (the Pages capability maps naturally to web). |

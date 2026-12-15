@@ -15,3 +15,4 @@ playwright-report/
 src/scene/shortcuts.gen.ts
 public/beds/
 src/scene/beds.gen.json
+public/app-icons/

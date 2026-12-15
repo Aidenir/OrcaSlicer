@@ -4,6 +4,7 @@ import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { create } from 'zustand';
 
 import { api, ApiError, unwrap } from './client';
+import { resetAutosave } from './recovery';
 import { queryClient } from './queryClient';
 import type { components } from './schema.gen';
 
@@ -28,20 +29,42 @@ interface CurrentProject {
 export const useCurrentProject = create<CurrentProject>()((set) => ({
   id: undefined,
   plate: 0,
-  setId: (id) => set({ id, plate: 0 }),
+  setId: (id) => {
+    set({ id, plate: 0 });
+    try {
+      sessionStorage.setItem('orca.project', id);
+    } catch {
+      /* Storage may be disabled. */
+    }
+  },
   setPlate: (plate) => set({ plate }),
 }));
+
+export async function createProject(name?: string) {
+  const project = await unwrap(api.POST('/api/v1/projects', { body: name ? { name } : {} }));
+  resetAutosave(project.id);
+  queryClient.removeQueries({ queryKey: ['slice', project.id] });
+  setProject(project);
+  return project;
+}
 
 let opening: Promise<string> | undefined;
 
 /** Opens the project the server already has, or a new one: the server keeps them between page loads. */
 export function openProject(): Promise<string> {
+  const current = useCurrentProject.getState().id;
+  if (current) return Promise.resolve(current);
   opening ??= (async () => {
     const { projects } = await unwrap(api.GET('/api/v1/projects'));
-    const id =
-      projects.find((p) => p.id === sessionStorage.getItem('orca.project'))?.id ??
-      projects[0]?.id ??
-      (await unwrap(api.POST('/api/v1/projects', { body: {} }))).id;
+    let last: string | null = null;
+    try {
+      last = sessionStorage.getItem('orca.project');
+    } catch {
+      /* Use the first open project. */
+    }
+    const id = projects.find((p) => p.id === last)?.id ?? projects[0]?.id ?? (await createProject()).id;
+    const selected = useCurrentProject.getState().id;
+    if (selected) return selected;
     useCurrentProject.getState().setId(id);
     return id;
   })().finally(() => {
@@ -90,16 +113,13 @@ export function useProjectFile() {
   return useMutation({
     mutationFn: async (action: File | Project) => {
       if (action instanceof File) {
-        const { id } = await unwrap(
-          api.POST('/api/v1/projects', { body: { name: action.name.replace(/\.3mf$/i, '') } }),
-        );
+        const { id } = await createProject(action.name.replace(/\.3mf$/i, ''));
         try {
           await importFile(id, action);
         } catch (error) {
           await api.DELETE('/api/v1/projects/{id}', { params: { path: { id } } });
           throw error;
         }
-        sessionStorage.setItem('orca.project', id);
         useCurrentProject.getState().setId(id);
         return;
       }

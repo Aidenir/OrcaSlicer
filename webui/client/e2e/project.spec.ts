@@ -1929,3 +1929,62 @@ test.describe('Phone workspace', () => {
     }
   });
 });
+
+test('recovery keeps the last good autosave across reload and restores into a new project', async ({
+  page,
+}) => {
+  const { project } = await fakeServer(page);
+  const bytes = Buffer.from('PK\x03\x04first');
+  let exports = 0;
+  await page.route('**/api/v1/projects/1/project.3mf', (route) =>
+    route.fulfill({ body: ++exports === 1 ? bytes : Buffer.from('invalid') }),
+  );
+  await page.goto('/');
+  await page.locator('.plate-view').waitFor();
+  await dropFiles(page, '.plate-area', [{ name: 'gear.stl', text: 'model' }]);
+  await expect(page.locator('.save-status')).toHaveText('Autosaved');
+  const copy = { ...project, id: '2', objects: [...project.objects] };
+  await dropFiles(page, '.plate-area', [{ name: 'second.stl', text: 'model' }]);
+  await expect(page.locator('.save-status')).toHaveText('Save failed');
+  await page.route('**/api/v1/projects', (route) =>
+    route.fulfill({ json: route.request().method() === 'POST' ? copy : { projects: [] } }),
+  );
+  await page.route('**/api/v1/projects/2', (route) => route.fulfill({ json: copy }));
+  let received: Buffer | null = null;
+  await page.route('**/api/v1/projects/2/import?*', (route) => {
+    received = route.request().postDataBuffer();
+    return route.fulfill({ json: copy });
+  });
+  await page.goto('/home');
+  await expect(page.getByText('No open projects')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(page).toHaveURL(/\/prepare$/);
+  expect(received).toEqual(bytes);
+  await expect(page.locator('.plate-view')).toHaveAttribute('data-objects', '1');
+  await page.getByRole('link', { name: 'Home' }).click();
+  await page.getByRole('button', { name: /Remove gear/ }).click();
+  await page.getByRole('button', { name: 'Delete copy' }).click();
+  await expect(page.getByText('No autosaves yet')).toBeVisible();
+});
+
+test('phone Home exposes install and opens a fresh project', async ({ page }) => {
+  const { project } = await fakeServer(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.route('**/api/v1/projects', (route) =>
+    route.fulfill({ json: route.request().method() === 'POST' ? project : { projects: [] } }),
+  );
+  await page.goto('/home');
+  await expect(page.getByText('Install OrcaSlicer')).toBeVisible();
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      Object.assign(new Event('beforeinstallprompt'), {
+        prompt: async () => window.dispatchEvent(new Event('appinstalled')),
+      }),
+    );
+  });
+  await page.getByRole('button', { name: 'Install app' }).click();
+  await expect(page.getByText('Install OrcaSlicer')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.getByRole('button', { name: 'New project' }).click();
+  await expect(page.locator('.plate-view')).toBeVisible();
+});
