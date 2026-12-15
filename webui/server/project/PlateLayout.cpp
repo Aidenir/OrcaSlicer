@@ -120,7 +120,7 @@ PlateLayout set_plate_count(Model& model, const PlateLayout& from, int count)
     return to;
 }
 
-int arrange_model(Model& model, const DynamicPrintConfig& config, const PlateLayout& layout)
+int arrange_model(Model& model, const DynamicPrintConfig& config, const PlateLayout& layout, const std::set<int>& locked)
 {
     ModelInstancePtrs            instances;
     arrangement::ArrangePolygons items = arrange_items(model, config, instances);
@@ -131,19 +131,33 @@ int arrange_model(Model& model, const DynamicPrintConfig& config, const PlateLay
     arrangement::ArrangeParams   params = arrange_params(config, layout);
     arrangement::ArrangePolygons selected;
     std::vector<size_t>          selected_index;
-    for (size_t i = 0; i < items.size(); ++i)
+    for (size_t i = 0; i < items.size(); ++i) {
+        // PartPlateList::preprocess_arrange_polygon(): a locked plate's instances are left out.
+        if (const int on = plate_of(*instances[i], layout); on >= 0 && locked.count(on) > 0)
+            continue;
         if (!unarrangeable(items[i], *instances[i], params)) {
             selected.push_back(items[i]);
             selected_index.push_back(i);
         }
+    }
 
     arrangement::update_arrange_items(selected, fixed, &config, params);
     const Points bed = arrangement::get_shrink_bedpts(&config, params);
     arrangement::arrange(selected, fixed, bed, params);
 
+    // The arrangement counts the plates that are not locked (preprocess_arrange_polygon_other_locked()).
+    const auto unlocked = [&locked](int bed_idx) {
+        int plate = 0;
+        for (;; ++plate)
+            if (locked.count(plate) == 0 && bed_idx-- == 0)
+                return plate;
+    };
     int last = 0;
-    for (const arrangement::ArrangePolygon& ap : selected)
-        last = std::max(last, ap.bed_idx);
+    for (arrangement::ArrangePolygon& ap : selected)
+        if (ap.bed_idx >= 0) {
+            ap.bed_idx = unlocked(ap.bed_idx);
+            last       = std::max(last, ap.bed_idx);
+        }
     // Plates are never recycled (ArrangeJob::finalize()): those left empty stay.
     const PlateLayout placed = set_plate_count(model, layout, std::max(layout.count, last + 1));
     for (size_t k = 0; k < selected.size(); ++k) {

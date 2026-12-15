@@ -42,12 +42,14 @@ const ICON_GAP_TOP = 3;
 const ICON_GAP_Y = 5;
 
 /** The buttons the desktop draws beside each plate, by their slot from its back right corner. */
-export type PlateAction = 'delete' | 'orient' | 'arrange' | 'rename';
+export type PlateAction = 'delete' | 'orient' | 'arrange' | 'lock' | 'move_to_front' | 'rename';
 export const PLATE_ICONS: readonly { action: PlateAction; slot: number; icon: string }[] = [
-  // PartPlate::render_icons(): slot 3 is the lock, 4 the plate's settings, 5 "move to front".
+  // PartPlate::render_icons(): slot 4 is the plate's settings.
   { action: 'delete', slot: 0, icon: 'plate_close' },
   { action: 'orient', slot: 1, icon: 'plate_orient' },
   { action: 'arrange', slot: 2, icon: 'plate_arrange' },
+  { action: 'lock', slot: 3, icon: 'plate_unlocked' },
+  { action: 'move_to_front', slot: 5, icon: 'plate_move_front' },
 ];
 
 const iconTextures = new Map<string, THREE.Texture>();
@@ -213,7 +215,8 @@ export function buildPlates(
     if (icons)
       for (const { action, slot, icon } of PLATE_ICONS) {
         const hover = icons.hovered?.plate === plate.index && icons.hovered.action === action;
-        const file = `${icon}${hover ? '_hover' : ''}${dark ? '_dark' : ''}`;
+        const name = action === 'lock' && plate.locked ? 'plate_locked' : icon;
+        const file = `${name}${hover ? '_hover' : ''}${dark ? '_dark' : ''}`;
         const button = new THREE.Mesh(
           new THREE.PlaneGeometry(size, size),
           new THREE.MeshBasicMaterial({

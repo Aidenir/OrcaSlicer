@@ -46,6 +46,8 @@ const PLATE_TIPS: Record<PlateAction, string> = {
   orient: 'Auto orient objects on current plate',
   arrange: 'Arrange objects on current plate',
   rename: 'Edit current plate name',
+  lock: 'Lock current plate',
+  move_to_front: 'Move plate to the front',
 };
 
 /** The plates and objects in 3D (sceneView.ts). */
@@ -65,7 +67,7 @@ export function PlateView({
   flattenObject,
   onTransform,
 }: PlateViewProps) {
-  const [hovered, setHovered] = useState<PlateAction>();
+  const [hovered, setHovered] = useState<{ plate: number; action: PlateAction }>();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<SceneView | null>(null);
   const dark = useDarkMode();
@@ -80,11 +82,13 @@ export function PlateView({
       gizmoAt?: () => [number, number] | undefined;
       plateNameAt?: () => [number, number] | undefined;
       rotateGrabber?: (axis: 0 | 1 | 2) => [number, number] | undefined;
+      plateButtonAt?: (plate: number, action: PlateAction) => [number, number] | undefined;
     };
     el.snapshot = () => v.snapshot();
     el.gizmoAt = () => v.gizmoAt();
     el.plateNameAt = () => v.plateNameAt();
     el.rotateGrabber = (axis) => v.rotateGrabber(axis);
+    el.plateButtonAt = (plate, action) => v.plateButtonAt(plate, action);
     return () => {
       v.dispose();
       view.current = null;
@@ -106,7 +110,7 @@ export function PlateView({
     view.current.onDoublePick = onDoublePick;
     view.current.onContextMenu = onContextMenu;
     view.current.onPlateAction = onPlateAction;
-    view.current.onPlateHover = (h) => setHovered(h?.action);
+    view.current.onPlateHover = setHovered;
     view.current.onTransform = (kind, instances) => {
       const v = view.current;
       void onTransform(kind, instances).then((ok) => {
@@ -135,7 +139,15 @@ export function PlateView({
       data-objects={objects.length}
       data-selected={[...selected].join(',')}
       data-gizmo={gizmo ?? ''}
-      title={hovered ? t(PLATE_TIPS[hovered]) : undefined}
+      title={
+        hovered
+          ? t(
+              hovered.action === 'lock' && plates[hovered.plate]?.locked
+                ? 'Unlock current plate'
+                : PLATE_TIPS[hovered.action],
+            )
+          : undefined
+      }
     />
   );
 }

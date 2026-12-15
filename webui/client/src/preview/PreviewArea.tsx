@@ -186,7 +186,7 @@ export function PreviewArea({
   const [properties, setProperties] = useState(false);
 
   const objects = project.data?.objects ?? [];
-  const plates = project.data?.plates ?? [{ index: 0, name: '', offset: [0, 0] }];
+  const plates = project.data?.plates ?? [{ index: 0, name: '', locked: false, offset: [0, 0] }];
   const filled = (index: number) => objects.some((o) => o.instances.some((i) => i.plate === index));
   const sliced = result.data?.state === 'done' && !result.data.stale;
   const shellObjects = shells && sliced ? project.data?.objects : undefined;

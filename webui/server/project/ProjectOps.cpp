@@ -266,7 +266,15 @@ OpResult transform_instance(const TransformInstance& op, Model& model, std::stri
     return OpResult::Changed;
 }
 
-OpResult arrange_objects(const ArrangeObjects& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+// Whether an instance is on one of the plates in `locked`.
+bool on_locked(const ModelInstance& instance, const PlateLayout& layout, const std::set<int>& locked)
+{
+    const int plate = plate_of(instance, layout);
+    return plate >= 0 && locked.count(plate) > 0;
+}
+
+OpResult arrange_objects(const ArrangeObjects& op, Model& model, int& plates, const std::set<int>& locked,
+                         const DynamicPrintConfig& config, std::string& error)
 {
     if (op.plate && !check_plate(*op.plate, plates, error))
         return OpResult::Refused;
@@ -274,17 +282,35 @@ OpResult arrange_objects(const ArrangeObjects& op, Model& model, int& plates, co
         return OpResult::Refused;
     if (model.objects.empty())
         return OpResult::Unchanged;
+    // ArrangeJob::prepare_partplate() and prepare_all(): the warnings the desktop shows.
+    if (op.plate && locked.count(*op.plate) > 0) {
+        error = "This plate is locked.\nCannot auto-arrange on this plate.";
+        return OpResult::Refused;
+    }
     const PlateLayout layout = plate_layout(config, plates);
-    plates = op.plate ? arrange_plate(model, config, layout, *op.plate) : arrange_model(model, config, layout);
+    if (!op.plate && std::all_of(model.objects.begin(), model.objects.end(), [&](const ModelObject* object) {
+            return std::all_of(object->instances.begin(), object->instances.end(),
+                               [&](const ModelInstance* instance) { return on_locked(*instance, layout, locked); });
+        })) {
+        error = "All the selected objects are on a locked plate.\nCannot auto-arrange these objects.";
+        return OpResult::Refused;
+    }
+    plates = op.plate ? arrange_plate(model, config, layout, *op.plate) : arrange_model(model, config, layout, locked);
     return OpResult::Changed;
 }
 
-OpResult orient_objects(const OrientObjects& op, Model& model, int plates, const DynamicPrintConfig& config, std::string& error)
+OpResult orient_objects(const OrientObjects& op, Model& model, int plates, const std::set<int>& locked,
+                        const DynamicPrintConfig& config, std::string& error)
 {
     if (!check_objects(model, op.objects, error))
         return OpResult::Refused;
     if (op.plate && !check_plate(*op.plate, plates, error))
         return OpResult::Refused;
+    // OrientJob::prepare_partplate(): the warning the desktop shows.
+    if (op.plate && locked.count(*op.plate) > 0) {
+        error = "This plate is locked.\nCannot auto-orient on this plate.";
+        return OpResult::Refused;
+    }
     const PlateLayout layout = plate_layout(config, plates);
     std::set<size_t>  chosen(op.objects.begin(), op.objects.end());
     for (size_t o = 0; o < model.objects.size(); ++o)
@@ -293,12 +319,23 @@ OpResult orient_objects(const OrientObjects& op, Model& model, int plates, const
     // OrientJob::prepare_selection(): the printable instances of the chosen objects turn, the others'
     // are excluded.
     std::vector<std::pair<size_t, size_t>> selected, unselected;
+    bool                                   skipped_locked = false;
     for (size_t o = 0; o < model.objects.size(); ++o) {
         const ModelObject& object = *model.objects[o];
         if (!object.printable)
             continue;
-        for (size_t i = 0; i < object.instances.size(); ++i)
+        for (size_t i = 0; i < object.instances.size(); ++i) {
+            // OrientJob::prepare_selection(): the instances on a locked plate are left out.
+            if (on_locked(*object.instances[i], layout, locked)) {
+                skipped_locked |= chosen.count(o) > 0;
+                continue;
+            }
             (chosen.count(o) ? selected : unselected).emplace_back(o, i);
+        }
+    }
+    if (selected.empty() && skipped_locked) {
+        error = "All the selected objects are on a locked plate.\nCannot auto-orient these objects.";
+        return OpResult::Refused;
     }
     if (selected.empty()) {
         error = op.plate ? "Plate " + std::to_string(*op.plate + 1) + " has no objects to orient." : "There are no objects to orient.";
@@ -388,6 +425,34 @@ int filament_count(const DynamicPrintConfig& config)
 {
     const auto* colours = config.option<ConfigOptionStrings>("filament_colour");
     return colours ? int(colours->size()) : 1;
+}
+
+OpResult split_to_parts(const SplitToParts& op, Model& model, const DynamicPrintConfig& config, std::string& error)
+{
+    if (op.object >= model.objects.size()) {
+        error = "No object " + std::to_string(op.object) + ".";
+        return OpResult::Refused;
+    }
+    ModelObject& object = *model.objects[op.object];
+    // The object's row stands for its parts, imported as one: they show again as they were.
+    if (!op.volume && object.hides_imported_parts()) {
+        object.imported_parts_hidden = false;
+        return OpResult::Changed;
+    }
+    if (op.volume ? *op.volume >= object.volumes.size() : object.volumes.size() != 1) {
+        error = op.volume ? "No part " + std::to_string(*op.volume) + " of object " + std::to_string(op.object) + "." :
+                            "Name the part to split.";
+        return OpResult::Refused;
+    }
+    ModelVolume* volume = object.volumes[op.volume.value_or(0)];
+    if (!volume->is_splittable()) {
+        error = "The target object contains only one part and can not be split.";
+        return OpResult::Refused;
+    }
+    // The app's "keep_painting" is off unless the user turns it on; this server has no such setting.
+    volume->split(unsigned(filament_count(config)), false);
+    object.invalidate_bounding_box();
+    return OpResult::Changed;
 }
 
 bool check_volume(const Model& model, size_t object, size_t volume, std::string& error)
@@ -580,6 +645,30 @@ OpResult delete_plate(const DeletePlate& op, Model& model, int& plates, const Dy
     return OpResult::Changed;
 }
 
+OpResult move_plate_to_front(const MovePlateToFront& op, Model& model, int plates, const DynamicPrintConfig& config,
+                             std::string& error)
+{
+    if (!check_plate(op.plate, plates, error))
+        return OpResult::Refused;
+    if (op.plate == 0)
+        return OpResult::Unchanged;
+    // PartPlateList::move_plate_to_index(): the plates between move one on, each with its instances.
+    const PlateLayout layout = plate_layout(config, plates);
+    const auto        moved  = [&op](int from) { return from == op.plate ? 0 : from < op.plate ? from + 1 : from; };
+    for (ModelObject* object : model.objects)
+        for (size_t i = 0; i < object->instances.size(); ++i) {
+            const int from = plate_of(*object->instances[i], layout);
+            if (from >= 0 && moved(from) != from)
+                object->translate_instance(i, to_3d(Vec2d(layout.offset(moved(from)) - layout.offset(from)), 0.));
+        }
+    // PartPlateList::remap_custom_gcodes(): the layer codes go with their plates.
+    std::map<int, CustomGCode::Info> codes;
+    for (auto& [plate, info] : model.plates_custom_gcodes)
+        codes.emplace(plate >= 0 && plate < plates ? moved(plate) : plate, std::move(info));
+    model.plates_custom_gcodes = std::move(codes);
+    return OpResult::Changed;
+}
+
 OpResult transform_instances(const TransformInstances& op, Model& model, std::string& error)
 {
     if (op.items.empty()) {
@@ -740,6 +829,19 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
                 return op;
             }
         }
+    } else if (name == "object.split_to_parts") {
+        SplitToParts op;
+        int          object = -1, volume = -1;
+        if (read_int(body, "object", object, true, error) && read_int(body, "volume", volume, false, error)) {
+            if (object < 0 || (body.contains("volume") && volume < 0))
+                error = "Objects and parts are numbered from 0.";
+            else {
+                op.object = size_t(object);
+                if (body.contains("volume"))
+                    op.volume = size_t(volume);
+                return op;
+            }
+        }
     } else if (name == "object.split") {
         SplitObject op;
         int         object = -1;
@@ -887,6 +989,21 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
         DeletePlate op;
         if (read_int(body, "plate", op.plate, true, error))
             return op;
+    } else if (name == "plate.lock") {
+        LockPlate  op;
+        const auto plocked = body.find("locked");
+        if (!read_int(body, "plate", op.plate, true, error))
+            ;
+        else if (plocked == body.end() || !plocked->is_boolean())
+            error = "\"locked\" is whether the plate is locked.";
+        else {
+            op.locked = plocked->get<bool>();
+            return op;
+        }
+    } else if (name == "plate.move_to_front") {
+        MovePlateToFront op;
+        if (read_int(body, "plate", op.plate, true, error))
+            return op;
     } else if (name == "plate.rename") {
         RenamePlate op;
         const auto pname = body.find("name");
@@ -904,12 +1021,14 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
     return std::nullopt;
 }
 
-OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const std::set<int>& locked, const DynamicPrintConfig& config,
+                  std::string& error)
 {
     struct Visitor
     {
         Model&                    model;
         int&                      plates;
+        const std::set<int>&      locked;
         const DynamicPrintConfig& config;
         std::string&              error;
 
@@ -919,11 +1038,12 @@ OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicP
         OpResult operator()(const DropObjects& op) { return drop_objects(op, model, error); }
         OpResult operator()(const MirrorObjects& op) { return mirror_objects(op, model, error); }
         OpResult operator()(const TransformInstance& op) { return transform_instance(op, model, error); }
-        OpResult operator()(const ArrangeObjects& op) { return arrange_objects(op, model, plates, config, error); }
+        OpResult operator()(const ArrangeObjects& op) { return arrange_objects(op, model, plates, locked, config, error); }
         OpResult operator()(const MoveToPlate& op) { return move_to_plate(op, model, plates, config, error); }
-        OpResult operator()(const OrientObjects& op) { return orient_objects(op, model, plates, config, error); }
+        OpResult operator()(const OrientObjects& op) { return orient_objects(op, model, plates, locked, config, error); }
         OpResult operator()(const SetInstances& op) { return set_instances(op, model, config, error); }
         OpResult operator()(const SplitObject& op) { return split_to_objects(op, model, error); }
+        OpResult operator()(const SplitToParts& op) { return split_to_parts(op, model, config, error); }
         OpResult operator()(const SetPrintable& op) { return set_printable(op, model, error); }
         OpResult operator()(const SetAutoDrop& op) { return set_auto_drop(op, model, error); }
         OpResult operator()(const RenameObject& op) { return rename_object(op, model, error); }
@@ -940,8 +1060,14 @@ OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicP
             error = "Plate names are the project's: ProjectService renames plates.";
             return OpResult::Refused;
         }
+        OpResult operator()(const LockPlate&)
+        {
+            error = "Plate locks are the project's: ProjectService locks plates.";
+            return OpResult::Refused;
+        }
+        OpResult operator()(const MovePlateToFront& op) { return move_plate_to_front(op, model, plates, config, error); }
     };
-    return std::visit(Visitor{model, plates, config, error}, op);
+    return std::visit(Visitor{model, plates, locked, config, error}, op);
 }
 
 std::string op_name(const ProjectOp& op)
@@ -959,6 +1085,7 @@ std::string op_name(const ProjectOp& op)
         std::string operator()(const OrientObjects&) const { return "Orient"; }
         std::string operator()(const SetInstances&) const { return "Set numbers of copies"; }
         std::string operator()(const SplitObject&) const { return "Split to Objects"; }
+        std::string operator()(const SplitToParts&) const { return "Split to parts"; }
         std::string operator()(const SetPrintable&) const { return "Set Printable"; }
         std::string operator()(const SetAutoDrop& op) const
         {
@@ -968,6 +1095,8 @@ std::string op_name(const ProjectOp& op)
         std::string operator()(const AddPlate&) const { return "add partplate"; }
         std::string operator()(const DeletePlate&) const { return "delete partplate"; }
         std::string operator()(const RenamePlate&) const { return "Rename Plate"; }
+        std::string operator()(const LockPlate&) const { return "lock partplate"; }
+        std::string operator()(const MovePlateToFront&) const { return "move plate to the front"; }
         std::string operator()(const TransformInstances& op) const
         {
             switch (op.kind) {

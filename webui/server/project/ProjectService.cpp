@@ -35,6 +35,7 @@
 #include <exception>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -125,6 +126,7 @@ struct Snapshot
     Model       model;
     std::map<int, ModelConfig> plate_settings;
     std::map<int, std::string> plate_names;
+    std::set<int>              locked_plates;
 };
 
 // The desktop keeps undo steps up to a memory limit; here a number of them.
@@ -140,12 +142,16 @@ struct ProjectService::Project
     Model       model;
     std::map<int, ModelConfig> plate_settings;
     std::map<int, std::string> plate_names; // PartPlate::m_name, of the plates that have one
+    std::set<int>              locked_plates; // PartPlate::m_locked
     // The mesh blob of each mesh the model holds, by mesh; holding the mesh keeps its address unique.
     std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
     std::vector<Snapshot> undo, redo; // the oldest first
     std::mutex mutex; // all of the above but id
 
-    Snapshot snapshot(std::string step) const { return {std::move(step), name, plates, model, plate_settings, plate_names}; }
+    Snapshot snapshot(std::string step) const
+    {
+        return {std::move(step), name, plates, model, plate_settings, plate_names, locked_plates};
+    }
     // A change was made from `before`: it becomes an undo step, and what was undone can no longer be redone.
     void push_undo(Snapshot before)
     {
@@ -154,6 +160,24 @@ struct ProjectService::Project
             undo.erase(undo.begin());
         redo.clear();
     }
+    // Moves what is kept by plate from each plate i to plate to(i); to(i) < 0 drops it.
+    template<class To> void remap_plates(const To& to)
+    {
+        const auto remap = [&to](auto& by_plate) {
+            std::remove_reference_t<decltype(by_plate)> out;
+            for (auto& entry : by_plate)
+                if (const int i = to(entry.first); i >= 0)
+                    out.emplace(i, std::move(entry.second));
+            by_plate = std::move(out);
+        };
+        remap(plate_settings);
+        remap(plate_names);
+        std::set<int> locked;
+        for (int i : locked_plates)
+            if (to(i) >= 0)
+                locked.insert(to(i));
+        locked_plates = std::move(locked);
+    }
     void restore(Snapshot& to)
     {
         name   = to.project_name;
@@ -161,6 +185,7 @@ struct ProjectService::Project
         model  = std::move(to.model);
         plate_settings = std::move(to.plate_settings);
         plate_names    = std::move(to.plate_names);
+        locked_plates  = std::move(to.locked_plates);
     }
 };
 
@@ -570,7 +595,9 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                                {"transform", matrix(v->get_matrix())},
                                {"extruder", v->extruder_id()},
                                // the object list's filament: the volume's own, or 0 for the object's
-                               {"filament", v->config.has("extruder") ? v->config.extruder() : 0}});
+                               {"filament", v->config.has("extruder") ? v->config.extruder() : 0},
+                               // ObjectList::is_splittable(false) with the part selected: Split to parts applies
+                               {"splittable", v->is_splittable()}});
         }
         json instances = json::array();
         for (size_t i = 0; i < object->instances.size(); ++i) {
@@ -607,6 +634,9 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                            {"cut", object->is_cut()},
                            // ObjectList::is_splittable(true): Split to objects applies
                            {"splittable", object->volumes.size() > 1 || (!object->volumes.empty() && object->volumes.front()->is_splittable())},
+                           // ObjectList::is_splittable(false) with the object selected: Split to parts applies
+                           {"parts_splittable", object->hides_imported_parts() ||
+                                                    (object->volumes.size() == 1 && object->volumes.front()->is_splittable())},
                            {"volumes", volumes},
                            {"instances", instances}});
     }
@@ -618,6 +648,7 @@ std::optional<json> ProjectService::scene(const std::string& id) const
         const auto named = project->plate_names.find(i);
         plates.push_back({{"index", i},
                           {"name", named == project->plate_names.end() ? std::string() : named->second},
+                          {"locked", project->locked_plates.count(i) > 0},
                           {"offset", {offset.x(), offset.y()}},
                           {"custom_gcodes", custom_gcodes_json(codes == project->model.plates_custom_gcodes.end() ? CustomGCode::Info() : codes->second)}});
     }
@@ -692,6 +723,10 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     }
     const int file_plates = int(plate_data.size());
     std::map<int, std::string> file_plate_names;
+    std::set<int>              file_locked;
+    for (const PlateData* data : plate_data)
+        if (data && data->locked)
+            file_locked.insert(data->plate_index);
     for (const PlateData* data : plate_data)
         if (data && !data->plate_name.empty())
             file_plate_names[data->plate_index] = data->plate_name;
@@ -765,6 +800,7 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     if (keep_layout) {
         project->plates = std::max(1, file_plates);
         project->plate_names = std::move(file_plate_names);
+        project->locked_plates = std::move(file_locked);
         // The plates' layer codes, as the desktop opens them with the project.
         project->model.plates_custom_gcodes = loaded.plates_custom_gcodes;
     }
@@ -787,6 +823,22 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
     std::lock_guard          lock(project->mutex);
     int                      plates = project->plates;
     Snapshot                 before = project->snapshot(op_name(op));
+    if (const auto* lock_op = std::get_if<LockPlate>(&op)) {
+        if (lock_op->plate < 0 || lock_op->plate >= plates) {
+            error = "No plate " + std::to_string(lock_op->plate + 1) + ".";
+            return OpStatus::Refused;
+        }
+        if ((project->locked_plates.count(lock_op->plate) > 0) == lock_op->locked)
+            return OpStatus::Unchanged;
+        project->push_undo(std::move(before));
+        if (lock_op->locked)
+            project->locked_plates.insert(lock_op->plate);
+        else
+            project->locked_plates.erase(lock_op->plate);
+        // The slices stay: a lock changes no G-code.
+        changed(*project, false);
+        return OpStatus::Changed;
+    }
     if (const auto* rename = std::get_if<RenamePlate>(&op)) {
         if (rename->plate < 0 || rename->plate >= plates) {
             error = "No plate " + std::to_string(rename->plate) + ".";
@@ -808,25 +860,18 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
         changed(*project, false);
         return OpStatus::Changed;
     }
-    switch (apply_op(op, project->model, plates, config, error)) {
+    switch (apply_op(op, project->model, plates, project->locked_plates, config, error)) {
     case OpResult::Refused: return OpStatus::Refused;
     case OpResult::Ask: return OpStatus::Ask;
     case OpResult::Unchanged: return OpStatus::Unchanged;
     case OpResult::Changed: break;
     }
     project->push_undo(std::move(before));
-    if (const auto* deleted = std::get_if<DeletePlate>(&op)) {
-        std::map<int, ModelConfig> remapped;
-        for (auto& [index, settings] : project->plate_settings)
-            if (index != deleted->plate)
-                remapped.emplace(index > deleted->plate ? index - 1 : index, std::move(settings));
-        project->plate_settings = std::move(remapped);
-        std::map<int, std::string> names;
-        for (auto& [index, name] : project->plate_names)
-            if (index != deleted->plate)
-                names.emplace(index > deleted->plate ? index - 1 : index, std::move(name));
-        project->plate_names = std::move(names);
-    }
+    // What the project keeps by plate goes with its plate.
+    if (const auto* deleted = std::get_if<DeletePlate>(&op))
+        project->remap_plates([d = deleted->plate](int i) { return i == d ? -1 : i > d ? i - 1 : i; });
+    else if (const auto* front = std::get_if<MovePlateToFront>(&op))
+        project->remap_plates([f = front->plate](int i) { return i == f ? 0 : i < f ? i + 1 : i; });
     project->plates = plates;
     // A new revision: the slices of the project's plates are stale (SliceService::result()).
     changed(*project);

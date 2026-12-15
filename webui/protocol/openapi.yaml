@@ -1591,7 +1591,7 @@ components:
           type: array
           items:
             type: object
-            required: [index, offset, name]
+            required: [index, offset, name, locked]
             properties:
               index:
                 description: From 0.
@@ -1599,6 +1599,9 @@ components:
               name:
                 description: The plate's name, empty when it has none.
                 type: string
+              locked:
+                description: Whether the plate is locked; Arrange and Orient leave its objects where they are.
+                type: boolean
               offset:
                 description: Where this plate lies from the first, in millimetres.
                 $ref: "#/components/schemas/Point2"
@@ -1649,7 +1652,7 @@ components:
                 type: string
     ModelObject:
       type: object
-      required: [id, name, auto_drop, filament, cut, splittable, size, volumes, instances]
+      required: [id, name, auto_drop, filament, cut, splittable, parts_splittable, size, volumes, instances]
       properties:
         id:
           type: integer
@@ -1679,11 +1682,16 @@ components:
         splittable:
           description: Whether Split to objects applies, as the object has several parts or shells.
           type: boolean
+        parts_splittable:
+          description: >
+            Whether Split to parts applies to the object: its one part has several shells, or the parts it was
+            imported with are hidden.
+          type: boolean
         volumes:
           type: array
           items:
             type: object
-            required: [id, name, type, mesh, transform, extruder, filament]
+            required: [id, name, type, mesh, transform, extruder, filament, splittable]
             properties:
               id:
                 type: integer
@@ -1711,6 +1719,9 @@ components:
               filament:
                 description: Its own filament, from 1, or 0 when it has none and follows the object's.
                 type: integer
+              splittable:
+                description: Whether Split to parts applies to it, as it has several shells.
+                type: boolean
         instances:
           type: array
           items:
@@ -2260,6 +2271,7 @@ components:
         - $ref: "#/components/schemas/OrientPlateOp"
         - $ref: "#/components/schemas/SetInstancesOp"
         - $ref: "#/components/schemas/SplitObjectOp"
+        - $ref: "#/components/schemas/SplitToPartsOp"
         - $ref: "#/components/schemas/SetPrintableOp"
         - $ref: "#/components/schemas/SetAutoDropOp"
         - $ref: "#/components/schemas/RenameObjectOp"
@@ -2272,6 +2284,8 @@ components:
         - $ref: "#/components/schemas/DeleteVolumeOp"
         - $ref: "#/components/schemas/AddPrimitiveOp"
         - $ref: "#/components/schemas/RenamePlateOp"
+        - $ref: "#/components/schemas/LockPlateOp"
+        - $ref: "#/components/schemas/MovePlateToFrontOp"
       discriminator:
         propertyName: op
         mapping:
@@ -2287,6 +2301,7 @@ components:
           plate.orient: "#/components/schemas/OrientPlateOp"
           object.set_instances: "#/components/schemas/SetInstancesOp"
           object.split: "#/components/schemas/SplitObjectOp"
+          object.split_to_parts: "#/components/schemas/SplitToPartsOp"
           object.printable: "#/components/schemas/SetPrintableOp"
           object.auto_drop: "#/components/schemas/SetAutoDropOp"
           object.rename: "#/components/schemas/RenameObjectOp"
@@ -2299,6 +2314,8 @@ components:
           volume.delete: "#/components/schemas/DeleteVolumeOp"
           volume.add_primitive: "#/components/schemas/AddPrimitiveOp"
           plate.rename: "#/components/schemas/RenamePlateOp"
+          plate.lock: "#/components/schemas/LockPlateOp"
+          plate.move_to_front: "#/components/schemas/MovePlateToFrontOp"
     DeleteObjectsOp:
       description: Delete.
       type: object
@@ -2477,6 +2494,22 @@ components:
           minimum: 0
         keep_z:
           type: boolean
+    SplitToPartsOp:
+      description: >
+        Split to parts: the part `volume`, or with none the object's only part, becomes one part per shell, in its
+        place. With no part named, an object whose imported parts are hidden shows them instead.
+      type: object
+      required: [op, object]
+      properties:
+        op:
+          type: string
+          enum: [object.split_to_parts]
+        object:
+          type: integer
+          minimum: 0
+        volume:
+          type: integer
+          minimum: 0
     SetPrintableOp:
       description: The Printable check of every instance of the objects.
       type: object
@@ -2549,6 +2582,34 @@ components:
         name:
           type: string
           maxLength: 250
+    LockPlateOp:
+      description: >
+        The plate's lock icon (Lock current plate, Unlock current plate). Arrange and Orient leave the objects of a
+        locked plate where they are, and Arrange all puts no others there. The slices stay current.
+      type: object
+      required: [op, plate, locked]
+      properties:
+        op:
+          type: string
+          enum: [plate.lock]
+        plate:
+          type: integer
+          minimum: 0
+        locked:
+          type: boolean
+    MovePlateToFrontOp:
+      description: >
+        The plate's "Move plate to the front" icon: it becomes the first plate and those before it move one on, each
+        with its objects, name, lock, settings and layer codes.
+      type: object
+      required: [op, plate]
+      properties:
+        op:
+          type: string
+          enum: [plate.move_to_front]
+        plate:
+          type: integer
+          minimum: 0
     TransformInstancesOp:
       description: >
         A gizmo's drag, released: each instance's new transformation, as one undo step. Afterwards each instance

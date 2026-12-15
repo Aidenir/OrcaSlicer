@@ -337,6 +337,37 @@ TEST_CASE("Split to objects makes one object per shell; a single shell is refuse
         CHECK(bbox(after, o)["min"][2].get<double>() == Approx(0.).margin(1e-6));
 }
 
+TEST_CASE("Split to parts makes one part per shell of the object, which stays where it is", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("two_hollow_squares.obj");
+    std::string       error;
+    REQUIRE(server.projects.import_file(id, "20mm_cube.obj", test_model("20mm_cube.obj"), error));
+    const json before = scene(server, id);
+    CHECK(before["objects"][0]["parts_splittable"] == true);
+    CHECK(before["objects"][0]["volumes"][0]["splittable"] == true);
+    CHECK(before["objects"][1]["parts_splittable"] == false);
+
+    CHECK(apply(server, id, {{"op", "object.split_to_parts"}, {"object", 1}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.split_to_parts"}, {"object", 0}, {"volume", 1}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.split_to_parts"}, {"object", 0}}) == OpStatus::Changed);
+    const json after = scene(server, id);
+    CHECK(after["undo"] == "Split to parts");
+    REQUIRE(after["objects"].size() == 2);
+    const json& parts = after["objects"][0]["volumes"];
+    REQUIRE(parts.size() == 2);
+    for (const json& part : parts) {
+        CHECK(part["type"] == "part");
+        CHECK(part["splittable"] == false);
+        CHECK(!part["mesh"].get<std::string>().empty());
+    }
+    CHECK(after["objects"][0]["parts_splittable"] == false);
+    // The object as a whole has not moved.
+    CHECK(bbox(after, 0) == bbox(before, 0));
+    // Each part, now one shell, does not split again.
+    CHECK(apply(server, id, {{"op", "object.split_to_parts"}, {"object", 0}, {"volume", 0}}) == OpStatus::Refused);
+}
+
 TEST_CASE("A split whose pieces float asks whether to keep their height", "[ProjectOps]")
 {
     Server            server;
@@ -437,6 +468,54 @@ TEST_CASE("Plates are renamed, follow a deleted plate's, and undo; the slices st
     REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
     REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
     CHECK(scene(server, id)["plates"][1]["name"] == "");
+}
+
+TEST_CASE("A locked plate keeps its objects through Arrange and Orient; its lock follows the plate", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    std::string       error;
+    REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
+    REQUIRE(apply(server, id, {{"op", "object.move_to_plate"}, {"objects", {1}}, {"to", 1}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["plates"][0]["locked"] == false);
+
+    CHECK(apply(server, id, {{"op", "plate.lock"}, {"plate", 2}, {"locked", true}}) == OpStatus::Refused);
+    const auto model_revision = server.projects.model_revision(id);
+    CHECK(apply(server, id, {{"op", "plate.lock"}, {"plate", 0}, {"locked", true}}) == OpStatus::Changed);
+    CHECK(apply(server, id, {{"op", "plate.lock"}, {"plate", 0}, {"locked", true}}) == OpStatus::Unchanged);
+    CHECK(server.projects.model_revision(id) == model_revision);
+    const json locked = scene(server, id);
+    CHECK(locked["plates"][0]["locked"] == true);
+    CHECK(locked["undo"] == "lock partplate");
+
+    // The desktop's warnings: the locked plate is not arranged or oriented.
+    CHECK(apply(server, id, {{"op", "plate.arrange"}, {"plate", 0}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "plate.orient"}, {"plate", 0}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "object.orient"}, {"objects", {0}}}) == OpStatus::Refused);
+    // Arranging all moves the pyramid, on plate 2, but not onto plate 1, and leaves the cube.
+    CHECK(apply(server, id, {{"op", "plate.arrange"}}) == OpStatus::Changed);
+    const json arranged = scene(server, id);
+    CHECK(bbox(arranged, 0) == bbox(locked, 0));
+    CHECK(arranged["objects"][1]["instances"][0]["plate"] == 1);
+
+    // Moved to the front, plate 2 takes its objects and plate 1 its lock and name along.
+    REQUIRE(apply(server, id, {{"op", "plate.rename"}, {"plate", 0}, {"name", "Kept"}}) == OpStatus::Changed);
+    CHECK(apply(server, id, {{"op", "plate.move_to_front"}, {"plate", 0}}) == OpStatus::Unchanged);
+    CHECK(apply(server, id, {{"op", "plate.move_to_front"}, {"plate", 2}}) == OpStatus::Refused);
+    CHECK(apply(server, id, {{"op", "plate.move_to_front"}, {"plate", 1}}) == OpStatus::Changed);
+    const json moved = scene(server, id);
+    CHECK(moved["undo"] == "move plate to the front");
+    CHECK(moved["objects"][0]["instances"][0]["plate"] == 1);
+    CHECK(moved["objects"][1]["instances"][0]["plate"] == 0);
+    CHECK(moved["objects"][0]["instances"][0]["inside"] == true);
+    CHECK(moved["plates"][0]["locked"] == false);
+    CHECK(moved["plates"][1]["locked"] == true);
+    CHECK(moved["plates"][1]["name"] == "Kept");
+
+    // Undo puts the plates back, lock and all.
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK(scene(server, id)["plates"][0]["locked"] == true);
+    CHECK(scene(server, id)["objects"][0]["instances"][0]["plate"] == 0);
 }
 
 namespace {

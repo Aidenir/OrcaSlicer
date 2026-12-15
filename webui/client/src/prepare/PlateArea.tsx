@@ -155,7 +155,10 @@ export function PlateArea({
   const dark = useDarkMode();
 
   const objects = useMemo(() => project.data?.objects ?? [], [project.data]);
-  const plates = project.data?.plates ?? [{ index: 0, name: '', offset: [0, 0] }];
+  const plates = useMemo(
+    () => project.data?.plates ?? [{ index: 0, name: '', locked: false, offset: [0, 0] }],
+    [project.data],
+  );
   const busy = importFiles.isPending || loadVolumes.isPending || projectOp.isPending;
   // Objects the server no longer has drop out of the selection.
   const selected = [...selection].filter((o) => o < objects.length).sort((a, b) => a - b);
@@ -260,9 +263,13 @@ export function PlateArea({
           run({ op: 'plate.delete', plate: index }, () => setPlate(Math.max(0, index - 1)));
       } else if (action === 'rename') setRenamingPlate(index);
       else if (action === 'orient') run({ op: 'plate.orient', plate: index });
+      else if (action === 'lock') run({ op: 'plate.lock', plate: index, locked: !plates[index]?.locked });
+      // Plater: the moved plate becomes the current one, now the first.
+      else if (action === 'move_to_front')
+        run({ op: 'plate.move_to_front', plate: index }, () => setPlate(0));
       else run({ op: 'plate.arrange', plate: index });
     },
-    [plates.length, run, setPlate],
+    [plates, run, setPlate],
   );
 
   const onContextMenu = ({ object }: Pick, x: number, y: number) => {
@@ -385,6 +392,13 @@ export function PlateArea({
                   icon: 'menu_split_objects' as const,
                   disabled: !object?.splittable,
                   onSelect: () => split(targets[0]!),
+                },
+                {
+                  label: t('To Parts'),
+                  help: t('Split the selected object into multiple parts'),
+                  icon: 'menu_split_parts' as const,
+                  disabled: !object?.parts_splittable,
+                  onSelect: () => run({ op: 'object.split_to_parts', object: targets[0]! }),
                 },
               ],
             },
@@ -583,6 +597,12 @@ export function PlateArea({
           label={t('Split to objects')}
           disabled={busy || !single?.splittable}
           onClick={() => split(selected[0]!)}
+        />
+        <Tool
+          icon={dark ? 'split_parts_dark' : 'split_parts'}
+          label={t('Split to parts')}
+          disabled={busy || !single?.parts_splittable}
+          onClick={() => run({ op: 'object.split_to_parts', object: selected[0]! })}
         />
         <span className="canvas-tool-separator" aria-hidden="true" />
         {GIZMOS.map((g) => (

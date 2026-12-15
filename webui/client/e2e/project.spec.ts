@@ -113,7 +113,7 @@ async function fakeServer(page: Page, presets: object = PRESETS) {
     id: '1',
     name: 'Untitled',
     revision: 1,
-    plates: [{ index: 0, offset: [0, 0] }],
+    plates: [{ index: 0, name: '', locked: false, offset: [0, 0] }],
     objects: [] as ReturnType<typeof object>[],
     undo: null as string | null,
     redo: null as string | null,
@@ -620,6 +620,23 @@ test("the canvas toolbar's tools act on the selection or the plates", async ({ p
   await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.set_instances', object: 0, count: 2 });
   await page.getByRole('button', { name: 'Auto orient all/selected objects' }).click();
   await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.orient', objects: [0] });
+  // The cube is one shell: Split to parts is off, until its part has several.
+  await expect(page.getByRole('button', { name: 'Split to parts' })).toBeDisabled();
+});
+
+test('Split to parts, from the object menu and the toolbar', async ({ page }) => {
+  const server = await fakeServer(page);
+  const two = { ...object('cube.stl', 125, 125, 0), parts_splittable: true };
+  two.volumes[0] = { ...two.volumes[0]!, splittable: true } as never;
+  server.project.objects.push(two);
+  await page.goto('/');
+  await openMenuOnCube(page);
+  await page.getByRole('menuitem', { name: 'Modify' }).click();
+  await page.getByRole('menuitem', { name: 'To Parts' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'object.split_to_parts', object: 0 });
+  await page.getByRole('button', { name: 'Split to parts' }).click();
+  await expect.poll(() => server.ops.length).toBe(2);
+  expect(server.ops.at(-1)).toEqual({ op: 'object.split_to_parts', object: 0 });
 });
 
 test('Undo and Redo in the top bar step through the changes, also by their keys', async ({ page }) => {
@@ -819,6 +836,43 @@ test('the plate name on the bed opens Edit Plate Name', async ({ page }) => {
   await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'plate.rename', plate: 0, name: 'Brackets' });
 });
 
+test("the plate's lock and Move plate to the front icons", async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.plates.push({ index: 1, name: '', locked: true, offset: [300, 0] } as never);
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toBeVisible();
+  const box = (await plate.boundingBox())!;
+  type El = HTMLElement & { plateButtonAt?: (plate: number, action: string) => number[] | undefined };
+  const at = async (index: number, action: string) => {
+    const p = (await plate.evaluate(
+      (el, [i, a]) => (el as El).plateButtonAt?.(i as number, a as string),
+      [index, action],
+    ))!;
+    return { x: box.x + p[0]!, y: box.y + p[1]! };
+  };
+
+  // The first plate is not locked: its icon locks it.
+  let icon = await at(0, 'lock');
+  await page.mouse.move(icon.x, icon.y);
+  await expect(plate).toHaveAttribute('title', 'Lock current plate');
+  await page.mouse.click(icon.x, icon.y);
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'plate.lock', plate: 0, locked: true });
+
+  // The second one is: its icon unlocks it.
+  icon = await at(1, 'lock');
+  await page.mouse.move(icon.x, icon.y);
+  await expect(plate).toHaveAttribute('title', 'Unlock current plate');
+  await page.mouse.click(icon.x, icon.y);
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'plate.lock', plate: 1, locked: false });
+
+  icon = await at(1, 'move_to_front');
+  await page.mouse.move(icon.x, icon.y);
+  await expect(plate).toHaveAttribute('title', 'Move plate to the front');
+  await page.mouse.click(icon.x, icon.y);
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'plate.move_to_front', plate: 1 });
+});
+
 /** A box of two parts beside the cube: the part and a modifier inside it. */
 function box(x: number) {
   const o = object('box.stl', x, 125, 50);
@@ -877,7 +931,7 @@ test('the object list shows plates, objects and parts, and selects what the 3D v
     .toEqual({ op: 'object.printable', objects: [0], printable: false });
   await tree.getByRole('treeitem', { name: 'modifier' }).click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'modifier' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Rename', /^Delete/]);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Modify', 'Rename', /^Delete/]);
   await menu.getByRole('menuitem', { name: /Delete/ }).click();
   await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'volume.delete', object: 1, volume: 1 });
 

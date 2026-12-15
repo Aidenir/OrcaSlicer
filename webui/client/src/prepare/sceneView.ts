@@ -728,6 +728,17 @@ export class SceneView {
     this.tooltip.style.top = `${e.clientY - rect.top + 16}px`;
   }
 
+  /** Where a plate's button is on the canvas, in CSS pixels, for tests. */
+  plateButtonAt(plate: number, action: PlateAction): [number, number] | undefined {
+    this.plates.updateMatrixWorld(true);
+    let at: [number, number] | undefined;
+    this.plates.traverse((o) => {
+      if (o.userData.plate === plate && o.userData.plateAction === action && !at)
+        at = this.toCanvas(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld));
+    });
+    return at;
+  }
+
   /** Where the rotate gizmo's grabber of an axis is on the canvas, in CSS pixels, for tests. */
   rotateGrabber(axis: Axis): [number, number] | undefined {
     return this.rotate.visible ? this.toCanvas(this.rotate.grabberCenter(axis)) : undefined;

@@ -4,6 +4,7 @@
 #include "libslic3r/BoundingBox.hpp"
 #include "libslic3r/Point.hpp"
 
+#include <set>
 #include <vector>
 
 namespace Slic3r {
@@ -51,8 +52,9 @@ bool fits(const BoundingBoxf3& box, const PlateLayout& layout, int plate);
 PlateLayout set_plate_count(Model& model, const PlateLayout& from, int count);
 
 // Arranges every instance on the plates of `layout`, as many as they need, as the desktop's "Arrange
-// all objects" does; plates are added but never removed. Returns the number of plates.
-int arrange_model(Model& model, const DynamicPrintConfig& config, const PlateLayout& layout);
+// all objects" does; plates are added but never removed. The instances on the plates in `locked` stay,
+// and no others go there (ArrangeJob::prepare_all()). Returns the number of plates.
+int arrange_model(Model& model, const DynamicPrintConfig& config, const PlateLayout& layout, const std::set<int>& locked = {});
 
 // Arranges the instances on plate `plate` within it, as the desktop's "Arrange" of the current plate
 // does; those that do not fit go to a new plate after the last. Returns the number of plates.

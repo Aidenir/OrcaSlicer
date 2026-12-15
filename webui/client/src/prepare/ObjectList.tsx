@@ -342,6 +342,21 @@ export function ObjectList({ filaments, mode }: { filaments: Filaments; mode: Se
     const volume = objects[p.object]?.volumes[p.volume];
     if (!volume) return [];
     return [
+      {
+        label: t('Modify'),
+        submenu: [
+          { label: `${t('Split')}:`, heading: true },
+          // ObjectList::is_splittable(true): a part does not split to objects.
+          { label: t('To Objects'), icon: 'menu_split_objects', disabled: true, onSelect: () => {} },
+          {
+            label: t('To Parts'),
+            help: t('Split the selected object into multiple parts'),
+            icon: 'menu_split_parts',
+            disabled: !volume.splittable,
+            onSelect: () => run({ op: 'object.split_to_parts', object: p.object, volume: p.volume }),
+          },
+        ],
+      },
       { label: t('Rename'), onSelect: () => setEditing({ object: p.object, volume: p.volume }) },
       'separator',
       {

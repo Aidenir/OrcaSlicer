@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -101,6 +102,13 @@ struct SplitObject
     size_t              object = 0;
     std::optional<bool> keep_z;
 };
+// "object.split_to_parts": Split > To Parts (ObjectList::split()): the part, or the object's only part,
+// becomes one part per shell. An object whose imported parts are hidden shows them instead.
+struct SplitToParts
+{
+    size_t                object = 0;
+    std::optional<size_t> volume;
+};
 // "object.printable": the Printable check of each instance of the objects.
 struct SetPrintable
 {
@@ -134,6 +142,19 @@ struct RenamePlate
 {
     int         plate = 0;
     std::string name;
+};
+// "plate.lock": the plate's lock icon (Plater::set_plate_locked()). Arrange and Orient leave the objects
+// of a locked plate where they are. The locks are the project's: ProjectService applies this op.
+struct LockPlate
+{
+    int  plate  = 0;
+    bool locked = true;
+};
+// "plate.move_to_front": the plate's "Move plate to the front" icon (PartPlateList::move_plate_to_index()):
+// it becomes the first plate and those before it move one on, each plate with its objects.
+struct MovePlateToFront
+{
+    int plate = 0;
 };
 
 // "instances.transform": a gizmo's drag, released (GLCanvas3D::do_move(), do_rotate(), do_scale()):
@@ -195,7 +216,7 @@ struct AddPrimitive
 using ProjectOp = std::variant<DeleteObjects, CloneObjects, CenterObjects, DropObjects, MirrorObjects, TransformInstance,
                                ArrangeObjects, MoveToPlate, OrientObjects, SetInstances, SplitObject, SetPrintable, SetAutoDrop,
                                RenameObject, AddPlate, DeletePlate, TransformInstances, SetObjectFilament, SetVolumeFilament,
-                               RenameVolume, DeleteVolume, AddPrimitive, RenamePlate>;
+                               RenameVolume, DeleteVolume, AddPrimitive, RenamePlate, LockPlate, MovePlateToFront, SplitToParts>;
 
 // The undo step an op makes, named as the desktop names its snapshot.
 std::string op_name(const ProjectOp& op);
@@ -211,7 +232,12 @@ enum class OpResult {
 };
 
 // Applies an op to a model whose objects lie on `plates` plates of the printer `config` sets up;
-// `plates` takes the new number of plates.
-OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error);
+// `plates` takes the new number of plates. Arrange and Orient leave the plates in `locked` alone.
+OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const std::set<int>& locked, const DynamicPrintConfig& config,
+                  std::string& error);
+inline OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+{
+    return apply_op(op, model, plates, {}, config, error);
+}
 
 }} // namespace Slic3r::Web
