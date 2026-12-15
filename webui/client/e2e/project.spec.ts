@@ -8,6 +8,7 @@ const HEALTH = {
   app: 'OrcaSlicer',
   version: '2.6.0-dev',
   build_id: 'test',
+  commit: '1a2b3c4d5e',
   api: 'v1',
   config_options: 1200,
 };
@@ -156,6 +157,34 @@ async function fakeServer(page: Page, presets: object = PRESETS) {
       project.revision += 1;
       return route.fulfill({ json: project });
     });
+  // Lay on face's faces: the cube's top and front, a tenth of a millimetre out.
+  await page.route('**/api/v1/projects/1/objects/*/faces', (route) =>
+    route.fulfill({
+      json: {
+        revision: project.revision,
+        faces: [
+          {
+            normal: [0, 0, 1],
+            vertices: [
+              [-9, -9, 10.1],
+              [9, -9, 10.1],
+              [9, 9, 10.1],
+              [-9, 9, 10.1],
+            ],
+          },
+          {
+            normal: [0, -1, 0],
+            vertices: [
+              [-9, -10.1, -9],
+              [9, -10.1, -9],
+              [9, -10.1, 9],
+              [-9, -10.1, 9],
+            ],
+          },
+        ],
+      },
+    }),
+  );
   await page.route('**/api/v1/blobs/cube', (route) =>
     route.fulfill({ body: Buffer.from(CUBE), contentType: 'application/octet-stream' }),
   );
@@ -645,6 +674,47 @@ test('the gizmos turn on for a selection, and a drag or a face sends the new mat
   await expect
     .poll(() => server.ops.at(-1))
     .toMatchObject({ op: 'instances.transform', kind: 'flatten', instances: [{ object: 0, instance: 0 }] });
+});
+
+test('dragging an object selects it and moves it along the bed', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toHaveAttribute('data-objects', '1');
+  const box = (await plate.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  // A drag that starts on the cube, not selected yet, selects it and moves it; the camera stays.
+  await expect
+    .poll(async () => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 40, y, { steps: 5 });
+      await page.mouse.up();
+      return server.ops.at(-1);
+    })
+    .toMatchObject({ op: 'instances.transform', kind: 'move', instances: [{ object: 0, instance: 0 }] });
+  const matrix = (server.ops.at(-1) as { instances: { matrix: number[] }[] }).instances[0]!.matrix;
+  expect(matrix[12]).toBeGreaterThan(130);
+  expect(matrix[13]).toBeCloseTo(125, -1);
+  expect(matrix[14]).toBeCloseTo(10);
+  await expect(plate).toHaveAttribute('data-selected', '0');
+});
+
+test('the plate name on the bed opens Edit Plate Name', async ({ page }) => {
+  const server = await fakeServer(page);
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toBeVisible();
+  const at = await plate.evaluate((el) =>
+    (el as HTMLElement & { plateNameAt?: () => number[] }).plateNameAt?.(),
+  );
+  const box = (await plate.boundingBox())!;
+  await page.mouse.click(box.x + at![0]!, box.y + at![1]!);
+  const dialog = page.getByRole('dialog', { name: 'Edit Plate Name' });
+  await dialog.getByLabel('Plate name').fill('Brackets');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => server.ops.at(-1)).toEqual({ op: 'plate.rename', plate: 0, name: 'Brackets' });
 });
 
 /** A box of two parts beside the cube: the part and a modifier inside it. */

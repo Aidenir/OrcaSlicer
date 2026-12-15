@@ -1,7 +1,8 @@
-import type { MouseEvent } from 'react';
+import { useState, type MouseEvent } from 'react';
 
 import { useI18n, useT } from '../i18n/store';
 import { SliceButtons } from '../prepare/SliceButton';
+import { ContextMenu } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
 import { UndoRedo } from './UndoRedo';
 import type { IconName } from '../ui/icons.gen';
@@ -18,26 +19,48 @@ const TAB_ICONS: Record<TabId, IconName> = {
   project: 'tab_auxiliary_active',
 };
 
-function LanguageSelect() {
+/** The logo opens the app's menu, which holds the language, as the desktop's main menu holds it. */
+function AppMenu() {
   const { t } = useT();
   const languages = useI18n((s) => s.languages);
   const language = useI18n((s) => s.language);
   const setLanguage = useI18n((s) => s.setLanguage);
+  const [at, setAt] = useState<{ x: number; y: number }>();
   return (
-    <select
-      className="topbar-select"
-      aria-label={t('Language')}
-      title={t('Language')}
-      value={language}
-      disabled={languages.length === 0}
-      onChange={(e) => void setLanguage(e.target.value)}
-    >
-      {languages.map((l) => (
-        <option key={l.code} value={l.code}>
-          {l.name}
-        </option>
-      ))}
-    </select>
+    <>
+      <button
+        type="button"
+        className="topbar-logo"
+        aria-label="OrcaSlicer"
+        aria-haspopup="menu"
+        aria-expanded={at !== undefined}
+        onClick={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          setAt(at ? undefined : { x: box.left, y: box.bottom });
+        }}
+      >
+        <Icon name="OrcaSlicer" size={24} />
+      </button>
+      {at && (
+        <ContextMenu
+          x={at.x}
+          y={at.y}
+          label="OrcaSlicer"
+          entries={[
+            {
+              label: t('Language'),
+              disabled: languages.length === 0,
+              submenu: languages.map((l) => ({
+                label: l.name,
+                checked: l.code === language,
+                onSelect: () => void setLanguage(l.code),
+              })),
+            },
+          ]}
+          onClose={() => setAt(undefined)}
+        />
+      )}
+    </>
   );
 }
 
@@ -87,9 +110,7 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <span className="topbar-logo">
-        <Icon name="OrcaSlicer" size={24} />
-      </span>
+      <AppMenu />
       <UndoRedo />
       <nav className="topbar-tabs">
         {TABS.map((tab) => (
@@ -107,7 +128,6 @@ export function TopBar() {
       </nav>
       <div className="topbar-tools">
         <SliceButtons />
-        <LanguageSelect />
         <DarkModeToggle />
       </div>
     </header>

@@ -41,6 +41,7 @@ export function StatusBar() {
       {health.data && (
         <span className="statusbar-version">
           {health.data.app} {health.data.version}
+          {health.data.commit && ` (${health.data.commit})`}
         </span>
       )}
     </footer>

@@ -5,6 +5,7 @@ import {
   useCurrentProject,
   useImportFiles,
   useLoadVolumes,
+  useFlattenFaces,
   useProject,
   useProjectOp,
   type ModelObject,
@@ -128,6 +129,7 @@ export function PlateArea({
   // whether to keep the pieces' height.
   const [instancesOf, setInstancesOf] = useState<number>();
   const [renaming, setRenaming] = useState<number>();
+  const [renamingPlate, setRenamingPlate] = useState<number>();
   const [splitting, setSplitting] = useState<number>();
   // The shape whose size the dialog asks for before it is added.
   const [sizing, setSizing] = useState<{
@@ -152,7 +154,7 @@ export function PlateArea({
   const dark = useDarkMode();
 
   const objects = useMemo(() => project.data?.objects ?? [], [project.data]);
-  const plates = project.data?.plates ?? [{ index: 0, offset: [0, 0] }];
+  const plates = project.data?.plates ?? [{ index: 0, name: '', offset: [0, 0] }];
   const busy = importFiles.isPending || loadVolumes.isPending || projectOp.isPending;
   // Objects the server no longer has drop out of the selection.
   const selected = [...selection].filter((o) => o < objects.length).sort((a, b) => a - b);
@@ -181,6 +183,9 @@ export function PlateArea({
   // GLGizmoFlatten::on_is_activable(): one whole instance; the others need a selection.
   const canGizmo = (g: Gizmo) => (g === 'flatten' ? selected.length === 1 : selected.length > 0);
   const shownGizmo = gizmo && canGizmo(gizmo) ? gizmo : undefined;
+  // Lay on face offers the faces of one object (GLGizmoFlatten::on_is_activable()).
+  const flattened = shownGizmo === 'flatten' && selected.length === 1 ? selected[0] : undefined;
+  const faces = useFlattenFaces(id, flattened, project.data?.revision, flattened !== undefined);
   const toggleGizmo = useCallback((g: Gizmo) => setGizmo((now) => (now === g ? undefined : g)), []);
 
   const onTransform = useCallback(
@@ -252,7 +257,8 @@ export function PlateArea({
       if (action === 'delete') {
         if (plates.length > 1)
           run({ op: 'plate.delete', plate: index }, () => setPlate(Math.max(0, index - 1)));
-      } else if (action === 'orient') run({ op: 'plate.orient', plate: index });
+      } else if (action === 'rename') setRenamingPlate(index);
+      else if (action === 'orient') run({ op: 'plate.orient', plate: index });
       else run({ op: 'plate.arrange', plate: index });
     },
     [plates.length, run, setPlate],
@@ -505,6 +511,8 @@ export function PlateArea({
         onContextMenu={onContextMenu}
         onPlateAction={onPlateAction}
         gizmo={shownGizmo}
+        flattenFaces={flattened !== undefined ? faces.data?.faces : undefined}
+        flattenObject={flattened}
         onTransform={onTransform}
       />
       <div className="canvas-left">
@@ -633,6 +641,14 @@ export function PlateArea({
           count={objects[instancesOf].instances.length}
           onSet={(count) => setInstances(instancesOf, count)}
           onClose={() => setInstancesOf(undefined)}
+        />
+      )}
+      {renamingPlate !== undefined && plates[renamingPlate] && (
+        <RenameDialog
+          plate
+          name={plates[renamingPlate].name ?? ''}
+          onRename={(name) => run({ op: 'plate.rename', plate: renamingPlate, name })}
+          onClose={() => setRenamingPlate(undefined)}
         />
       )}
       {renaming !== undefined && objects[renaming] && (

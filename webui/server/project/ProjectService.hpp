@@ -94,6 +94,9 @@ public:
     // A plate's layer codes; nothing when there is no such project.
     std::optional<CustomGCode::Info> custom_gcodes(const std::string& id, int plate) const;
     std::optional<std::string> name(const std::string& id) const;
+    // The faces Lay on face offers for an object (flatten_planes()): {"revision", "faces": [{"normal",
+    // "vertices"}]}, in object coordinates. Nothing when there is no such project or object.
+    std::optional<nlohmann::json> flatten_faces(const std::string& id, size_t object) const;
 
     // /api/v1/projects…
     void add_routes(HttpServer& server);

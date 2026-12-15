@@ -161,6 +161,32 @@ export function useSetCustomGcodes() {
   });
 }
 
+export type FlattenFace = components['schemas']['FlattenFace'];
+
+/**
+ * The faces Lay on face offers for an object, while `enabled`; asked again at each revision of the
+ * project, as a change of the object changes them.
+ */
+export function useFlattenFaces(
+  id: string | undefined,
+  object: number | undefined,
+  revision: number | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['flattenFaces', id ?? '', object ?? -1, revision ?? 0],
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/api/v1/projects/{id}/objects/{object}/faces', {
+          params: { path: { id: id!, object: object! } },
+          signal,
+        }),
+      ),
+    enabled: enabled && id !== undefined && object !== undefined,
+    staleTime: Infinity,
+  });
+}
+
 /** The latest slice of a plate (from 0). */
 export function useSliceResult(id: string | undefined, plate: number) {
   return useQuery({
@@ -177,8 +203,24 @@ export function useSliceResult(id: string | undefined, plate: number) {
 }
 
 /** Starts slicing a plate (from 0); resolves to the slice job's id. */
+/** The key of slice requests, by which any view sees one in flight (useIsMutating). */
+export const SLICE_PLATE = ['slicePlate'] as const;
+
+/**
+ * The project revision each plate ("<project>/<plate>") was last asked to slice at, by any view: the
+ * Preview, which slices a plate that shows no current slice, does not ask again for one the Slice button
+ * asked for before its job is known.
+ */
+export const useSliceRequests = create<{ revisions: Record<string, number> }>()(() => ({ revisions: {} }));
+
 export function useSlicePlate() {
   return useMutation({
+    mutationKey: SLICE_PLATE,
+    onMutate: ({ id, plate }) => {
+      const revision = queryClient.getQueryData<Project>(projectKey(id))?.revision;
+      if (revision !== undefined)
+        useSliceRequests.setState((s) => ({ revisions: { ...s.revisions, [`${id}/${plate}`]: revision } }));
+    },
     mutationFn: async ({ id, plate }: { id: string; plate: number }) =>
       (
         await unwrap(

@@ -11,7 +11,14 @@ add_executable(orca-server
     services/SchemaService.cpp
     services/SchemaService.hpp
     )
-target_include_directories(orca-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(orca-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/generated)
+# The commit /api/v1/health reports, read at each build (services/GitCommit.cmake).
+add_custom_target(orca_web_commit
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/WebCommit.h
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/services/GitCommit.cmake
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/WebCommit.h
+    VERBATIM)
+add_dependencies(orca-server orca_web_commit)
 target_link_libraries(orca-server PRIVATE orca_web_bambu orca_web_http orca_web_events orca_web_schema orca_web_presets orca_web_project orca_web_slicing libslic3r boost_libs nlohmann_json ${CMAKE_DL_LIBS})
 target_compile_definitions(orca-server PRIVATE
     ORCA_SOURCE_RESOURCES_DIR="${SLIC3R_RESOURCES_DIR}"

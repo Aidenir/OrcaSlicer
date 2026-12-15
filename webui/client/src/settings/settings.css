@@ -212,3 +212,21 @@
   max-width: 100%;
   min-height: 28px;
 }
+
+/* One row of tabs, labels only, across the sidebar's whole width; a language with longer labels
+   scrolls them sideways. */
+.settings-pages {
+  flex-wrap: nowrap;
+  gap: 0;
+  /* Out to the sidebar's edges, past the panel's 10 px padding. */
+  margin-inline: -10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.settings-page-tab {
+  flex: 1 0 auto;
+  justify-content: center;
+  padding: 0 5px;
+  white-space: nowrap;
+}

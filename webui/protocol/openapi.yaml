@@ -868,6 +868,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/objects/{object}/faces:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: object
+        in: path
+        required: true
+        description: The object's index, from 0.
+        schema:
+          type: integer
+          minimum: 0
+    get:
+      operationId: getFlattenFaces
+      summary: >
+        The faces Lay on face offers for the object, as its gizmo draws them (GLGizmoFlatten): the faces of
+        the object's convex hull it can rest on, largest first, each outline shrunk, rounded and raised a
+        little off its face. In object coordinates, without the instance's transformation.
+      responses:
+        "200":
+          description: The faces.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revision, faces]
+                properties:
+                  revision:
+                    description: The project's revision they were taken at.
+                    type: integer
+                  faces:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FlattenFace"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/projects/{id}/print-plan:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1204,6 +1240,18 @@ components:
         type: number
       minItems: 16
       maxItems: 16
+    FlattenFace:
+      type: object
+      required: [normal, vertices]
+      properties:
+        normal:
+          description: Outward, of unit length.
+          $ref: "#/components/schemas/Point3"
+        vertices:
+          description: The outline, convex, in order.
+          type: array
+          items:
+            $ref: "#/components/schemas/Point3"
     Point3:
       type: array
       items:
@@ -1234,11 +1282,14 @@ components:
           type: array
           items:
             type: object
-            required: [index, offset]
+            required: [index, offset, name]
             properties:
               index:
                 description: From 0.
                 type: integer
+              name:
+                description: The plate's name, empty when it has none.
+                type: string
               offset:
                 description: Where this plate lies from the first, in millimetres.
                 $ref: "#/components/schemas/Point2"
@@ -1881,6 +1932,7 @@ components:
         - $ref: "#/components/schemas/RenameVolumeOp"
         - $ref: "#/components/schemas/DeleteVolumeOp"
         - $ref: "#/components/schemas/AddPrimitiveOp"
+        - $ref: "#/components/schemas/RenamePlateOp"
       discriminator:
         propertyName: op
         mapping:
@@ -1907,6 +1959,7 @@ components:
           volume.rename: "#/components/schemas/RenameVolumeOp"
           volume.delete: "#/components/schemas/DeleteVolumeOp"
           volume.add_primitive: "#/components/schemas/AddPrimitiveOp"
+          plate.rename: "#/components/schemas/RenamePlateOp"
     DeleteObjectsOp:
       description: Delete.
       type: object
@@ -2143,6 +2196,20 @@ components:
         plate:
           type: integer
           minimum: 0
+    RenamePlateOp:
+      description: The plate name's edit icon (Edit Plate Name). An empty name clears it. The slices stay current.
+      type: object
+      required: [op, plate, name]
+      properties:
+        op:
+          type: string
+          enum: [plate.rename]
+        plate:
+          type: integer
+          minimum: 0
+        name:
+          type: string
+          maxLength: 250
     TransformInstancesOp:
       description: >
         A gizmo's drag, released: each instance's new transformation, as one undo step. Afterwards each instance
@@ -2370,7 +2437,7 @@ components:
           type: string
     Health:
       type: object
-      required: [status, app, version, build_id, api, config_options]
+      required: [status, app, version, build_id, commit, api, config_options]
       properties:
         status:
           type: string
@@ -2381,6 +2448,11 @@ components:
           description: The OrcaSlicer version the server was built from.
           type: string
         build_id:
+          type: string
+        commit:
+          description: >
+            The git commit the server was built from, its short hash, with "+" when the checkout had changes;
+            empty when it was not built from a git checkout.
           type: string
         api:
           type: string

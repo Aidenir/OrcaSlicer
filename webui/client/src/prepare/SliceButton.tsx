@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { gcodeUrl, useCurrentProject, useProject, useSlicePlate, useSliceResult } from '../api/projects';
+import { navigate } from '../app/routes';
 import { useT } from '../i18n/store';
 import { PrintDialog } from './PrintDialog';
 import { SplitButton } from './SplitButton';
@@ -45,6 +46,8 @@ export function SliceButtons() {
 
   const runSlice = async () => {
     if (id === undefined) return;
+    // Plater::priv::on_action_slice_plate(): the desktop shows the Preview while it slices.
+    navigate('preview');
     // The server slices one plate at a time; it queues the others.
     for (const index of sliceMode === 'all' ? plates : [plate]) await slice.mutateAsync({ id, plate: index });
   };

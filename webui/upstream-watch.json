@@ -200,6 +200,16 @@
             }
           ],
           "commit": "bf0ad47b9633f29fec4c5569dd42f532d4a3d192"
+        },
+        "src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp": {
+          "sha256": "c0547080f48db0a399dfa4514b2369e060140bedf5f21151ff80c1d7cbfa2142",
+          "regions": [
+            {
+              "from": "void GLGizmoFlatten::update_planes()",
+              "to": "}"
+            }
+          ],
+          "commit": "3ce96d3ef94b20284d9910c161b40026ac473c9e"
         }
       }
     },

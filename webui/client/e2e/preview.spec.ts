@@ -329,8 +329,11 @@ test('the G-code window follows the moves, and the tool marker shows once they l
   const last = Number(await move.getAttribute('aria-valuemax'));
   const full = await snapshot(page);
 
-  // At the last move: the G-code around the last move's line, without the tool position window.
+  // The G-code window is hidden until C shows it.
   const gcode = page.getByRole('region', { name: 'G-code' });
+  await expect(gcode).toHaveCount(0);
+  await page.keyboard.press('c');
+  // At the last move: the G-code around the last move's line, without the tool position window.
   const current = gcode.locator('[aria-current="true"]');
   await expect(current).toHaveCount(1);
   const lineAt = async () => Number(await current.locator('.gcode-number').textContent());
@@ -559,7 +562,11 @@ test('changing filament stores its colour and re-slices the selected layer', asy
   await page.goto('/preview');
   const slider = page.locator('.layer-slider');
   await expect(slider).toHaveAttribute('data-higher', '99');
-  await page.keyboard.press('Shift+ArrowDown');
+  // Shift+Down goes 5 layers down once the slider takes keys, which can be just after it shows.
+  await expect(async () => {
+    if ((await slider.getAttribute('data-higher')) === '99') await page.keyboard.press('Shift+ArrowDown');
+    await expect(slider).toHaveAttribute('data-higher', '94', { timeout: 500 });
+  }).toPass();
   await slider.getByRole('button', { name: 'Add' }).click();
   await page.getByRole('menuitem', { name: 'Change Filament' }).hover();
   await page.getByRole('menuitem', { name: 'Filament 2' }).click();

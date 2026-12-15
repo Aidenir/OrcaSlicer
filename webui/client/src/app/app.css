@@ -37,6 +37,21 @@ body {
   display: grid;
   place-items: center;
   width: 44px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.topbar-logo:hover,
+.topbar-logo[aria-expanded='true'] {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.topbar-logo:focus-visible {
+  outline: 2px solid var(--orca-topbar-text);
+  outline-offset: -3px;
 }
 
 .topbar-tabs {
@@ -69,8 +84,7 @@ body {
 }
 
 .topbar-tab:focus-visible,
-.topbar-icon-button:focus-visible,
-.topbar-select:focus-visible {
+.topbar-icon-button:focus-visible {
   outline: 2px solid var(--orca-topbar-text);
   outline-offset: -3px;
 }
@@ -81,21 +95,6 @@ body {
   gap: 6px;
   margin-left: auto;
   padding-right: 8px;
-}
-
-.topbar-select {
-  height: 26px;
-  padding: 0 6px;
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 1px solid rgb(255 255 255 / 0.25);
-  border-radius: 4px;
-}
-
-.topbar-select option {
-  color: var(--orca-text);
-  background: var(--orca-window-bg);
 }
 
 .topbar-icon-button {

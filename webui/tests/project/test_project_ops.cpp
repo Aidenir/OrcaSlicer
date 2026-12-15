@@ -282,7 +282,8 @@ TEST_CASE("New ops are parsed, and malformed ones refused", "[ProjectOps]")
     CHECK(Web::parse_op(json{{"op", "plate.add"}}, error));
     for (const json& bad : {json{{"op", "object.set_instances"}, {"object", 0}}, json{{"op", "object.split"}, {"object", 0}, {"keep_z", 1}},
                             json{{"op", "object.printable"}, {"objects", {0}}}, json{{"op", "object.auto_drop"}, {"objects", {0}}, {"auto_drop", "yes"}},
-                            json{{"op", "object.rename"}, {"object", 0}}, json{{"op", "plate.delete"}}}) {
+                            json{{"op", "object.rename"}, {"object", 0}}, json{{"op", "plate.delete"}},
+                            json{{"op", "plate.rename"}, {"plate", 0}}}) {
         error.clear();
         INFO(bad.dump());
         CHECK_FALSE(Web::parse_op(bad, error));
@@ -412,6 +413,30 @@ TEST_CASE("Deleting a plate moves the plates after it up and its objects off the
     CHECK(after["objects"][0]["instances"][0]["plate"] == -1);
     CHECK(after["objects"][1]["instances"][0]["plate"] == 0);
     CHECK(apply(server, id, {{"op", "plate.delete"}, {"plate", 0}}) == OpStatus::Refused);
+}
+
+TEST_CASE("Plates are renamed, follow a deleted plate's, and undo; the slices stay current", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    std::string       error;
+    REQUIRE(apply(server, id, {{"op", "plate.add"}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["plates"][1]["name"] == "");
+    CHECK(apply(server, id, {{"op", "plate.rename"}, {"plate", 2}, {"name", "x"}}) == OpStatus::Refused);
+
+    const auto model_revision = server.projects.model_revision(id);
+    CHECK(apply(server, id, {{"op", "plate.rename"}, {"plate", 1}, {"name", "Second"}}) == OpStatus::Changed);
+    CHECK(apply(server, id, {{"op", "plate.rename"}, {"plate", 1}, {"name", "Second"}}) == OpStatus::Unchanged);
+    CHECK(server.projects.model_revision(id) == model_revision);
+    json now = scene(server, id);
+    CHECK(now["plates"][1]["name"] == "Second");
+    CHECK(now["undo"] == "Rename Plate");
+
+    CHECK(apply(server, id, {{"op", "plate.delete"}, {"plate", 0}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["plates"][0]["name"] == "Second");
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK(scene(server, id)["plates"][1]["name"] == "");
 }
 
 namespace {
@@ -645,4 +670,23 @@ TEST_CASE("Add Part puts a primitive at the front left corner of the instance, o
     CHECK_FALSE(Web::parse_op(json{{"op", "volume.add_primitive"}, {"object", 0}, {"type", "text"}, {"shape", "cube"}, {"name", "S"}}, error));
     CHECK_FALSE(Web::parse_op(json{{"op", "volume.add_primitive"}, {"object", 0}, {"type", "part"}, {"shape", "slab"}, {"name", "S"}}, error));
     CHECK(object.volumes.size() == 5);
+}
+
+TEST_CASE("Lay on face offers the faces of the object's hull, largest first, off the faces", "[ProjectOps]")
+{
+    Server            server;
+    const std::string id = server.import("20mm_cube.obj");
+    CHECK_FALSE(server.projects.flatten_faces(id, 1));
+    const auto faces = server.projects.flatten_faces(id, 0);
+    REQUIRE(faces);
+    REQUIRE((*faces)["faces"].size() == 6);
+    for (const json& face : (*faces)["faces"]) {
+        const Vec3d normal(face["normal"][0].get<double>(), face["normal"][1].get<double>(), face["normal"][2].get<double>());
+        CHECK(normal.norm() == Approx(1.));
+        REQUIRE(face["vertices"].size() > 4);
+        // Each outline lies on its face of the cube (±10 mm about its middle), a tenth of a millimetre out.
+        const auto& v = face["vertices"][0];
+        const Vec3d point(v[0].get<double>(), v[1].get<double>(), v[2].get<double>());
+        CHECK(point.dot(normal) == Approx(10.1).margin(0.01));
+    }
 }

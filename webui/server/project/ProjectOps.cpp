@@ -887,6 +887,17 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
         DeletePlate op;
         if (read_int(body, "plate", op.plate, true, error))
             return op;
+    } else if (name == "plate.rename") {
+        RenamePlate op;
+        const auto pname = body.find("name");
+        if (!read_int(body, "plate", op.plate, true, error))
+            ;
+        else if (pname == body.end() || !pname->is_string())
+            error = "\"name\" is the plate's new name.";
+        else {
+            op.name = pname->get<std::string>();
+            return op;
+        }
     } else {
         error = "Unknown op \"" + name + "\".";
     }
@@ -924,6 +935,11 @@ OpResult apply_op(const ProjectOp& op, Model& model, int& plates, const DynamicP
         OpResult operator()(const RenameVolume& op) { return rename_volume(op, model, error); }
         OpResult operator()(const DeleteVolume& op) { return delete_part(op, model, error); }
         OpResult operator()(const AddPrimitive& op) { return add_primitive_volume(op, model, config, error); }
+        OpResult operator()(const RenamePlate&)
+        {
+            error = "Plate names are the project's: ProjectService renames plates.";
+            return OpResult::Refused;
+        }
     };
     return std::visit(Visitor{model, plates, config, error}, op);
 }
@@ -951,6 +967,7 @@ std::string op_name(const ProjectOp& op)
         std::string operator()(const RenameObject&) const { return "Rename"; }
         std::string operator()(const AddPlate&) const { return "add partplate"; }
         std::string operator()(const DeletePlate&) const { return "delete partplate"; }
+        std::string operator()(const RenamePlate&) const { return "Rename Plate"; }
         std::string operator()(const TransformInstances& op) const
         {
             switch (op.kind) {

@@ -5,6 +5,7 @@ const HEALTH = {
   app: 'OrcaSlicer',
   version: '2.6.0-dev',
   build_id: 'test',
+  commit: '1a2b3c4d5e',
   api: 'v1',
   config_options: 1200,
 };
@@ -21,7 +22,7 @@ test.describe('shell', () => {
     await page.goto('/');
     await expect(page.getByRole('link', { name: 'Prepare' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('status')).toHaveText('Online');
-    await expect(page.getByText('OrcaSlicer 2.6.0-dev')).toBeVisible();
+    await expect(page.getByText('OrcaSlicer 2.6.0-dev (1a2b3c4d5e)')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
 
@@ -43,15 +44,27 @@ test.describe('shell', () => {
   test('switches language and remembers it', async ({ page }) => {
     await serverUp(page);
     await page.goto('/');
-    const language = page.getByRole('combobox', { name: 'Language' });
-    await expect(language).toHaveValue('en');
-    await language.selectOption({ label: 'Deutsch' });
+    // The logo opens the app's menu, which holds the languages.
+    const logo = page.getByRole('button', { name: 'OrcaSlicer' });
+    await logo.click();
+    await page.getByRole('menuitem', { name: 'Language' }).click();
+    const languages = page.getByRole('menu', { name: 'Language' });
+    await expect(languages.getByRole('menuitemcheckbox', { name: 'English' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await languages.getByRole('menuitemcheckbox', { name: 'Deutsch' }).click();
     await expect(page.getByRole('link', { name: 'Vorbereiten' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
 
     await page.reload();
     await expect(page.getByRole('link', { name: 'Vorbereiten' })).toBeVisible();
-    await page.getByRole('combobox', { name: 'Sprache' }).selectOption({ label: '日本語' });
+    await logo.click();
+    await page.getByRole('menuitem', { name: 'Sprache' }).click();
+    await page
+      .getByRole('menu', { name: 'Sprache' })
+      .getByRole('menuitemcheckbox', { name: '日本語' })
+      .click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
     await expect(page.getByRole('link', { name: 'Prepare' })).toHaveCount(0);
   });

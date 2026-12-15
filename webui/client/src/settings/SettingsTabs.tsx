@@ -122,7 +122,6 @@ export function SettingsTabs({ type, mode, label }: Props) {
       )}
       <div className="settings-pages" role="tablist" aria-label={label}>
         {pages.map((p) => {
-          const icon = layoutIcon(p.icon);
           return (
             <button
               key={p.id}
@@ -132,8 +131,7 @@ export function SettingsTabs({ type, mode, label }: Props) {
               className="settings-page-tab"
               onClick={() => (query ? setResult(p.id) : setSelected(p.id))}
             >
-              {icon && <Icon name={icon} size={16} />}
-              <span>{p.title}</span>
+              {p.title}
             </button>
           );
         })}

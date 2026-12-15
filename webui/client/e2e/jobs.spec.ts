@@ -5,6 +5,7 @@ const HEALTH = {
   app: 'OrcaSlicer',
   version: '2.6.0-dev',
   build_id: 'test',
+  commit: '1a2b3c4d5e',
   api: 'v1',
   config_options: 1200,
 };

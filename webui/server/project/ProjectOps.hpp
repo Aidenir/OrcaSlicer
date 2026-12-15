@@ -128,6 +128,13 @@ struct DeletePlate
 {
     int plate = 0;
 };
+// "plate.rename": the plate name's edit icon (Plater::rename_plate()); an empty name clears it. The
+// names are the project's, not the Model's: ProjectService applies this op.
+struct RenamePlate
+{
+    int         plate = 0;
+    std::string name;
+};
 
 // "instances.transform": a gizmo's drag, released (GLCanvas3D::do_move(), do_rotate(), do_scale()):
 // each instance's new matrix, then each settles as the gizmo's kind does.
@@ -188,7 +195,7 @@ struct AddPrimitive
 using ProjectOp = std::variant<DeleteObjects, CloneObjects, CenterObjects, DropObjects, MirrorObjects, TransformInstance,
                                ArrangeObjects, MoveToPlate, OrientObjects, SetInstances, SplitObject, SetPrintable, SetAutoDrop,
                                RenameObject, AddPlate, DeletePlate, TransformInstances, SetObjectFilament, SetVolumeFilament,
-                               RenameVolume, DeleteVolume, AddPrimitive>;
+                               RenameVolume, DeleteVolume, AddPrimitive, RenamePlate>;
 
 // The undo step an op makes, named as the desktop names its snapshot.
 std::string op_name(const ProjectOp& op);

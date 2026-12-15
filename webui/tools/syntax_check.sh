@@ -22,6 +22,7 @@ cat > "$GEN/libslic3r_version.h" <<'EOF'
 #define BBL_INTERNAL_TESTING 0
 #define ORCA_CHECK_GCODE_PLACEHOLDERS 0
 EOF
+printf '#pragma once\n#define ORCA_WEB_COMMIT "x"\n' > "$GEN/WebCommit.h"
 
 status=0
 for f in "$@"; do

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 
-import type { ModelObject, Project } from '../api/projects';
+import type { FlattenFace, ModelObject, Project } from '../api/projects';
 import { CameraRig } from '../scene/camera';
 import { buildPlates, disposeChildren, SCENE_COLORS, type Bed, type PlateAction } from '../scene/plates';
 import { geometry } from '../scene/geometry';
@@ -170,6 +170,43 @@ export class SceneView {
   private gizmo: Gizmo | undefined;
   private drawn: DrawnInstance[] = [];
   private selection: ReadonlySet<number> = new Set();
+  /** The faces Lay on face offers, of the one selected object. */
+  private faces: { object: number; faces: readonly FlattenFace[] } | undefined;
+  private hoveredFace: { instance: number; face: number } | undefined;
+  // GLGizmoBase::FLATTEN_COLOR and FLATTEN_HOVER_COLOR
+  private readonly faceMaterial = new THREE.MeshBasicMaterial({
+    color: new THREE.Color().setRGB(0.96, 0.93, 0.93, THREE.SRGBColorSpace),
+    transparent: true,
+    opacity: 0.5,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  private readonly faceHoverMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.75,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  /**
+   * A left drag on an object, moving the objects along the bed at the height it was taken at
+   * (GLCanvas3D::on_mouse()'s m_mouse.drag): the selection when the object is in it, else the object.
+   */
+  private moving:
+    | {
+        objects: ReadonlySet<number>;
+        plane: THREE.Plane;
+        start: THREE.Vector3;
+        delta: THREE.Matrix4;
+        moved: boolean;
+      }
+    | undefined;
+  /** The selection's box, marked at its corners (Selection::render_bounding_box). */
+  private readonly corners = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    // Over everything, as the desktop draws them: last, without the depth test.
+    new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }),
+  );
   /** The pivot's matrix when the drag started. */
   private pivotStart = new THREE.Matrix4();
   private platesArgs: [Bed, Project['plates'], number, string, boolean] | undefined;
@@ -204,13 +241,20 @@ export class SceneView {
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(-0.4, -0.8, 1);
     this.scene.add(sun);
-    this.scene.add(this.plates, this.objects);
+    this.corners.renderOrder = 10;
+    this.scene.add(this.plates, this.objects, this.corners);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', this.pointerDown);
     canvas.addEventListener('pointerup', this.pointerUp);
     canvas.addEventListener('pointermove', this.pointerMove);
-    canvas.addEventListener('pointercancel', this.cancelLongPress);
+    canvas.addEventListener('pointercancel', () => {
+      this.cancelLongPress();
+      if (!this.moving) return;
+      this.moving = undefined;
+      this.rig.controls.enabled = true;
+      this.cancelPreview();
+    });
     canvas.addEventListener('pointerleave', this.pointerLeave);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('dblclick', (e) => {
@@ -324,13 +368,48 @@ export class SceneView {
       });
     });
     this.placeGizmo();
+    this.placeCorners();
+    this.buildFaces();
+    // The selection changed under a drag that took an object outside it.
+    if (this.moving?.moved) this.applyMove();
     this.render();
+  }
+
+  /**
+   * Marks the corners of the selected instances' box with lines a fifth of its size along each
+   * axis, as the desktop marks the selection; `delta` is a drag's move so far.
+   */
+  private placeCorners(delta?: THREE.Matrix4, objects: ReadonlySet<number> = this.selection) {
+    const box = new THREE.Box3();
+    for (const d of this.drawn)
+      if (objects.has(d.object)) box.union(delta ? d.bbox.clone().applyMatrix4(delta) : d.bbox);
+    this.corners.visible = !box.isEmpty();
+    if (box.isEmpty()) return;
+    const size = box.getSize(new THREE.Vector3()).multiplyScalar(0.2);
+    const points: number[] = [];
+    for (const x of [0, 1])
+      for (const y of [0, 1])
+        for (const z of [0, 1]) {
+          const c = new THREE.Vector3(
+            x ? box.max.x : box.min.x,
+            y ? box.max.y : box.min.y,
+            z ? box.max.z : box.min.z,
+          );
+          const towards = new THREE.Vector3(x ? -size.x : size.x, y ? -size.y : size.y, z ? -size.z : size.z);
+          for (let axis = 0; axis < 3; ++axis) {
+            const end = c.clone().setComponent(axis, c.getComponent(axis) + towards.getComponent(axis));
+            points.push(...c.toArray(), ...end.toArray());
+          }
+        }
+    this.corners.geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    this.corners.geometry.computeBoundingSphere();
   }
 
   /** Shows a gizmo on the selection, or none. */
   setGizmo(gizmo: Gizmo | undefined): void {
     this.gizmo = gizmo;
     this.placeGizmo();
+    this.buildFaces();
     this.render();
   }
 
@@ -360,6 +439,7 @@ export class SceneView {
   cancelPreview(): void {
     for (const d of this.drawn) d.group.matrix.copy(d.transform);
     this.placeGizmo();
+    this.placeCorners();
     this.render();
   }
 
@@ -374,6 +454,16 @@ export class SceneView {
     const delta = this.delta();
     for (const d of this.drawn)
       if (this.selection.has(d.object)) d.group.matrix.copy(delta.clone().multiply(d.transform));
+    this.placeCorners(delta);
+    this.render();
+  }
+
+  /** The dragged objects follow the pointer in place, until the server's answer replaces them. */
+  private applyMove() {
+    const { objects, delta } = this.moving!;
+    for (const d of this.drawn)
+      if (objects.has(d.object)) d.group.matrix.copy(delta.clone().multiply(d.transform));
+    this.placeCorners(delta, objects);
     this.render();
   }
 
@@ -394,9 +484,74 @@ export class SceneView {
   }
 
   /**
-   * Lay on face: turns the instance so that the face under the pointer lies on the bed, about the
-   * middle of the instance (GLGizmoFlatten, which offers the faces of its convex hull; here any face
-   * of the mesh). Returns whether a selected object's face was hit.
+   * Shows the faces Lay on face offers for `object` on each of its instances (GLGizmoFlatten), or none.
+   * The faces are in object coordinates.
+   */
+  setFlattenFaces(object: number | undefined, faces: readonly FlattenFace[] | undefined): void {
+    this.faces = object !== undefined && faces ? { object, faces } : undefined;
+    this.hoveredFace = undefined;
+    this.buildFaces();
+    this.render();
+  }
+
+  private buildFaces() {
+    for (const d of this.drawn)
+      for (const child of [...d.group.children])
+        if (child.userData.face !== undefined) {
+          d.group.remove(child);
+          (child as THREE.Mesh).geometry.dispose();
+        }
+    const shown = this.faces;
+    if (!shown || this.gizmo !== 'flatten') return;
+    for (const d of this.drawn) {
+      if (d.object !== shown.object) continue;
+      shown.faces.forEach((face, index) => {
+        // The outline is convex and in order: a triangle fan.
+        const points = face.vertices.map((v) => new THREE.Vector3(...(v as [number, number, number])));
+        const positions: number[] = [];
+        for (let i = 1; i + 1 < points.length; ++i)
+          positions.push(...points[0]!.toArray(), ...points[i]!.toArray(), ...points[i + 1]!.toArray());
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        const mesh = new THREE.Mesh(geometry, this.faceMaterial);
+        mesh.userData.object = d.object;
+        mesh.userData.instance = d.instance;
+        mesh.userData.face = index;
+        mesh.userData.ownGeometry = true;
+        mesh.renderOrder = 1;
+        d.group.add(mesh);
+      });
+    }
+    this.lightFace();
+  }
+
+  /** The face under the mouse in the hover colour, the others in the plain one. */
+  private lightFace() {
+    for (const d of this.drawn)
+      for (const child of d.group.children)
+        if (child.userData.face !== undefined)
+          (child as THREE.Mesh).material =
+            this.hoveredFace?.instance === d.instance &&
+            d.object === this.faces?.object &&
+            this.hoveredFace.face === child.userData.face
+              ? this.faceHoverMaterial
+              : this.faceMaterial;
+  }
+
+  /** The offered face under the pointer, if any. */
+  private faceAt(e: { clientX: number; clientY: number }) {
+    if (!this.faces) return undefined;
+    this.objects.updateMatrixWorld(true);
+    const hit = this.raycaster(e).intersectObjects(this.objects.children, true)[0];
+    return hit?.object.userData.face !== undefined
+      ? { instance: hit.object.userData.instance as number, face: hit.object.userData.face as number }
+      : undefined;
+  }
+
+  /**
+   * Lay on face: turns the instance so that the face clicked lies on the bed (GLGizmoFlatten's
+   * mouse click, Selection::flattening_rotate()); the server then drops it onto the bed. Without the
+   * offered faces, any face of the mesh. Returns whether a selected object's face was hit.
    */
   private flatten(e: { clientX: number; clientY: number }): boolean {
     this.objects.updateMatrixWorld(true);
@@ -406,19 +561,45 @@ export class SceneView {
       (d) => d.object === hit.object.userData.object && d.instance === hit.object.userData.instance,
     );
     if (!drawn) return false;
-    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
-    const turn = new THREE.Matrix4().makeRotationFromQuaternion(
-      new THREE.Quaternion().setFromUnitVectors(normal, new THREE.Vector3(0, 0, -1)),
-    );
-    const centre = drawn.bbox.getCenter(new THREE.Vector3());
-    const about = new THREE.Matrix4()
-      .makeTranslation(centre.x, centre.y, centre.z)
-      .multiply(turn)
-      .multiply(new THREE.Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
+    const offered = this.faces?.faces[hit.object.userData.face as number];
+    // The face's normal in object coordinates: the mesh's normal through its volume's matrix.
+    const normal = offered
+      ? new THREE.Vector3(...(offered.normal as [number, number, number]))
+      : hit.face.normal.clone().transformDirection(hit.object.matrix);
+    if (!offered && this.faces) return true;
+    // lay_on_face_rotation(): the normal through the instance's matrix without its offset, turned to
+    // point down; one pointing straight up turns over about X.
+    const offset = new THREE.Vector3().setFromMatrixPosition(drawn.transform);
+    const linear = drawn.transform.clone().setPosition(0, 0, 0);
+    const turned = normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(linear)).normalize();
+    const down = new THREE.Vector3(0, 0, -1);
+    const rotation =
+      turned.dot(down) < -1 + 1e-9
+        ? new THREE.Matrix4().makeRotationX(Math.PI)
+        : new THREE.Matrix4().makeRotationFromQuaternion(
+            new THREE.Quaternion().setFromUnitVectors(turned, down),
+          );
+    const matrix = new THREE.Matrix4()
+      .makeTranslation(offset.x, offset.y, offset.z)
+      .multiply(rotation)
+      .multiply(linear);
     this.onTransform('flatten', [
-      { object: drawn.object, instance: drawn.instance, matrix: about.multiply(drawn.transform).toArray() },
+      { object: drawn.object, instance: drawn.instance, matrix: matrix.toArray() },
     ]);
     return true;
+  }
+
+  /** Where the current plate's name is on the canvas, in CSS pixels, for tests. */
+  plateNameAt(): [number, number] | undefined {
+    this.plates.updateMatrixWorld(true);
+    let name: THREE.Object3D | undefined;
+    this.plates.traverse((node) => {
+      if (node.userData.plateAction === 'rename' && node.userData.sharedMap === undefined) name = node;
+    });
+    if (!name) return undefined;
+    const p = new THREE.Vector3().setFromMatrixPosition(name.matrixWorld).project(this.rig.camera);
+    const { clientWidth: w, clientHeight: h } = this.host;
+    return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h];
   }
 
   /** Where the gizmo's middle is on the canvas, in CSS pixels, for tests. */
@@ -504,6 +685,22 @@ export class SceneView {
         ? { x: e.clientX, y: e.clientY, button: e.button }
         : undefined;
     if (!this.down) return;
+    if (e.button === 0 && !(e.ctrlKey || e.shiftKey || e.metaKey)) {
+      this.objects.updateMatrixWorld(true);
+      const hit = this.raycaster(e).intersectObjects(this.objects.children, true)[0];
+      const object = hit?.object.userData.object as number | undefined;
+      if (hit && object !== undefined) {
+        this.moving = {
+          objects: this.selection.has(object) ? new Set(this.selection) : new Set([object]),
+          plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -hit.point.z),
+          start: hit.point.clone(),
+          delta: new THREE.Matrix4(),
+          moved: false,
+        };
+        // The camera heard the press first; it must not turn the view as well.
+        this.rig.controls.enabled = false;
+      }
+    }
     // A finger has no right button: resting it opens the context menu.
     if (e.pointerType !== 'mouse' && e.button === 0) {
       const at = { clientX: e.clientX, clientY: e.clientY, ctrlKey: false, shiftKey: false, metaKey: false };
@@ -518,8 +715,32 @@ export class SceneView {
   private readonly pointerMove = (e: PointerEvent) => {
     const down = this.down;
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD) this.cancelLongPress();
+    const moving = this.moving;
+    if (moving && down) {
+      if (!moving.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= DRAG_THRESHOLD) return;
+      if (!moving.moved) {
+        moving.moved = true;
+        // Dragging an object outside the selection selects it, as a click would.
+        const [first] = moving.objects;
+        if (moving.objects.size === 1 && first !== undefined && !this.selection.has(first))
+          this.onPick({ object: first, plate: undefined, additive: false });
+      }
+      const at = this.raycaster(e).ray.intersectPlane(moving.plane, new THREE.Vector3());
+      if (!at) return;
+      moving.delta.makeTranslation(at.x - moving.start.x, at.y - moving.start.y, 0);
+      this.applyMove();
+      return;
+    }
     // A plate's button lights up under a mouse that is not dragging, as on the desktop.
     if (e.pointerType !== 'mouse' || e.buttons !== 0) return;
+    if (this.gizmo === 'flatten') {
+      const face = this.faceAt(e);
+      if (face?.instance !== this.hoveredFace?.instance || face?.face !== this.hoveredFace?.face) {
+        this.hoveredFace = face;
+        this.lightFace();
+        this.render();
+      }
+    }
     const hovered = this.plateButton(e);
     if (hovered?.plate === this.hovered?.plate && hovered?.action === this.hovered?.action) return;
     this.hovered = hovered;
@@ -542,6 +763,25 @@ export class SceneView {
     this.cancelLongPress();
     const down = this.down;
     this.down = undefined;
+    const moving = this.moving;
+    this.moving = undefined;
+    if (moving) {
+      this.rig.controls.enabled = true;
+      if (moving.moved) {
+        if (!moving.delta.equals(new THREE.Matrix4()))
+          this.onTransform(
+            'move',
+            this.drawn
+              .filter((d) => moving.objects.has(d.object))
+              .map((d) => ({
+                object: d.object,
+                instance: d.instance,
+                matrix: moving.delta.clone().multiply(d.transform).toArray(),
+              })),
+          );
+        return;
+      }
+    }
     // A drag turns or pans the camera.
     if (
       !down ||

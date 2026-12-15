@@ -42,7 +42,7 @@ const ICON_GAP_TOP = 3;
 const ICON_GAP_Y = 5;
 
 /** The buttons the desktop draws beside each plate, by their slot from its back right corner. */
-export type PlateAction = 'delete' | 'orient' | 'arrange';
+export type PlateAction = 'delete' | 'orient' | 'arrange' | 'rename';
 export const PLATE_ICONS: readonly { action: PlateAction; slot: number; icon: string }[] = [
   // PartPlate::render_icons(): slot 3 is the lock, 4 the plate's settings, 5 "move to front".
   { action: 'delete', slot: 0, icon: 'plate_close' },
@@ -95,7 +95,7 @@ export function disposeChildren(group: THREE.Group) {
       const materials = Array.isArray(n.material) ? n.material : n.material ? [n.material] : [];
       for (const m of materials) {
         // The plate icons' textures are shared, kept for the next build.
-        if (!node.userData.plateAction) (m as THREE.MeshBasicMaterial).map?.dispose();
+        if (!node.userData.sharedMap) (m as THREE.MeshBasicMaterial).map?.dispose();
         m.dispose();
       }
     });
@@ -146,6 +146,7 @@ export function buildPlates(
   bed: Bed,
   plates: Project['plates'],
   current: number,
+  /** The name of a plate that has none. */
   name: string,
   dark: boolean,
   /** Draw the buttons beside each plate (the Prepare view); `onIcon` renders again once one loads. */
@@ -222,14 +223,42 @@ export function buildPlates(
           }),
         );
         button.userData.ownGeometry = true;
+        button.userData.sharedMap = true;
         button.userData.plateAction = action;
         button.userData.plate = plate.index;
         const top = maxY - (slot * (size + ICON_GAP_Y * factor) + ICON_GAP_TOP * factor);
         button.position.set(maxX + ICON_GAP_LEFT * factor + size / 2, top - size / 2, 0.02);
         group.add(button);
       }
-    // PartPlate::generate_plate_name_texture(): the name along the back left edge
-    if (selected) group.add(bedText(name, minX, maxY + TEXT_OFFSET_Y * factor, NAME_SIZE * factor));
+    // PartPlate::generate_plate_name_texture(): the name along the back left edge, and in the Prepare
+    // view its edit icon after it (calc_vertex_for_plate_name_edit_icon()); either renames the plate.
+    if (selected) {
+      const y = maxY + TEXT_OFFSET_Y * factor;
+      const height = NAME_SIZE * factor;
+      const text = bedText(plate.name || name, minX, y, height);
+      group.add(text);
+      if (icons) {
+        text.userData.plate = plate.index;
+        text.userData.plateAction = 'rename';
+        const hover = icons.hovered?.plate === plate.index && icons.hovered.action === 'rename';
+        const file = `plate_name_edit${hover ? '_hover' : ''}${dark ? '_dark' : ''}`;
+        const edit = new THREE.Mesh(
+          new THREE.PlaneGeometry(height, height),
+          new THREE.MeshBasicMaterial({
+            map: plateIconTexture(file, icons.onIcon),
+            transparent: true,
+            depthWrite: false,
+          }),
+        );
+        edit.userData.ownGeometry = true;
+        edit.userData.sharedMap = true;
+        edit.userData.plateAction = 'rename';
+        edit.userData.plate = plate.index;
+        const width = (text.geometry as THREE.PlaneGeometry).parameters.width;
+        edit.position.set(minX + width + height / 2, y + height / 2, 0.02);
+        group.add(edit);
+      }
+    }
     const outline = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints(bed.area.map(([x, y]) => new THREE.Vector3(x, y, 0.01))),
       new THREE.LineBasicMaterial({ color: colors.outline }),

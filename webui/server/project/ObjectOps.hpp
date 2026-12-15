@@ -32,6 +32,16 @@ bool can_drop(const ModelObject& object, size_t instance);
 // Moves the instance down or up onto the bed (Selection::drop()).
 void drop_instance(ModelObject& object, size_t instance);
 
+// A face Lay on face offers, as its gizmo draws it (GLGizmoFlatten::update_planes()): the outline of
+// a face of the object's convex hull, shrunk and rounded, a little off the face; in object coordinates.
+struct FlattenPlane
+{
+    Vec3d    normal;   // outward
+    Pointf3s vertices; // convex, in order
+};
+// The faces Lay on face offers for the object, largest first, measured on its first instance.
+std::vector<FlattenPlane> flatten_planes(const ModelObject& object);
+
 // Mirrors an instance along a world axis (0 = X, 1 = Y, 2 = Z) about the centre of its bounding box,
 // then settles it (Selection::mirror(), GLCanvas3D::mirror_selection()).
 void mirror_instance(ModelObject& object, size_t instance, int axis);

@@ -107,34 +107,40 @@ export function InstancesDialog({
   );
 }
 
-/** Rename, which the desktop does in the object list's cell. */
+/**
+ * Rename, which the desktop does in the object list's cell; with `plate`, the plate name's Edit Plate
+ * Name dialog (PlateNameEditDialog), which takes any name up to 250 characters, none included.
+ */
 export function RenameDialog({
   name,
+  plate,
   onRename,
   onClose,
 }: {
-  /** The object's name now. */
+  /** The name now. */
   name: string;
+  plate?: boolean;
   onRename(name: string): void;
   onClose(): void;
 }) {
   const { t } = useT();
   const [value, setValue] = useState(name);
   const id = useId();
-  const illegal = ILLEGAL.test(value);
+  const illegal = !plate && ILLEGAL.test(value);
   return (
     <Dialog
-      title={t('Rename')}
-      valid={value.trim() !== '' && !illegal}
+      title={plate ? t('Edit Plate Name') : t('Rename')}
+      valid={(plate || value.trim() !== '') && !illegal}
       onOk={() => onRename(value.trim())}
       onClose={onClose}
     >
       <div className="clone-dialog-body rename-dialog-body">
-        <label htmlFor={id}>{t('Name')}</label>
+        <label htmlFor={id}>{plate ? t('Plate name') : t('Name')}</label>
         <input
           id={id}
           type="text"
           value={value}
+          maxLength={plate ? 250 : undefined}
           autoFocus
           aria-invalid={illegal || undefined}
           onChange={(e) => setValue(e.target.value)}

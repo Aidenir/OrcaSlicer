@@ -30,6 +30,7 @@
 #include <boost/nowide/fstream.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <map>
@@ -83,6 +84,7 @@ struct Snapshot
     int         plates = 1;
     Model       model;
     std::map<int, ModelConfig> plate_settings;
+    std::map<int, std::string> plate_names;
 };
 
 // The desktop keeps undo steps up to a memory limit; here a number of them.
@@ -97,12 +99,13 @@ struct ProjectService::Project
     int         plates         = 1;
     Model       model;
     std::map<int, ModelConfig> plate_settings;
+    std::map<int, std::string> plate_names; // PartPlate::m_name, of the plates that have one
     // The mesh blob of each mesh the model holds, by mesh; holding the mesh keeps its address unique.
     std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
     std::vector<Snapshot> undo, redo; // the oldest first
     std::mutex mutex; // all of the above but id
 
-    Snapshot snapshot(std::string step) const { return {std::move(step), name, plates, model, plate_settings}; }
+    Snapshot snapshot(std::string step) const { return {std::move(step), name, plates, model, plate_settings, plate_names}; }
     // A change was made from `before`: it becomes an undo step, and what was undone can no longer be redone.
     void push_undo(Snapshot before)
     {
@@ -117,6 +120,7 @@ struct ProjectService::Project
         plates = to.plates;
         model  = std::move(to.model);
         plate_settings = std::move(to.plate_settings);
+        plate_names    = std::move(to.plate_names);
     }
 };
 
@@ -560,7 +564,9 @@ std::optional<json> ProjectService::scene(const std::string& id) const
     for (int i = 0; i < layout.count; ++i) {
         const Vec2d offset = layout.offset(i);
         const auto codes = project->model.plates_custom_gcodes.find(i);
+        const auto named = project->plate_names.find(i);
         plates.push_back({{"index", i},
+                          {"name", named == project->plate_names.end() ? std::string() : named->second},
                           {"offset", {offset.x(), offset.y()}},
                           {"custom_gcodes", custom_gcodes_json(codes == project->model.plates_custom_gcodes.end() ? CustomGCode::Info() : codes->second)}});
     }
@@ -610,6 +616,12 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         }
     }
 
+    // How long each step took, in the log: a slow import says whether reading the file (libslic3r's
+    // repair and convex hull) or placing it took the time.
+    const auto started = std::chrono::steady_clock::now();
+    const auto seconds = [](std::chrono::steady_clock::time_point from) {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+    };
     Model                      loaded;
     PlateDataPtrs              plate_data;
     std::vector<Preset*>       project_presets;
@@ -628,6 +640,10 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         return false;
     }
     const int file_plates = int(plate_data.size());
+    std::map<int, std::string> file_plate_names;
+    for (const PlateData* data : plate_data)
+        if (data && !data->plate_name.empty())
+            file_plate_names[data->plate_index] = data->plate_name;
     release_PlateData_list(plate_data);
     for (Preset* preset : project_presets)
         delete preset;
@@ -635,6 +651,8 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         error = filename + " has no objects.";
         return false;
     }
+    const double read_seconds = seconds(started);
+    const auto   placing      = std::chrono::steady_clock::now();
 
     const DynamicPrintConfig config = m_presets.full_config();
     std::lock_guard          lock(project->mutex);
@@ -672,12 +690,17 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     PlateLayout layout = plate_layout(config, project->plates);
     if (keep_layout) {
         project->plates = std::max(1, file_plates);
+        project->plate_names = std::move(file_plate_names);
         // The plates' layer codes, as the desktop opens them with the project.
         project->model.plates_custom_gcodes = loaded.plates_custom_gcodes;
     }
     else
         project->plates = arrange_model(project->model, config, layout);
+    const double place_seconds = seconds(placing);
+    const auto   publishing    = std::chrono::steady_clock::now();
     changed(*project);
+    BOOST_LOG_TRIVIAL(info) << "Imported " << filename << " (" << bytes.size() << " bytes): read " << read_seconds << " s, placed "
+                            << place_seconds << " s, meshes " << seconds(publishing) << " s";
     return true;
 }
 
@@ -692,6 +715,27 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
     std::lock_guard          lock(project->mutex);
     int                      plates = project->plates;
     Snapshot                 before = project->snapshot(op_name(op));
+    if (const auto* rename = std::get_if<RenamePlate>(&op)) {
+        if (rename->plate < 0 || rename->plate >= plates) {
+            error = "No plate " + std::to_string(rename->plate) + ".";
+            return OpStatus::Refused;
+        }
+        if (rename->name.size() > 250 || rename->name.find_first_of("\r\n") != std::string::npos) {
+            error = "Invalid plate name.";
+            return OpStatus::Refused;
+        }
+        const auto it = project->plate_names.find(rename->plate);
+        if ((it == project->plate_names.end() ? std::string() : it->second) == rename->name)
+            return OpStatus::Unchanged;
+        project->push_undo(std::move(before));
+        if (rename->name.empty())
+            project->plate_names.erase(rename->plate);
+        else
+            project->plate_names[rename->plate] = rename->name;
+        // The slices stay: nothing here prints the plate's name.
+        changed(*project, false);
+        return OpStatus::Changed;
+    }
     switch (apply_op(op, project->model, plates, config, error)) {
     case OpResult::Refused: return OpStatus::Refused;
     case OpResult::Ask: return OpStatus::Ask;
@@ -705,6 +749,11 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
             if (index != deleted->plate)
                 remapped.emplace(index > deleted->plate ? index - 1 : index, std::move(settings));
         project->plate_settings = std::move(remapped);
+        std::map<int, std::string> names;
+        for (auto& [index, name] : project->plate_names)
+            if (index != deleted->plate)
+                names.emplace(index > deleted->plate ? index - 1 : index, std::move(name));
+        project->plate_names = std::move(names);
     }
     project->plates = plates;
     // A new revision: the slices of the project's plates are stale (SliceService::result()).
@@ -775,6 +824,24 @@ bool ProjectService::plate_model(const std::string& id, int plate, Model& out, u
         return false;
     }
     return true;
+}
+
+std::optional<json> ProjectService::flatten_faces(const std::string& id, size_t object) const
+{
+    const auto project = find(id);
+    if (!project)
+        return std::nullopt;
+    std::lock_guard lock(project->mutex);
+    if (object >= project->model.objects.size())
+        return std::nullopt;
+    json faces = json::array();
+    for (const FlattenPlane& plane : flatten_planes(*project->model.objects[object])) {
+        json vertices = json::array();
+        for (const Vec3d& v : plane.vertices)
+            vertices.push_back({v.x(), v.y(), v.z()});
+        faces.push_back({{"normal", {plane.normal.x(), plane.normal.y(), plane.normal.z()}}, {"vertices", std::move(vertices)}});
+    }
+    return json{{"revision", project->revision}, {"faces", std::move(faces)}};
 }
 
 void ProjectService::add_routes(HttpServer& server)
@@ -893,6 +960,17 @@ void ProjectService::add_routes(HttpServer& server)
                              return HttpResponse::error(404, "not_found", error);
                          return scene_response(req.params.at("id"));
                      });
+
+    // Lay on face's faces for an object, by its index from 0.
+    server.route("GET", "/api/v1/projects/{id}/objects/{object}/faces", [this](const HttpRequest& req) {
+        const std::string& text = req.params.at("object");
+        if (text.empty() || text.size() > 9 || text.find_first_not_of("0123456789") != std::string::npos)
+            return HttpResponse::error(400, "bad_request", "Objects are numbered from 0.");
+        const auto faces = flatten_faces(req.params.at("id"), std::stoul(text));
+        if (!faces)
+            return HttpResponse::error(404, "not_found", "No such project or object.");
+        return HttpResponse::json(200, faces->dump());
+    });
 
     // One operation on the project's objects (ProjectOps.hpp); the reply is the project after it.
     server.route("POST", "/api/v1/projects/{id}/ops", [this, scene_response](const HttpRequest& req) {

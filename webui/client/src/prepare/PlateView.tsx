@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { ModelObject, Project } from '../api/projects';
+import type { FlattenFace, ModelObject, Project } from '../api/projects';
 import { useDarkMode } from '../app/theme';
 import { useT } from '../i18n/store';
 import {
@@ -30,6 +30,9 @@ interface PlateViewProps {
   onPlateAction(plate: number, action: PlateAction): void;
   /** The gizmo shown on the selection, if any. */
   gizmo?: Gizmo;
+  /** The faces Lay on face offers for `flattenObject`, once known. */
+  flattenFaces?: readonly FlattenFace[];
+  flattenObject?: number;
   /**
    * The end of a gizmo's drag, with the instances' new matrices. Returns whether the server took
    * them; if not, the instances go back.
@@ -42,6 +45,7 @@ const PLATE_TIPS: Record<PlateAction, string> = {
   delete: 'Remove current plate (if not last one)',
   orient: 'Auto orient objects on current plate',
   arrange: 'Arrange objects on current plate',
+  rename: 'Edit current plate name',
 };
 
 /** The plates and objects in 3D (sceneView.ts). */
@@ -57,6 +61,8 @@ export function PlateView({
   onContextMenu,
   onPlateAction,
   gizmo,
+  flattenFaces,
+  flattenObject,
   onTransform,
 }: PlateViewProps) {
   const [hovered, setHovered] = useState<PlateAction>();
@@ -72,9 +78,11 @@ export function PlateView({
     const el = host.current as HTMLDivElement & {
       snapshot?: () => string;
       gizmoAt?: () => [number, number] | undefined;
+      plateNameAt?: () => [number, number] | undefined;
     };
     el.snapshot = () => v.snapshot();
     el.gizmoAt = () => v.gizmoAt();
+    el.plateNameAt = () => v.plateNameAt();
     return () => {
       v.dispose();
       view.current = null;
@@ -108,6 +116,10 @@ export function PlateView({
   useEffect(() => {
     view.current?.setGizmo(gizmo);
   }, [gizmo]);
+
+  useEffect(() => {
+    view.current?.setFlattenFaces(flattenObject, flattenFaces);
+  }, [flattenObject, flattenFaces]);
 
   const xs = bed.area.map((p) => p[0]!);
   const ys = bed.area.map((p) => p[1]!);

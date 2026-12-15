@@ -1,6 +1,9 @@
+import { useIsMutating } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  SLICE_PLATE,
+  useSliceRequests,
   useCurrentProject,
   useProject,
   useSetCustomGcodes,
@@ -43,6 +46,9 @@ import { ToolpathCanvas } from './ToolpathCanvas';
 import { ViewType } from './toolpaths';
 import type { ToolpathView } from './toolpathView';
 import './preview.css';
+
+// Where the browser remembers whether the G-code window is shown.
+const GCODE_WINDOW_KEY = 'orca.gcodeWindow';
 
 /**
  * What a plate's thumbnail shows in the Preview tab, as the desktop's sliced-plates toolbar
@@ -164,15 +170,23 @@ export function PreviewArea({
   // Where the selected layer's menu is open.
   const [codeMenu, setCodeMenu] = useState<{ x: number; y: number }>();
   const setCodes = useSetCustomGcodes();
-  // The G-code window shows unless turned off, as the desktop's default (show_gcode_window).
-  const [gcodeWindow, setGcodeWindow] = useState(true);
+  // The G-code window, which the desktop shows by default (show_gcode_window), is hidden until turned on;
+  // the browser remembers the choice.
+  const [gcodeWindow, setGcodeWindowState] = useState(() => localStorage.getItem(GCODE_WINDOW_KEY) === '1');
+  const setGcodeWindow = useCallback((next: boolean | ((shown: boolean) => boolean)) => {
+    setGcodeWindowState((shown) => {
+      const value = typeof next === 'function' ? next(shown) : next;
+      localStorage.setItem(GCODE_WINDOW_KEY, value ? '1' : '0');
+      return value;
+    });
+  }, []);
   const [shells, setShells] = useState(false);
   const [shellError, setShellError] = useState<string>();
   const shellKey = id + '/' + plate + '/' + project.data?.revision;
   const [properties, setProperties] = useState(false);
 
   const objects = project.data?.objects ?? [];
-  const plates = project.data?.plates ?? [{ index: 0, offset: [0, 0] }];
+  const plates = project.data?.plates ?? [{ index: 0, name: '', offset: [0, 0] }];
   const filled = (index: number) => objects.some((o) => o.instances.some((i) => i.plate === index));
   const sliced = result.data?.state === 'done' && !result.data.stale;
   const shellObjects = shells && sliced ? project.data?.objects : undefined;
@@ -228,9 +242,12 @@ export function PreviewArea({
   // As the desktop (Plater::priv::set_current_panel): showing a plate that has objects but no current
   // slice slices it. Once for each plate and state, so a slice that fails is not retried in a loop.
   const asked = useRef('');
-  const running = job?.state === 'running' || slice.isPending;
+  const requesting = useIsMutating({ mutationKey: SLICE_PLATE }) > 0;
+  const running = job?.state === 'running' || requesting;
   const needsSlice = (index: number) => id !== undefined && filled(index) && !running && project.isSuccess;
-  const autoSlice = needsSlice(plate) && result.isSuccess && !sliced && job?.state !== 'failed';
+  // A slice asked for at this revision (here or by the Slice button) is not asked for again.
+  const requested = useSliceRequests((s) => s.revisions[`${id}/${plate}`]) === project.data?.revision;
+  const autoSlice = needsSlice(plate) && result.isSuccess && !sliced && job?.state !== 'failed' && !requested;
   const key = `${id}/${plate}/${project.data?.revision}/${result.data?.stale}`;
   const { mutate } = slice;
   useEffect(() => {
@@ -302,7 +319,7 @@ export function PreviewArea({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sliders, moveSliders]);
+  }, [sliders, moveSliders, setGcodeWindow]);
   // A plate's thumbnail selects it, and slices it when it has no current slice, as the desktop's.
   const select = (index: number) => {
     setPlate(index);
