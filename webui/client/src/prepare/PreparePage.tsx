@@ -12,6 +12,7 @@ import { PrinterCard } from './PrinterCard';
 import { PrinterDialog } from './PrinterDialog';
 import { PrinterSettingsDialog } from './PrinterSettingsDialog';
 import { ProcessPanel } from './ProcessPanel';
+import { SetupWizard } from './SetupWizard';
 import { SlicedInfo } from './SlicedInfo';
 import { usePresetSwitch } from './usePresetSwitch';
 import './prepare.css';
@@ -25,6 +26,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const { t } = useT();
   const presets = usePresets();
   const [filamentSettings, setFilamentSettings] = useState(false);
+  const [setup, setSetup] = useState(false);
   const [archive, setArchive] = useState(false);
   const [printerDialog, setPrinterDialog] = useState(false);
   const [printerSettings, setPrinterSettings] = useState(false);
@@ -51,6 +53,9 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
           <header className="sidebar-title">
             <Icon name="printer" size={18} />
             <span>{t('Printer')}</span>
+            <button type="button" className="sidebar-link" disabled={!state} onClick={() => setSetup(true)}>
+              {t('Setup wizard')}
+            </button>
             <button type="button" className="sidebar-link" onClick={() => setArchive(true)}>
               {t('User presets')}
             </button>
@@ -149,6 +154,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
       )}
 
       {archive && <PresetArchiveDialog onClose={() => setArchive(false)} />}
+      {setup && state && <SetupWizard state={state} onClose={() => setSetup(false)} />}
       <PrinterDialog open={printerDialog} onClose={() => setPrinterDialog(false)} />
       <PrinterSettingsDialog
         open={printerSettings}

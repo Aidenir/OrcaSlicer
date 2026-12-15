@@ -630,3 +630,21 @@ test('uploads the original preset and downloads a ZIP', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Export presets' }).click();
   expect((await download).suggestedFilename()).toBe('orca-presets.zip');
 });
+
+test('sets up a printer and selects compatible process and filament presets', async ({ page }) => {
+  await fakeServer(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Setup wizard' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Setup wizard' });
+  await dialog.getByRole('searchbox').fill('aquila');
+  await dialog.getByRole('listbox').selectOption({ index: 0 });
+  await page.screenshot({ path: 'test-results/setup.png' });
+  await dialog.getByRole('button', { name: '0.4 mm' }).click();
+  await expect(dialog.getByRole('heading', { name: AQUILA.name })).toBeVisible();
+  await dialog.getByLabel('Process').selectOption({ index: 1 });
+  await dialog.getByLabel('Filament 1').selectOption({ index: 1 });
+  await dialog.getByRole('button', { name: 'Finish' }).click();
+  await expect(combo(page, 'Printer')).toHaveText(AQUILA.name);
+  await expect(combo(page, 'Filament 1')).toContainText('Generic PETG');
+  await expect(combo(page, 'Process')).toContainText('0.16mm');
+});

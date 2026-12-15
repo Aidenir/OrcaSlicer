@@ -1133,3 +1133,44 @@ button.object-list-filament {
 .preset-transfer .printer-dialog-body {
   padding: 6px 20px 20px;
 }
+.sidebar-link + .sidebar-link {
+  margin-left: 0;
+}
+.setup-wizard {
+  width: min(560px, 92vw);
+  height: auto;
+  max-height: 86vh;
+}
+.setup-wizard .dialog-header {
+  justify-content: space-between;
+}
+.setup-wizard .printer-dialog-body {
+  padding: 0 20px 16px;
+}
+.setup-wizard select,
+.setup-wizard .dialog-search {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 6px 0 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--orca-window-bg);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+  padding: 4px;
+}
+.setup-wizard option {
+  padding: 4px;
+}
+.setup-wizard .preset-dialog-buttons {
+  padding: 12px 20px;
+  border-top: 1px solid var(--orca-separator);
+}
+.setup-nozzles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.setup-nozzles button:hover {
+  border-color: var(--orca-accent);
+}
