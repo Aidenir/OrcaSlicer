@@ -1,8 +1,21 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-/** Where the camera looks from and at: what the Prepare and Preview tabs share. */
+/** A slight Y component keeps the azimuth stable at the poles of OrbitControls. */
+export const directions = {
+  default: [0, -0.72, 0.7],
+  front: [0, -1, 0],
+  rear: [0, 1, 0],
+  left: [-1, 0, 0],
+  right: [1, 0, 0],
+  top: [0, -1e-6, 1],
+  bottom: [0, -1e-6, -1],
+} as const;
+export type Direction = keyof typeof directions;
+const fov = 35;
+const span = 2 * Math.tan(THREE.MathUtils.degToRad(fov / 2));
 interface SharedView {
+  ortho: boolean;
   position: THREE.Vector3;
   target: THREE.Vector3;
   near: number;
@@ -26,12 +39,16 @@ export function resetSharedView(): void {
  * tab left, and every change is kept for the next.
  */
 export class CameraRig {
-  readonly camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
+  camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = new THREE.PerspectiveCamera(fov, 1, 1, 20000);
+  private aspect = 1;
   readonly controls: OrbitControls;
   /** The plates this view was framed for. */
   private framed = '';
 
-  constructor(element: HTMLElement, onChange: () => void) {
+  constructor(
+    element: HTMLElement,
+    private readonly onChange: () => void,
+  ) {
     THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, element);
@@ -48,6 +65,7 @@ export class CameraRig {
       this.camera.updateProjectionMatrix();
       this.controls.target.copy(shared.target);
       this.framed = shared.framed;
+      if (shared.ortho) this.setOrthographic(true);
       this.controls.update();
     }
     this.controls.addEventListener('change', () => {
@@ -61,8 +79,48 @@ export class CameraRig {
   }
 
   setAspect(aspect: number): void {
-    this.camera.aspect = aspect;
+    this.aspect = aspect;
+    if (this.camera instanceof THREE.PerspectiveCamera) this.camera.aspect = aspect;
+    else {
+      this.camera.left = -aspect;
+      this.camera.right = aspect;
+    }
     this.camera.updateProjectionMatrix();
+  }
+
+  get orthographic() {
+    return this.camera instanceof THREE.OrthographicCamera;
+  }
+
+  setOrthographic(enable: boolean) {
+    if (enable === this.orthographic) return;
+    const prev = this.camera;
+    const next = enable
+      ? new THREE.OrthographicCamera(-this.aspect, this.aspect, 1, -1, prev.near, prev.far)
+      : new THREE.PerspectiveCamera(fov, this.aspect, prev.near, prev.far);
+    next.position.copy(prev.position);
+    next.quaternion.copy(prev.quaternion);
+    next.up.copy(prev.up);
+    // Keep the apparent size at the orbit target across projection changes.
+    if (enable) next.zoom = 2 / (span * this.controls.getDistance());
+    else
+      next.position
+        .sub(this.controls.target)
+        .setLength(2 / (prev.zoom * span))
+        .add(this.controls.target);
+    next.updateProjectionMatrix();
+    this.camera = next;
+    this.controls.object = next;
+    this.controls.update();
+    this.save();
+    this.onChange();
+  }
+
+  orient(view: Direction) {
+    const distance = this.controls.getDistance();
+    const [x, y, z] = directions[view];
+    this.camera.position.set(x, y, z).setLength(distance).add(this.controls.target);
+    this.controls.update();
   }
 
   /** Frames the plates the first time, and again when they change size or number. */
@@ -72,11 +130,12 @@ export class CameraRig {
     const centre = box.getCenter(new THREE.Vector3());
     // The plates' diagonal, with room above them for the objects.
     const size = box.getSize(new THREE.Vector3()).length() * 0.85;
-    const distance = (size / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)))) * 0.9;
+    const distance = (size / span) * 0.9;
     // From the front and above, as the desktop's default view.
     this.camera.position
       .copy(centre)
       .add(new THREE.Vector3(0, -0.72, 0.7).normalize().multiplyScalar(distance));
+    if (this.orthographic) this.camera.zoom = 2 / (span * distance);
     this.camera.near = distance / 100;
     this.camera.far = distance * 20;
     this.camera.updateProjectionMatrix();
@@ -87,7 +146,15 @@ export class CameraRig {
 
   private save() {
     shared = {
-      position: this.camera.position.clone(),
+      ortho: this.orthographic,
+      position:
+        this.camera instanceof THREE.OrthographicCamera
+          ? this.camera.position
+              .clone()
+              .sub(this.controls.target)
+              .setLength(2 / (this.camera.zoom * span))
+              .add(this.controls.target)
+          : this.camera.position.clone(),
       target: this.controls.target.clone(),
       near: this.camera.near,
       far: this.camera.far,

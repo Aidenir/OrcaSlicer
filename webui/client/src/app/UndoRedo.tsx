@@ -1,3 +1,4 @@
+import { keys } from '../scene/shortcuts.gen';
 import { useEffect } from 'react';
 
 import { useCurrentProject, useProject, useUndoRedo } from '../api/projects';
@@ -23,9 +24,9 @@ export function UndoRedo() {
       if (!(MAC ? e.metaKey : e.ctrlKey) || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, select, textarea, [contenteditable], dialog')) return;
-      const key = e.key.toLowerCase();
-      const redo = key === 'y' || (key === 'z' && e.shiftKey);
-      if (key !== 'z' && key !== 'y') return;
+      const key = 'Ctrl+' + e.key.toUpperCase();
+      const redo = key === keys.redo || (key === keys.undo && e.shiftKey);
+      if (key !== keys.undo && key !== keys.redo) return;
       e.preventDefault();
       if (redo ? canRedo : canUndo) step.mutate({ id: id!, redo });
     };

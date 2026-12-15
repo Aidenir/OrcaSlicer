@@ -283,16 +283,35 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         bfs::create_directories(dir);
         result->gcode_path = (dir / bfs::unique_path("plate-%%%%%%%%.gcode")).string();
 
+        const auto rgba = m_projects.thumbnail(project, plate, revision);
+        ThumbnailsGeneratorCallback thumbnails;
+        if (!rgba.empty()) {
+            thumbnails = [&rgba](const ThumbnailsParams& request) {
+                ThumbnailsList images;
+                for (const auto& size : request.sizes) {
+                    if (!(size.x() >= 1 && size.y() >= 1 && size.x() <= 2048 && size.y() <= 2048))
+                        continue;
+                    auto& image = images.emplace_back();
+                    image.set(unsigned(size.x()), unsigned(size.y()));
+                    for (unsigned y = 0; y < image.height; ++y)
+                        for (unsigned x = 0; x < image.width; ++x) {
+                            const unsigned src = (y * 512 / image.height * 512 + x * 512 / image.width) * 4;
+                            std::copy_n(rgba.data() + src, 4, image.pixels.data() + (y * image.width + x) * 4);
+                        }
+                }
+                return images;
+            };
+        }
         GCodeProcessorResult processed;
         try {
             print->process();
             ctx.throw_if_cancelled();
-            result->gcode_path = print->export_gcode(result->gcode_path, &processed, nullptr);
+            result->gcode_path = print->export_gcode(result->gcode_path, &processed, thumbnails);
         } catch (const CanceledException&) {
             throw JobCancelled();
         }
         ctx.throw_if_cancelled();
-        result->metadata = archive_metadata(*print, processed);
+        result->metadata   = archive_metadata(*print, processed, rgba);
         auto materials = json::array();
         const auto& colors = config.option<ConfigOptionStrings>("filament_colour")->values;
         for (const auto& [index, volume] : processed.print_statistics.total_volumes_per_extruder) {

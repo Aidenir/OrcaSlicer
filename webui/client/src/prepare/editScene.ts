@@ -147,7 +147,7 @@ export async function editScene(
     const ray = new T.Raycaster();
     ray.setFromCamera(
       new T.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2),
-      camera,
+      camera(),
     );
     const result = ray.intersectObject(mesh)[0];
     if (result?.faceIndex == null) return;
@@ -169,8 +169,8 @@ export async function editScene(
   // Project one millimetre of travel along the active cut axis onto the screen.
   // When looking straight down the axis, vertical movement controls depth.
   function planeDrag(start: PointerEvent, move: (height: number) => void) {
-    const from = plane.position.clone().project(camera);
-    const to = plane.position.clone().add(cut.axis.value).project(camera);
+    const from = plane.position.clone().project(camera());
+    const to = plane.position.clone().add(cut.axis.value).project(camera());
     const direction = new T.Vector2(
       ((to.x - from.x) * canvas.clientWidth) / 2,
       ((from.y - to.y) * canvas.clientHeight) / 2,

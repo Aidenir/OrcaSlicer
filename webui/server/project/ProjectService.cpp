@@ -142,6 +142,7 @@ struct ProjectService::Project
     uint64_t    model_revision = 1; // changed by all but the layer codes
     int         plates         = 1;
     Model       model;
+    std::map<int, std::pair<uint64_t, std::string>> images; // preset generation and bottom-up RGBA
     std::map<int, ModelConfig> plate_settings;
     Towers towers;
     std::map<int, std::string> plate_names; // PartPlate::m_name, of the plates that have one
@@ -554,6 +555,7 @@ std::optional<std::string> ProjectService::name(const std::string& id) const
 void ProjectService::changed(Project& project, bool objects)
 {
     ++project.revision;
+    project.images.clear();
     if (objects)
         ++project.model_revision;
     std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
@@ -726,9 +728,11 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         DynamicPrintConfig         file_config;
         ConfigSubstitutionContext  substitutions(ForwardCompatibilitySubstitutionRule::EnableSilent);
         // ObjectList::load_modifier() reads the model alone, without instances.
-        loaded = Model::read_from_file(path.string(), &file_config, &substitutions,
-                                       into ? LoadStrategy::LoadModel : LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances,
-                                       &plate_data, &project_presets);
+        auto strategy = into ? LoadStrategy::LoadModel : LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances;
+        // The archive reader gates layer markers on LoadConfig. Keep the active server presets.
+        if (!into && is_project_file(filename))
+            strategy = strategy | LoadStrategy::LoadConfig;
+        loaded = Model::read_from_file(path.string(), &file_config, &substitutions, strategy, &plate_data, &project_presets);
     } catch (const std::exception& ex) {
         release_PlateData_list(plate_data);
         for (Preset* preset : project_presets)
@@ -736,6 +740,10 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         error = ex.what();
         return false;
     }
+    std::map<int, ModelConfig> file_settings;
+    for (const PlateData* data : plate_data)
+        if (data && !data->config.empty())
+            file_settings[data->plate_index].assign_config(data->config);
     const int file_plates = int(plate_data.size());
     std::map<int, std::string> file_plate_names;
     std::set<int>              file_locked;
@@ -815,6 +823,7 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     if (keep_layout) {
         project->plates = std::max(1, file_plates);
         project->plate_names = std::move(file_plate_names);
+        project->plate_settings = std::move(file_settings);
         project->locked_plates = std::move(file_locked);
         // The plates' layer codes, as the desktop opens them with the project.
         project->model.plates_custom_gcodes = loaded.plates_custom_gcodes;
@@ -1001,12 +1010,108 @@ std::optional<json> ProjectService::flatten_faces(const std::string& id, size_t 
     return json{{"revision", project->revision}, {"faces", std::move(faces)}};
 }
 
+std::string ProjectService::thumbnail(const std::string& id, int plate, uint64_t revision) const
+{
+    const auto project = find(id);
+    if (!project)
+        return {};
+    std::lock_guard lock(project->mutex);
+    auto it = project->images.find(plate);
+    if (revision != project->revision || it == project->images.end() || it->second.first != m_presets.generation())
+        return {};
+    return it->second.second;
+}
+
 void ProjectService::add_routes(HttpServer& server)
 {
     auto scene_response = [this](const std::string& id, unsigned status = 200) {
         const auto s = scene(id);
         return s ? HttpResponse::json(status, s->dump()) : HttpResponse::error(404, "not_found", "No project " + id + ".");
     };
+
+    server.route("PUT", "/api/v1/projects/{id}/plates/{plate}/thumbnail/{revision}", [this](const HttpRequest& req) {
+        const auto project = find(req.params.at("id"));
+        if (!project)
+            return HttpResponse::error(404, "not_found", "No project.");
+        const auto& text = req.params.at("plate");
+        if (text.empty() || text.size() > 6 || text.find_first_not_of("0123456789") != std::string::npos || req.body.size() != 512 * 512 * 4)
+            return HttpResponse::error(400, "bad_request", "Expected a plate number and 512 by 512 RGBA pixels.");
+        const int plate = std::stoi(text) - 1;
+        std::lock_guard lock(project->mutex);
+        if (plate < 0 || plate >= project->plates || req.params.at("revision") != std::to_string(project->revision))
+            return HttpResponse::error(409, "stale", "Plate changed.");
+        project->images[plate] = {m_presets.generation(), req.body};
+        return HttpResponse::json(200, "{}");
+    });
+
+    server.route("GET", "/api/v1/projects/{id}/project.3mf", [this](const HttpRequest& req) {
+        const auto project = find(req.params.at("id"));
+        if (!project)
+            return HttpResponse::error(404, "not_found", "No project.");
+        std::string printer;
+        auto config = m_presets.export_config(printer);
+        Model model;
+        std::vector<PlateData> plates;
+        {
+            std::lock_guard lock(project->mutex);
+            if (project->model.objects.empty())
+                return HttpResponse::error(422, "empty_project", "Nothing to save.");
+            model             = project->model;
+            const auto layout = plate_layout(config, project->plates);
+            plates.resize(project->plates);
+            for (int i = 0; i < project->plates; ++i) {
+                auto& plate       = plates[i];
+                plate.plate_index = i;
+                plate.locked      = project->locked_plates.count(i) > 0;
+                if (auto name = project->plate_names.find(i); name != project->plate_names.end())
+                    plate.plate_name = name->second;
+                if (auto settings = project->plate_settings.find(i); settings != project->plate_settings.end())
+                    plate.config.apply(settings->second.get());
+                if (auto image = project->images.find(i); image != project->images.end() && image->second.first == m_presets.generation()) {
+                    plate.plate_thumbnail.set(512, 512);
+                    plate.plate_thumbnail.pixels.assign(image->second.second.begin(), image->second.second.end());
+                }
+            }
+            for (size_t i = 0; i < model.objects.size(); ++i)
+                for (size_t j = 0; j < model.objects[i]->instances.size(); ++j) {
+                    const int plate = plate_of(model.objects[i]->instance_bounding_box(j), layout);
+                    if (plate >= 0 && plate < project->plates)
+                        plates[plate].objects_and_instances.emplace_back(i, j);
+                }
+        }
+        StoreParams params;
+        params.model    = &model;
+        params.config   = &config;
+        params.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SkipAuxiliary;
+        std::vector<PlateBBoxData> bounds(plates.size());
+        for (auto& plate : plates) {
+            params.plate_data_list.push_back(&plate);
+            params.thumbnail_data.push_back(&plate.plate_thumbnail);
+            params.id_bboxes.push_back(&bounds[plate.plate_index]);
+        }
+        const auto dir = bfs::path(temporary_dir()) / bfs::unique_path("save-%%%%%%%%%%%%%%%%");
+        bfs::create_directories(dir);
+        struct Cleanup
+        {
+            bfs::path dir;
+            ~Cleanup()
+            {
+                boost::system::error_code ec;
+                bfs::remove_all(dir, ec);
+            }
+        } cleanup{dir};
+        params.path = (dir / "project.3mf").string();
+        if (!store_bbs_3mf(params))
+            return HttpResponse::error(500, "save_failed", "Cannot save the project.");
+        boost::nowide::ifstream file(params.path, std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        if (bytes.empty() || file.bad())
+            return HttpResponse::error(500, "save_failed", "Cannot read the saved project.");
+        return HttpResponse{200,
+                            "model/3mf",
+                            std::move(bytes),
+                            {{"Content-Disposition", "attachment; filename=project.3mf"}, {"Cache-Control", "no-store"}}};
+    });
 
     server.route("GET", "/api/v1/projects", [this](const HttpRequest&) { return HttpResponse::json(200, list().dump()); });
 

@@ -192,6 +192,7 @@ async function fakeServer(page: Page, presets: object = PRESETS) {
       },
     }),
   );
+  await page.route('**/api/v1/projects/1/plates/*/thumbnail/*', (route) => route.fulfill({ json: {} }));
   await page.route('**/api/v1/blobs/cube', (route) =>
     route.fulfill({ body: Buffer.from(CUBE), contentType: 'application/octet-stream' }),
   );
@@ -1696,4 +1697,43 @@ test('plate editing switches tools in place and Escape restores the selection', 
     .toEqual([
       { op: 'object.edit', object: 0, volume: 0, revision: 1, action: 'cut', axis: 2, height: 10, pins: [] },
     ]);
+});
+
+test('view cube, camera presets and orthographic picking share the plate', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toHaveAttribute('data-objects', '1');
+  const projection = page.getByRole('button', { name: 'Orthographic' });
+  await page.locator('.view-cube button', { hasText: 'Top' }).click();
+  await projection.click();
+  await expect(projection).toHaveAttribute('aria-pressed', 'true');
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Camera view', { exact: true }).selectOption('front');
+  await page.keyboard.press('Control+0');
+  await projection.click();
+  await expect(projection).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('.job-notifications summary').click();
+  await expect(page.getByText('No notifications')).toBeVisible();
+});
+
+test('Save Project uploads the rendered plate before downloading editable 3MF', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  let rendered = false;
+  await page.route('**/api/v1/projects/1/plates/1/thumbnail/1', (route) => {
+    const pixels = route.request().postDataBuffer()!;
+    rendered = pixels.length === 512 * 512 * 4 && pixels.some((byte, i) => i % 4 === 3 && byte === 255);
+    return route.fulfill({ json: {} });
+  });
+  await page.route('**/api/v1/projects/1/project.3mf', (route) =>
+    route.fulfill({ body: '3mf', contentType: 'model/3mf' }),
+  );
+  await page.goto('/');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save Project', exact: true }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.3mf$/);
+  expect(rendered).toBe(true);
 });

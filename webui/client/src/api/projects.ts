@@ -1,3 +1,5 @@
+import { PRESETS_KEY, type PresetState } from './presets';
+import { uploadThumbnail } from '../scene/thumbnail';
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { create } from 'zustand';
 
@@ -36,7 +38,10 @@ let opening: Promise<string> | undefined;
 export function openProject(): Promise<string> {
   opening ??= (async () => {
     const { projects } = await unwrap(api.GET('/api/v1/projects'));
-    const id = projects[0]?.id ?? (await unwrap(api.POST('/api/v1/projects', { body: {} }))).id;
+    const id =
+      projects.find((p) => p.id === sessionStorage.getItem('orca.project'))?.id ??
+      projects[0]?.id ??
+      (await unwrap(api.POST('/api/v1/projects', { body: {} }))).id;
     useCurrentProject.getState().setId(id);
     return id;
   })().finally(() => {
@@ -79,6 +84,38 @@ async function importFile(id: string, file: File, query = ''): Promise<Project> 
     );
   setProject(body);
   return body;
+}
+
+export function useProjectFile() {
+  return useMutation({
+    mutationFn: async (action: File | Project) => {
+      if (action instanceof File) {
+        const { id } = await unwrap(
+          api.POST('/api/v1/projects', { body: { name: action.name.replace(/\.3mf$/i, '') } }),
+        );
+        try {
+          await importFile(id, action);
+        } catch (error) {
+          await api.DELETE('/api/v1/projects/{id}', { params: { path: { id } } });
+          throw error;
+        }
+        sessionStorage.setItem('orca.project', id);
+        useCurrentProject.getState().setId(id);
+        return;
+      }
+      const colors = queryClient.getQueryData<PresetState>(PRESETS_KEY)?.filament.colors ?? [];
+      for (const plate of action.plates) await uploadThumbnail(action, plate.index, colors);
+      const response = await fetch(
+        import.meta.env.BASE_URL + 'api/v1/projects/' + encodeURIComponent(action.id) + '/project.3mf',
+      );
+      if (!response.ok) throw new Error((await response.json()).message ?? response.statusText);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = action.name + '.3mf';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    },
+  });
 }
 
 export function useImportFiles() {
@@ -217,10 +254,13 @@ export const useSliceRequests = create<{ revisions: Record<string, number> }>()(
 export function useSlicePlate() {
   return useMutation({
     mutationKey: SLICE_PLATE,
-    onMutate: ({ id, plate }) => {
+    onMutate: async ({ id, plate }) => {
       const revision = queryClient.getQueryData<Project>(projectKey(id))?.revision;
       if (revision !== undefined)
         useSliceRequests.setState((s) => ({ revisions: { ...s.revisions, [`${id}/${plate}`]: revision } }));
+      const project = queryClient.getQueryData<Project>(projectKey(id));
+      const colors = queryClient.getQueryData<PresetState>(PRESETS_KEY)?.filament.colors;
+      if (project && colors) await uploadThumbnail(project, plate, colors);
     },
     mutationFn: async ({ id, plate }: { id: string; plate: number }) =>
       (

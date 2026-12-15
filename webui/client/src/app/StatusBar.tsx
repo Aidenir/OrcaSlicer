@@ -6,6 +6,7 @@ import { useT } from '../i18n/store';
 export function StatusBar() {
   const { t } = useT();
   const health = useHealth();
+  const jobs = useJobs((s) => s.jobs);
   const job = useJobs((state) => latestRunning(state.jobs));
 
   const [state, text] = health.isPending
@@ -38,6 +39,28 @@ export function StatusBar() {
           </button>
         </span>
       )}
+      <details className="job-notifications">
+        <summary>
+          {t('Notifications')} ({Object.keys(jobs).length})
+        </summary>
+        <section aria-label={t('Notifications')}>
+          {Object.keys(jobs).length === 0 && <p>{t('No notifications')}</p>}
+          {Object.values(jobs)
+            .sort((a, b) => b.created - a.created)
+            .map((item) => (
+              <article key={item.id}>
+                <strong>
+                  {item.kind} · {t(item.state)}
+                </strong>
+                <time>{new Date(item.created).toLocaleTimeString()}</time>
+                <div>{item.error || item.message}</div>
+                {item.warnings.map((w, i) => (
+                  <div key={i}>{String(w.message ?? w.text ?? JSON.stringify(w))}</div>
+                ))}
+              </article>
+            ))}
+        </section>
+      </details>
       {health.data && (
         <span className="statusbar-version">
           {health.data.app} {health.data.version}

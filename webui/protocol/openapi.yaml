@@ -823,6 +823,36 @@ paths:
           description: Closed.
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/project.3mf:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: saveProject
+      summary: Download an editable OrcaSlicer project with plate assignments and current settings.
+      responses:
+        "200":
+          description: Editable 3MF
+          content:
+            model/3mf:
+              schema: { type: string, format: binary }
+  /api/v1/projects/{id}/plates/{plate}/thumbnail/{revision}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+      - {name: revision, in: path, required: true, schema: {type: integer}}
+    put:
+      operationId: uploadPlateThumbnail
+      summary: Store a 512 by 512 bottom-up RGBA image for this project revision.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Stored
+        "409":
+          description: Plate or revision changed
   /api/v1/projects/{id}/import:
     parameters:
       - $ref: "#/components/parameters/ProjectId"

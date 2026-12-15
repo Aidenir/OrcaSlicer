@@ -205,8 +205,10 @@ firmware compatibility remains unverified.
 After slicing, choose **Export plate sliced file** from the print menu, then press the button
 to download a `.gcode.3mf`. The server uses OrcaSlicer's 3MF writer and keeps the original
 plate number. Only the chosen plate's G-code is included. Each archive contains slice and
-filament information, first-layer bounds, a checksum and two sizes of thumbnail. The server
-renders the thumbnail from the part meshes and their assigned colors without a display.
+filament information, first-layer bounds, a checksum and two sizes of thumbnail. The browser
+uploads an offscreen render of printable parts before slicing. G-code uses the printer profile's
+thumbnail sizes and formats. Without an upload the server renders the sliced archive thumbnail
+from the part meshes and their assigned colors.
 Painted regions and filament changes are not represented in this thumbnail.
 
 The first export starts an `export_3mf` job. Further exports of the same slice reuse the file.
@@ -235,6 +237,28 @@ Queued means the batch is available on disk. The external service must check pri
 coordinate bed clearing between plates, track completion and archive processed batches. This
 interface accepts printers served by a G-code queue. Native Bambu delivery with sliced 3MF is part
 of M5.
+
+## Preparing and saving projects
+
+Use **Open Project** (Ctrl+O) to open an editable 3MF in a new project. **Add** imports
+models into the current project. **Save Project** (Ctrl+S) downloads a 3MF you can edit
+before slicing. On macOS use Command. The download includes the current print settings,
+plate layout, names, locks, part transforms, plate overrides and layer markers. Opening it
+in the web UI keeps the server's active printer, filament and process presets. Check those
+presets before slicing, particularly if the bed dimensions differ.
+
+Use the cube or **View** list at the bottom right for axis views. Switch between perspective
+and orthographic projection there. The canvas uses bundled vendor bed assets where available.
+Hover over a model to highlight it. Drag on the bed to move it, or use M for axis handles,
+R for rotation, S for scaling and F to lay a face on the bed. The status bar's **Notifications**
+panel shows recent jobs, warnings and errors.
+
+To include a desktop round trip in the archive tests, set `ORCA_DESKTOP_BIN` to an absolute
+path to an OrcaSlicer executable with `--inspect-mesh` and `--export-3mf`. Run
+`python3 webui/tests/project/test_sliced_archive.py` from the repository root.
+The test compares world bounds in the desktop executable, then reimports its export and
+compares object names, plate assignments and transforms. It passes `--allow-newer-file`
+so a stable desktop release can read the development branch's files.
 
 ## Advanced editing in Prepare
 

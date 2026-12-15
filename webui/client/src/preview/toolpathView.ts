@@ -111,7 +111,7 @@ export class ToolpathView {
   /** Draws the plates as the Prepare tab does; the toolpaths go on the current one. */
   setPlates(bed: Bed, plates: Project['plates'], current: number, name: string, dark: boolean): void {
     this.scene.background = new THREE.Color((dark ? SCENE_COLORS.dark : SCENE_COLORS.light).background);
-    const frame = buildPlates(this.plates, bed, plates, current, name, dark);
+    const frame = buildPlates(this.plates, bed, plates, current, name, dark, undefined, () => this.render());
     if (frame) this.rig.frame(frame.key, frame.box);
     const [ox, oy] = (plates.find((p) => p.index === current)?.offset ?? [0, 0]) as [number, number];
     this.origin.makeTranslation(ox, oy, 0);

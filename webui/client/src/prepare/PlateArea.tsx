@@ -1,3 +1,5 @@
+import { keys } from '../scene/shortcuts.gen';
+import { ViewCube } from './ViewCube';
 import { CalibrationDialog } from './CalibrationDialog';
 import { EditPanel } from './EditPanel';
 import { EDIT_TOOLS, type EditTool } from './editTools';
@@ -8,6 +10,7 @@ import { ApiError } from '../api/client';
 import {
   useCurrentProject,
   useImportFiles,
+  useProjectFile,
   useLoadVolumes,
   useFlattenFaces,
   useProject,
@@ -124,6 +127,8 @@ export function PlateArea({
   const setPlate = useCurrentProject((s) => s.setPlate);
   const project = useProject();
   const importFiles = useImportFiles();
+  const projectFile = useProjectFile();
+  const openFile = useRef<HTMLInputElement>(null);
   const loadVolumes = useLoadVolumes();
   const projectOp = useProjectOp();
   const selection = usePrepareSelection((s) => s.objects);
@@ -170,7 +175,7 @@ export function PlateArea({
     () => project.data?.plates ?? [{ index: 0, name: '', locked: false, customized: false, offset: [0, 0] }],
     [project.data],
   );
-  const busy = importFiles.isPending || loadVolumes.isPending || projectOp.isPending;
+  const busy = projectFile.isPending || importFiles.isPending || loadVolumes.isPending || projectOp.isPending;
   // Objects the server no longer has drop out of the selection.
   // Keep the selection stable while a move is pending. A new Set makes PlateView
   // rebuild the scene from the previous server coordinates, discarding the drag preview.
@@ -317,17 +322,31 @@ export function PlateArea({
       }
       if (editing && !GIZMO_KEYS[e.key.toLowerCase()]) return;
       if (target?.closest('input, select, textarea, [contenteditable], dialog, [role="menu"]')) return;
+      if ((MAC ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) {
+        const key = 'Ctrl+' + e.key.toUpperCase();
+        if (key === keys.save_project || key === keys.open_project) {
+          e.preventDefault();
+          if (!busy && key === keys.open_project) openFile.current?.click();
+          if (!busy && key === keys.save_project && project.data?.objects.length)
+            projectFile.mutate(project.data);
+          return;
+        }
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') remove(selected);
       // GLCanvas3D::on_char(): + and − add and remove an instance of the selected object.
-      else if (e.key === '+' && canAddInstance)
+      else if (e.key === keys.add_instance && canAddInstance)
         setInstances(selected[0]!, objects[selected[0]!]!.instances.length + 1);
-      else if (e.key === '-' && canRemoveInstance)
+      else if (e.key === keys.remove_instance && canRemoveInstance)
         setInstances(selected[0]!, objects[selected[0]!]!.instances.length - 1);
       else if (e.key === 'Escape') setSelection(new Set());
       // GLGizmosManager: M, R, S and F turn the gizmos on and off.
       else if (!e.ctrlKey && !e.metaKey && !e.altKey && GIZMO_KEYS[e.key.toLowerCase()])
         toggleGizmo(GIZMO_KEYS[e.key.toLowerCase()]!);
-      else if (e.key.toLowerCase() === 'k' && (MAC ? e.metaKey : e.ctrlKey) && selected.length > 0) {
+      else if (
+        'Ctrl+' + e.key.toUpperCase() === keys.clone_selected &&
+        (MAC ? e.metaKey : e.ctrlKey) &&
+        selected.length > 0
+      ) {
         e.preventDefault();
         setCloning(selected);
       }
@@ -336,6 +355,9 @@ export function PlateArea({
     return () => window.removeEventListener('keydown', onKey);
   }, [
     editing,
+    busy,
+    project.data,
+    projectFile,
     remove,
     selected,
     objects,
@@ -354,7 +376,8 @@ export function PlateArea({
     setDragging(false);
     load(e.dataTransfer.files);
   };
-  const error = importFiles.error ?? loadVolumes.error ?? projectOp.error ?? settingsError;
+  const error =
+    projectFile.error ?? importFiles.error ?? loadVolumes.error ?? projectOp.error ?? settingsError;
 
   const objectMenu = (targets: number[]): MenuEntry[] => {
     const single = targets.length === 1;
@@ -578,6 +601,7 @@ export function PlateArea({
         flattenObject={flattened}
         onTransform={onTransform}
       />
+      {view && <ViewCube rig={view.rig} />}
       <div className="canvas-left">
         <button
           type="button"
@@ -607,6 +631,36 @@ export function PlateArea({
         role="toolbar"
         aria-label={t('Plate')}
       >
+        <input
+          hidden
+          ref={openFile}
+          type="file"
+          accept=".3mf"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file)
+              projectFile.mutate(file, {
+                onSuccess: () => {
+                  setSelection(new Set());
+                  setGizmo(undefined);
+                  setEditing(undefined);
+                },
+              });
+          }}
+        />
+        <Tool
+          icon="menu_open"
+          label={t('Open Project')}
+          disabled={busy || !!editing}
+          onClick={() => openFile.current?.click()}
+        />
+        <Tool
+          icon="menu_save"
+          label={t('Save Project')}
+          disabled={busy || !objects.length || !!editing}
+          onClick={() => project.data && projectFile.mutate(project.data)}
+        />
         <Tool
           icon={dark ? 'toolbar_open_dark' : 'toolbar_open'}
           label={t('Add')}
@@ -850,10 +904,10 @@ export function PlateArea({
 
 // GLGizmosManager::init(): the gizmos the toolbar offers, their names and keys.
 const GIZMOS: { gizmo: Gizmo; name: string; key: string }[] = [
-  { gizmo: 'move', name: 'Move', key: 'm' },
-  { gizmo: 'rotate', name: 'Rotate', key: 'r' },
-  { gizmo: 'scale', name: 'Scale', key: 's' },
-  { gizmo: 'flatten', name: 'Lay on Face', key: 'f' },
+  { gizmo: 'move', name: 'Move', key: keys.gizmo_move.toLowerCase() },
+  { gizmo: 'rotate', name: 'Rotate', key: keys.gizmo_rotate.toLowerCase() },
+  { gizmo: 'scale', name: 'Scale', key: keys.gizmo_scale.toLowerCase() },
+  { gizmo: 'flatten', name: 'Lay on Face', key: keys.gizmo_flatten.toLowerCase() },
 ];
 const GIZMO_KEYS: Record<string, Gizmo> = Object.fromEntries(GIZMOS.map((g) => [g.key, g.gizmo]));
 

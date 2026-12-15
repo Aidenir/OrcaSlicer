@@ -20,11 +20,15 @@ struct ArchiveMetadata {
     PlateBBoxData bounds;
 };
 
-std::shared_ptr<ArchiveMetadata> archive_metadata(Print& print, GCodeProcessorResult& processed)
+std::shared_ptr<ArchiveMetadata> archive_metadata(Print& print, GCodeProcessorResult& processed, const std::string& rgba)
 {
     auto archive = std::make_shared<ArchiveMetadata>();
     archive->bounds = first_layer_bounds(print, processed);
     auto* data = &archive->plate;
+    if (!rgba.empty()) {
+        data->plate_thumbnail.set(512, 512);
+        data->plate_thumbnail.pixels.assign(rgba.begin(), rgba.end());
+    }
     data->parse_filament_info(&processed);
     data->is_sliced_valid = true;
     data->is_support_used = print.is_support_used();
@@ -188,7 +192,8 @@ void write_sliced_archive(const std::string& path, const std::string& gcode, int
             info.filament_id = catalog.at("filaments").at(info.filament_id).value("bambu_id", info.filament_id);
     }
     ctx.progress(15, "Rendering plate thumbnail");
-    render_plate(data.plate_thumbnail, model, colors, ctx, 512);
+    if (!data.plate_thumbnail.is_valid())
+        render_plate(data.plate_thumbnail, model, colors, ctx, 512);
     StoreParams params;
     params.model = &model;
     params.config = &config;

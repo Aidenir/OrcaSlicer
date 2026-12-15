@@ -1,9 +1,11 @@
+import { decorateBed } from './bedAssets';
 import * as THREE from 'three';
 
 import type { Project } from '../api/projects';
 
 /** The printer's bed, as GET /api/v1/presets gives it. */
 export interface Bed {
+  profile?: string;
   area: number[][];
   height: number;
 }
@@ -153,6 +155,7 @@ export function buildPlates(
   dark: boolean,
   /** Draw the buttons beside each plate (the Prepare view); `onIcon` renders again once one loads. */
   icons?: { hovered?: { plate: number; action: PlateAction }; onIcon: () => void },
+  redraw?: () => void,
 ): PlatesFrame | undefined {
   const colors = dark ? SCENE_COLORS.dark : SCENE_COLORS.light;
   disposeChildren(target);
@@ -274,6 +277,14 @@ export function buildPlates(
     outline.userData.ownGeometry = true;
     group.add(outline);
     target.add(group);
+    const render = icons?.onIcon ?? redraw;
+    if (bed.profile && render)
+      decorateBed(
+        bed.profile,
+        group,
+        new THREE.Box2(new THREE.Vector2(minX, minY), new THREE.Vector2(maxX, maxY)),
+        render,
+      );
   }
 
   const box = new THREE.Box3();

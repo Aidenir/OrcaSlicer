@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { PlateHandles } from '../scene/plateHandles';
 
 import type { FlattenFace, ModelObject, Project } from '../api/projects';
 import { CameraRig } from '../scene/camera';
@@ -156,7 +156,7 @@ export class SceneView {
   private readonly host: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly rig: CameraRig;
+  readonly rig: CameraRig;
   private readonly plates = new THREE.Group();
   private readonly objects = new THREE.Group();
   private readonly resize: ResizeObserver;
@@ -172,6 +172,7 @@ export class SceneView {
     const group = new THREE.Group();
     this.scene.add(group);
     this.editing = { object, volume, isolate };
+    this.highlight();
     this.cancelLongPress();
     this.down = undefined;
     this.updateEditVisibility();
@@ -183,7 +184,7 @@ export class SceneView {
     return {
       scene: group,
       canvas: this.renderer.domElement,
-      camera: this.rig.camera,
+      camera: () => this.rig.camera,
       render: () => this.render(),
     };
   }
@@ -201,7 +202,7 @@ export class SceneView {
   }
   private down: { x: number; y: number; button: number } | undefined;
   private longPress = 0;
-  private readonly transform: TransformControls;
+  private readonly transform: PlateHandles;
   /** The Rotate gizmo, the desktop's own (GLGizmoRotate3D), in place of TransformControls' rotate mode. */
   private readonly rotate = new RotateGizmo();
   /** A drag of one of its grabbers. */
@@ -266,7 +267,7 @@ export class SceneView {
     // The gizmo hears a press before the camera does, so that dragging a handle does not also turn the view.
     const element = this.renderer.domElement;
     this.rig.controls.disconnect();
-    this.transform = new TransformControls(this.rig.camera, element);
+    this.transform = new PlateHandles(this.rig.camera, element);
     this.rig.controls.connect(element);
     this.transform.setSize(1.1);
     this.transform.addEventListener('dragging-changed', (e) => {
@@ -277,7 +278,7 @@ export class SceneView {
     this.transform.addEventListener('mouseUp', () => this.commit());
     this.transform.addEventListener('change', () => this.render());
     this.pivot.matrixAutoUpdate = true;
-    this.scene.add(this.pivot, this.transform.getHelper(), this.rotate.group);
+    this.scene.add(this.pivot, this.transform.getHelper(), this.transform.handles, this.rotate.group);
     this.tooltip = document.createElement('div');
     this.tooltip.className = 'gizmo-tooltip';
     this.tooltip.hidden = true;
@@ -377,6 +378,7 @@ export class SceneView {
     disposeChildren(this.objects);
     this.selected = selected.size > 0;
     this.selection = selected;
+    this.highlighted = undefined;
     this.drawn = [];
     objects.forEach((object, index) => {
       object.instances.forEach((instance, instanceIndex) => {
@@ -501,7 +503,7 @@ export class SceneView {
     this.transform.setMode(this.gizmo === 'move' ? 'translate' : this.gizmo);
     // The desktop moves and rotates along the scene's axes.
     this.transform.setSpace(this.gizmo === 'scale' ? 'local' : 'world');
-    this.transform.attach(this.pivot);
+    this.transform.place(this.pivot, box);
   }
 
   /** Puts the instances back where the server last placed them, when it refused a drag. */
@@ -704,6 +706,8 @@ export class SceneView {
   }
 
   private draw() {
+    this.transform.camera = this.rig.camera;
+    this.transform.updateHandles();
     this.renderer.render(this.scene, this.rig.camera);
     if (this.selected && !this.editing) this.outline.render(this.renderer, this.scene, this.rig.camera);
   }
@@ -787,6 +791,7 @@ export class SceneView {
   };
 
   private readonly pointerDown = (e: PointerEvent) => {
+    this.highlight();
     if (this.editing) return;
     this.cancelLongPress();
     // A press on a gizmo's handle drags it, and picks nothing.
@@ -876,6 +881,8 @@ export class SceneView {
       }
     }
     const hovered = this.plateButton(e);
+    if (!this.down && !this.transform.dragging && !this.gizmo)
+      this.highlight(hovered ? undefined : this.pick(e).object);
     if (hovered?.plate === this.hovered?.plate && hovered?.action === this.hovered?.action) return;
     this.hovered = hovered;
     this.renderer.domElement.style.cursor = hovered ? 'pointer' : '';
@@ -884,7 +891,19 @@ export class SceneView {
     this.onPlateHover(hovered);
   };
 
+  private highlighted?: number;
+  private highlight(index?: number) {
+    if (index === this.highlighted) return;
+    this.highlighted = index;
+    for (const d of this.drawn)
+      for (const mesh of d.group.children)
+        if (mesh instanceof THREE.Mesh && mesh.material instanceof THREE.MeshPhongMaterial)
+          mesh.material.emissive.setHex(d.object === index ? 0x26433f : 0);
+    this.render();
+  }
+
   private readonly pointerLeave = () => {
+    this.highlight();
     if (!this.rotating && this.rotate.hover(undefined)) {
       this.showTooltip();
       this.render();

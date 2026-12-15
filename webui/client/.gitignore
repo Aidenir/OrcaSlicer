@@ -12,3 +12,6 @@ src/settings/tab-layout.gen.json
 # Playwright
 test-results/
 playwright-report/
+src/scene/shortcuts.gen.ts
+public/beds/
+src/scene/beds.gen.json

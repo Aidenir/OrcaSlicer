@@ -48,6 +48,7 @@ WORKDIR /src
 COPY webui webui
 COPY localization/i18n localization/i18n
 COPY resources/images resources/images
+COPY resources/profiles resources/profiles
 COPY resources/fonts resources/fonts
 COPY src/slic3r/GUI src/slic3r/GUI
 RUN cd webui/client && npm ci && npm run build

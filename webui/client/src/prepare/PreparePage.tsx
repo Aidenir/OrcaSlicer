@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 
 import { usePresets, useFilamentCount } from '../api/presets';
 import { openProject, useProject } from '../api/projects';
@@ -32,6 +32,11 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const [printerSettings, setPrinterSettings] = useState(false);
   const [sidebar, setSidebar] = useState(true);
   const state = presets.data;
+  const model = state?.printer.model;
+  const bed = useMemo(
+    () => state && { ...state.bed, profile: model ? model.vendor + '/' + model.name : undefined },
+    [state, model],
+  );
   const slot = state?.filament.editing ?? 0;
   const filament = state && { ...state.filament, selected: state.filament.selected[slot] ?? '' };
   const select = usePresetSwitch('filament', filament);
@@ -172,14 +177,14 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
 
       {state && preview ? (
         <PreviewArea
-          bed={state.bed}
+          bed={bed!}
           colors={state.filament.colors}
           sidebar={sidebar}
           onToggleSidebar={() => setSidebar((s) => !s)}
         />
       ) : state ? (
         <PlateArea
-          bed={state.bed}
+          bed={bed!}
           colors={state.filament.colors}
           filaments={filamentNames}
           sidebar={sidebar}

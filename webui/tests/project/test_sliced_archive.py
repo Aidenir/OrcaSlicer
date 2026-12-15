@@ -71,6 +71,86 @@ class SlicedArchive(unittest.TestCase):
             time.sleep(0.1)
         self.fail("Job timed out " + job)
 
+    def test_uploaded_thumbnail_in_gcode(self):
+        self.api("presets/printer/config", {"changes": [
+            {"key": "thumbnails", "value": "48x48/PNG, 96x96/PNG"}]}, "PATCH")
+        project = "projects/" + self.api("projects", {})["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        scene = self.api(project + "/import?filename=cube.obj", cube)
+        plate = project + "/plates/1"
+        pixels = bytes([255, 0, 0, 255]) * (512 * 512)
+        self.api(plate + "/thumbnail/" + str(scene["revision"]), pixels, "PUT")
+        self.run_job(plate + "/slice")
+        gcode = self.api(plate + "/gcode")
+        for size in (48, 96):
+            self.assertTrue(f"thumbnail begin {size}x{size} ".encode() in gcode)
+
+    def test_editable_project(self):
+        project = "projects/" + self.api("projects", {"name": "Layout"})["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        for name in ("left", "right"):
+            self.api(f"{project}/import?filename={name}.obj", cube)
+        self.api(project + "/ops", {"op": "object.move_to_plate", "objects": [1], "to": 1})
+        self.api(project + "/ops", {"op": "plate.rename", "plate": 1, "name": "Spare"})
+        self.api(project + "/plates/2/custom_gcodes", {"mode": "SingleExtruder", "gcodes": [
+            {"print_z": 4.0, "type": "PausePrint", "extruder": 1}]}, "PUT")
+        before = self.api(project + "/ops", {"op": "plate.lock", "plate": 0, "locked": True})
+        revision = before["revision"]
+        pixels = bytes([255, 0, 0, 255]) * (512 * 512)
+        with self.assertRaises(HTTPError) as stale:
+            self.api(f"{project}/plates/1/thumbnail/{revision - 1}", pixels, "PUT")
+        self.assertEqual(stale.exception.code, 409)
+        for plate in (1, 2):
+            self.api(f"{project}/plates/{plate}/thumbnail/{revision}", pixels, "PUT")
+        data = self.api(project + "/project.3mf")
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertIn("3D/3dmodel.model", archive.namelist())
+            self.assertIn("Metadata/plate_2.png", archive.namelist())
+            self.assertFalse(any(name.endswith(".gcode") for name in archive.namelist()))
+        # Optional integration with a separately installed desktop OrcaSlicer binary.
+        desktop = os.environ.get("ORCA_DESKTOP_BIN")
+        if desktop:
+            with tempfile.TemporaryDirectory() as work:
+                source = Path(work) / "Layout.3mf"
+                source.write_bytes(data)
+                result = subprocess.run(
+                    [desktop, "--allow-newer-file", "--inspect-mesh", str(source)],
+                    cwd=work, stdout=subprocess.PIPE, timeout=60, check=True,
+                )
+                objects = json.loads(result.stdout)["objects"]
+                self.assertEqual(len(objects), len(before["objects"]))
+                for loaded, original in zip(objects, before["objects"]):
+                    self.assertEqual(loaded["name"], original["name"])
+                    self.assertEqual(loaded["instance_count"], len(original["instances"]))
+                    for bound in ("min", "max"):
+                        for a, b in zip(loaded["bbox_world"][bound], original["instances"][0]["bbox"][bound]):
+                            self.assertAlmostEqual(a, b, places=4)
+                desktop_file = Path(work) / "Desktop.3mf"
+                subprocess.run(
+                    [desktop, "--allow-newer-file", "--export-3mf", str(desktop_file), str(source)],
+                    cwd=work, timeout=60, check=True,
+                )
+                back = "projects/" + self.api("projects", {})["id"]
+                restored = self.api(back + "/import?filename=Desktop.3mf", desktop_file.read_bytes())
+                self.assertEqual(len(restored["plates"]), len(before["plates"]))
+                self.assertEqual(len(restored["objects"]), len(before["objects"]))
+                for obj, original in zip(restored["objects"], before["objects"]):
+                    self.assertEqual(obj["name"], original["name"])
+                    self.assertEqual(obj["instances"][0]["plate"], original["instances"][0]["plate"])
+                    for a, b in zip(obj["instances"][0]["transform"], original["instances"][0]["transform"]):
+                        self.assertAlmostEqual(a, b, places=4)
+        other = "projects/" + self.api("projects", {})["id"]
+        after = self.api(other + "/import?filename=Layout.3mf", data)
+        self.assertEqual(after["plates"], before["plates"])
+        self.assertEqual(len(after["objects"]), 2)
+        for obj, original in zip(after["objects"], before["objects"]):
+            self.assertEqual(obj["name"], original["name"])
+            self.assertEqual(obj["instances"][0]["plate"], original["instances"][0]["plate"])
+            for a, b in zip(obj["instances"][0]["transform"], original["instances"][0]["transform"]):
+                self.assertAlmostEqual(a, b, places=4)
+        self.api(other + "/ops", {"op": "plate.rename", "plate": 1, "name": "Edited"})
+
     def test_p2s(self):
         self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
         project = "projects/" + self.api("projects", {"name": "Offline"})["id"]

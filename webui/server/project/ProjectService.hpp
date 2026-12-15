@@ -52,6 +52,8 @@ public:
     // The scene graph (webui/protocol/openapi.yaml, Project); nullopt when there is no such project.
     std::optional<nlohmann::json> scene(const std::string& id) const;
 
+    std::string thumbnail(const std::string& id, int plate, uint64_t revision) const;
+
     // Adds the objects of a model file (STL, OBJ, 3MF, STEP, …; `filename` names its format) to the
     // project. Objects without a position go to the middle of plate `plate` (from 0), or the empty
     // spot nearest it, as the desktop places a loaded model; a project file's objects keep their places,
