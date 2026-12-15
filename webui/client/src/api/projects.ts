@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { create } from 'zustand';
 
 import { api, ApiError, unwrap } from './client';
@@ -145,6 +145,49 @@ export function applyProjectEvent(type: string, data: unknown): void {
   } else if (type === 'job.finished' && d.kind === 'slice' && d.info?.project !== undefined) {
     void queryClient.invalidateQueries({ queryKey: ['slice', d.info.project] });
   }
+}
+
+/** How many G-code lines the G-code window fetches at a time. */
+export const GCODE_BLOCK = 200;
+
+/**
+ * Lines [from, to] of a plate's latest G-code (numbered from 1), for the preview's G-code window, or
+ * undefined until all have arrived. They are fetched in blocks of GCODE_BLOCK lines, so stepping through
+ * the moves fetches a block only now and then.
+ */
+export function useGcodeLines(
+  id: string | undefined,
+  plate: number,
+  result: SliceResult | undefined,
+  from: number,
+  to: number,
+) {
+  const sliced = id !== undefined && result?.state === 'done' && to >= from;
+  const first = Math.floor((from - 1) / GCODE_BLOCK);
+  const last = Math.floor((to - 1) / GCODE_BLOCK);
+  const blocks = sliced ? Array.from({ length: last - first + 1 }, (_, i) => first + i) : [];
+  return useQueries({
+    queries: blocks.map((block) => ({
+      queryKey: ['gcode-lines', id, plate, result?.revision, result?.gcode_size, result?.print_time, block],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        unwrap(
+          api.GET('/api/v1/projects/{id}/plates/{plate}/gcode/lines', {
+            params: {
+              path: { id: id!, plate: plate + 1 },
+              query: { from: block * GCODE_BLOCK + 1, count: GCODE_BLOCK },
+            },
+            signal,
+          }),
+        ),
+      staleTime: Infinity,
+    })),
+    combine: (answers) => {
+      if (!sliced || answers.some((a) => !a.data)) return undefined;
+      const lines = answers.flatMap((a) => a.data!.lines);
+      const start = from - (first * GCODE_BLOCK + 1);
+      return lines.slice(start, start + to - from + 1);
+    },
+  });
 }
 
 /**

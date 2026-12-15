@@ -68,6 +68,16 @@ const CUBE_OBJECT = {
   ],
 };
 
+/** How many lines the fake G-code has: more than the toolpaths' G-code ids. */
+export const GCODE_LINES = 100000;
+
+/** Line n of the fake G-code, from 1: a move with a comment every tenth line, a long one every 25th. */
+export function gcodeLine(n: number): string {
+  if (n % 25 === 0)
+    return `; a comment longer than the G-code window shows, at line ${n}, cut at 55 characters`;
+  return `G1 X${(n % 200) / 10} Y20.5 E.0123${n % 10 === 0 ? ' ; line ' + n : ''}`;
+}
+
 export const SLICE_RESULT = {
   state: 'done',
   stale: false,
@@ -76,6 +86,7 @@ export const SLICE_RESULT = {
   revision: 1,
   gcode_name: '20mm_cube_plate_1.gcode',
   gcode_size: 400000,
+  gcode_lines: GCODE_LINES,
   toolpaths_size: CUBE_TOOLPATHS.length,
   print_time: 1563,
   filament_used_mm: 3612,
@@ -107,7 +118,13 @@ export const SLICE_RESULT = {
  * whether the plate has a current slice at first.
  */
 export async function fakePreviewServer(page: Page, { objects = true, sliced = true } = {}) {
-  const state = { sliced, sliceRequests: 0, toolpathRequests: 0, result: { ...SLICE_RESULT } };
+  const state = {
+    sliced,
+    sliceRequests: 0,
+    toolpathRequests: 0,
+    lineRequests: 0,
+    result: { ...SLICE_RESULT },
+  };
   const project = {
     id: '1',
     name: 'Untitled',
@@ -144,6 +161,16 @@ export async function fakePreviewServer(page: Page, { objects = true, sliced = t
           status: 404,
           json: { error: 'not_sliced', message: 'The plate has not been sliced.' },
         });
+  });
+
+  await page.route('**/api/v1/projects/1/plates/1/gcode/lines?*', (route) => {
+    state.lineRequests += 1;
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('from') ?? 1);
+    const count = Math.min(Number(query.get('count') ?? 1000), 1000);
+    const lines = [];
+    for (let n = from; n < from + count && n <= GCODE_LINES; ++n) lines.push(gcodeLine(n));
+    return route.fulfill({ json: { total: GCODE_LINES, from, lines } });
   });
 
   let send: ((message: object) => void) | null = null;

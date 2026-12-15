@@ -638,6 +638,39 @@ paths:
                 type: string
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/plates/{plate}/gcode/lines:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+    get:
+      operationId: getGcodeLines
+      summary: Lines of the plate's latest G-code, for the preview's G-code window.
+      parameters:
+        - name: from
+          in: query
+          description: The first line, numbered from 1 as the toolpaths' G-code ids are.
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: count
+          in: query
+          description: How many lines; at most 1000 are returned.
+          schema:
+            type: integer
+            minimum: 0
+            default: 1000
+      responses:
+        "200":
+          description: The lines without their line endings, each cut at 1024 bytes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GcodeLines"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/projects/{id}/plates/{plate}/toolpaths:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -849,6 +882,9 @@ components:
           type: string
         gcode_size:
           type: integer
+        gcode_lines:
+          description: The number of lines in the G-code.
+          type: integer
         toolpaths_size:
           type: integer
         print_time:
@@ -862,6 +898,19 @@ components:
           type: number
         legend:
           $ref: "#/components/schemas/SliceLegend"
+    GcodeLines:
+      type: object
+      required: [total, from, lines]
+      properties:
+        total:
+          type: integer
+          description: The number of lines in the G-code.
+        from:
+          type: integer
+        lines:
+          type: array
+          items:
+            type: string
     FilamentUse:
       description: Filament used, as [metres, grams]; null when none was used for this.
       type: [array, "null"]

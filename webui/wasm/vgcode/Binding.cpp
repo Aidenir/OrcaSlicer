@@ -7,6 +7,7 @@
 
 #include "ColorRange.hpp"
 #include "GCodeInputData.hpp"
+#include "PathVertex.hpp"
 #include "Types.hpp"
 #include "Viewer.hpp"
 
@@ -330,7 +331,7 @@ public:
         return out;
     }
 
-    // One vertex's properties, for the move slider's tool position readout.
+    // One vertex's properties, for the tool position window (GCodeViewer: render_position_window).
     val get_vertex(unsigned id) const
     {
         if (id >= m_viewer.get_vertices_count())
@@ -341,6 +342,8 @@ public:
         out.set("height", v.height);
         out.set("width", v.width);
         out.set("feedrate", v.feedrate);
+        out.set("actualFeedrate", v.actual_feedrate);
+        out.set("volumetricRate", v.volumetric_rate());
         out.set("fanSpeed", v.fan_speed);
         out.set("temperature", v.temperature);
         out.set("gcodeId", v.gcode_id);
@@ -348,7 +351,43 @@ public:
         out.set("role", unsigned(v.role));
         out.set("type", unsigned(v.type));
         out.set("extruderId", unsigned(v.extruder_id));
+        out.set("colorId", unsigned(v.color_id));
+        out.set("time", v.times[size_t(m_viewer.get_time_mode())]);
+        out.set("layerDuration", v.layer_duration);
+        out.set("pressureAdvance", v.pressure_advance);
+        out.set("acceleration", v.acceleration);
+        out.set("jerk", v.jerk);
         return out;
+    }
+
+    // The time from the print's start to the end of a vertex's move.
+    float get_estimated_time_at(unsigned id) const
+    {
+        if (id >= m_viewer.get_vertices_count())
+            throw std::out_of_range("vertex out of range");
+        return m_viewer.get_estimated_time_at(id);
+    }
+
+    // The length of the move that ends at a vertex: an arc (G2/G3) is split into several vertices that
+    // share its G-code line, so their chords add up to its length (render_position_window's "Length").
+    float get_move_length(unsigned id) const
+    {
+        const size_t count = m_viewer.get_vertices_count();
+        if (id >= count)
+            throw std::out_of_range("vertex out of range");
+        const uint32_t gcode_id = m_viewer.get_vertex_at(id).gcode_id;
+        size_t first = id, last = id;
+        while (first > 0 && m_viewer.get_vertex_at(first - 1).gcode_id == gcode_id)
+            --first;
+        while (last + 1 < count && m_viewer.get_vertex_at(last + 1).gcode_id == gcode_id)
+            ++last;
+        float length = 0.0f;
+        for (size_t i = std::max<size_t>(first, 1); i <= last; ++i) {
+            const libvgcode::Vec3& a = m_viewer.get_vertex_at(i - 1).position;
+            const libvgcode::Vec3& b = m_viewer.get_vertex_at(i).position;
+            length += std::sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
+        }
+        return length;
     }
 
     unsigned get_vertices_count() const { return unsigned(m_viewer.get_vertices_count()); }
@@ -558,6 +597,8 @@ EMSCRIPTEN_BINDINGS(vgcode)
         .function("getLayersEstimatedTimes", &VGCodeViewer::get_layers_estimated_times)
         .function("getMoveStops", &VGCodeViewer::get_move_stops)
         .function("getVertex", &VGCodeViewer::get_vertex)
+        .function("getEstimatedTimeAt", &VGCodeViewer::get_estimated_time_at)
+        .function("getMoveLength", &VGCodeViewer::get_move_length)
         .function("getVerticesCount", &VGCodeViewer::get_vertices_count)
         .function("getUsedCpuMemory", &VGCodeViewer::get_used_cpu_memory)
         .function("getUsedGpuMemory", &VGCodeViewer::get_used_gpu_memory)

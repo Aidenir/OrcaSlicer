@@ -93,11 +93,16 @@ export function Legend({
   view,
   result,
   onChange,
+  gcodeWindow,
+  onToggleGcodeWindow,
 }: {
   view: ToolpathView;
   result: SliceResult;
   /** Called after the viewer was changed, to draw it again. */
   onChange(): void;
+  /** Whether the G-code window shows, and its toggle beside the fold button. */
+  gcodeWindow: boolean;
+  onToggleGcodeWindow(): void;
 }) {
   const { t } = useT();
   const [folded, setFolded] = useState(false);
@@ -307,6 +312,16 @@ export function Legend({
           onClick={() => setFolded(!folded)}
         >
           <Icon name={folded ? 'im_unfold' : 'im_fold'} size={16} />
+        </button>
+        <button
+          type="button"
+          className="legend-fold"
+          aria-label={t('G-code')}
+          title={t('Show G-code window in Preview scene.')}
+          aria-pressed={gcodeWindow}
+          onClick={onToggleGcodeWindow}
+        >
+          <Icon name="im_code" size={16} />
         </button>
         <select
           className="legend-view-type"

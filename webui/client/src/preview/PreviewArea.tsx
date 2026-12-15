@@ -8,6 +8,7 @@ import type { Bed } from '../scene/plates';
 import { Icon } from '../ui/Icon';
 import { Legend } from './Legend';
 import { fullRange, LAST_MOVE, stepSliders, toggleOneLayer, type LayerRange } from './sliders';
+import { GcodeWindow, ToolPosition } from './SequentialView';
 import { LayerSlider, MoveSlider, OneLayerButton } from './Sliders';
 import { ToolpathCanvas } from './ToolpathCanvas';
 import { ViewType } from './toolpaths';
@@ -58,6 +59,13 @@ interface Sliders {
   move: number;
   /** How many stops the moves slider has. */
   moves: number;
+  /**
+   * Whether the tool marker and its position window show: once the moves slider has left the last
+   * move, until other toolpaths are loaded (GCodeViewer: m_show_marker).
+   */
+  marker: boolean;
+  /** The G-code line of the last move drawn, from 1. */
+  line: number;
 }
 
 /**
@@ -65,15 +73,24 @@ interface Sliders {
  * then the moves up to the slider's stop, which are the last vertex of each G-code line in the layers
  * (GCodeViewer::update_moves_slider).
  */
-function applySliders(view: ToolpathView, zs: number[], layers: LayerRange, move: number): Sliders {
+function applySliders(
+  view: ToolpathView,
+  zs: number[],
+  layers: LayerRange,
+  move: number,
+  marker: boolean,
+): Sliders {
   const viewer = view.viewer;
   viewer.setLayersViewRange(layers.lower, layers.higher);
   const stops = viewer.getMoveStops();
   const last = Math.max(stops.length - 1, 0);
   const at = Math.min(Math.max(move, 0), last);
   if (stops.length > 0) viewer.setViewVisibleRange(stops[0]!, stops[at]!);
-  view.render();
-  return { zs, layers, move: at, moves: stops.length };
+  const end = viewer.getViewVisibleRange()[1];
+  const vertex = viewer.getVertex(end);
+  const shown = marker || end !== viewer.getViewFullRange()[1];
+  view.setMarker(shown ? vertex.position : undefined);
+  return { zs, layers, move: at, moves: stops.length, marker: shown, line: vertex.gcodeId };
 }
 
 /**
@@ -107,6 +124,9 @@ export function PreviewArea({
   // (GCodeViewer::apply_default_view_type).
   const defaultView = useRef('');
   const [sliders, setSliders] = useState<Sliders>();
+  // The G-code window shows unless turned off, as the desktop's default (show_gcode_window).
+  const [gcodeWindow, setGcodeWindow] = useState(true);
+  const [properties, setProperties] = useState(false);
 
   const objects = project.data?.objects ?? [];
   const plates = project.data?.plates ?? [{ index: 0, offset: [0, 0] }];
@@ -137,14 +157,14 @@ export function PreviewArea({
       }
       // New toolpaths show all their layers, up to the last move.
       const zs = Array.from(loaded.viewer.getLayersZs());
-      setSliders(applySliders(loaded, zs, fullRange(Math.max(zs.length - 1, 0)), LAST_MOVE));
+      setSliders(applySliders(loaded, zs, fullRange(Math.max(zs.length - 1, 0)), LAST_MOVE, false));
     } else setSliders(undefined);
     setView(loaded);
     setVersion((v) => v + 1);
   }, []);
   const moveSliders = useCallback(
     (layers: LayerRange, move: number) => {
-      if (view && sliders) setSliders(applySliders(view, sliders.zs, layers, move));
+      if (view && sliders) setSliders(applySliders(view, sliders.zs, layers, move, sliders.marker));
     },
     [view, sliders],
   );
@@ -169,7 +189,13 @@ export function PreviewArea({
     const onKey = (e: KeyboardEvent) => {
       const key = keys[e.key];
       const target = e.target as HTMLElement;
-      if (!key || target.closest('input, select, textarea, [contenteditable="true"]')) return;
+      if (target.closest('input, select, textarea, [contenteditable="true"]')) return;
+      // C shows or hides the G-code window, as the desktop's shortcut.
+      if (e.key.toLowerCase() === 'c' && !(e.ctrlKey || e.altKey || e.metaKey)) {
+        setGcodeWindow((shown) => !shown);
+        return;
+      }
+      if (!key) return;
       e.preventDefault();
       const held = e.shiftKey || e.ctrlKey || e.altKey || e.metaKey;
       const next = stepSliders(key, sliders.layers, sliders.move, sliders.moves, held ? 5 : 1);
@@ -215,10 +241,24 @@ export function PreviewArea({
         />
       </div>
       {view?.hasToolpaths && sliced && result.data && (
-        <Legend view={view} result={result.data} onChange={changed} />
+        <div className="preview-right">
+          <Legend
+            view={view}
+            result={result.data}
+            onChange={changed}
+            gcodeWindow={gcodeWindow}
+            onToggleGcodeWindow={() => setGcodeWindow(!gcodeWindow)}
+          />
+          {gcodeWindow && sliders && id !== undefined && (
+            <GcodeWindow id={id} plate={plate} result={result.data} line={sliders.line} />
+          )}
+        </div>
       )}
       {view?.hasToolpaths && sliced && sliders && (
         <>
+          {sliders.marker && (
+            <ToolPosition view={view} unfolded={properties} onFold={() => setProperties(!properties)} />
+          )}
           <LayerSlider
             range={sliders.layers}
             zs={sliders.zs}

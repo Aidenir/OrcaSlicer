@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { colouredShare, fakePreviewServer, toolpathCanvas } from './fakePreview';
+import { colouredShare, fakePreviewServer, gcodeLine, toolpathCanvas } from './fakePreview';
 
 test.use({ locale: 'en-US' });
 
@@ -315,4 +315,65 @@ test("the moves slider draws the top layer's moves up to its handle", async ({ p
   expect(Math.abs(half - below / 2)).toBeLessThanOrEqual(2);
   await page.keyboard.press('End');
   await expect(move).toHaveAttribute('aria-valuenow', String(below));
+});
+
+test('the G-code window follows the moves, and the tool marker shows once they leave the end', async ({
+  page,
+}) => {
+  await fakePreviewServer(page);
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  const move = page.locator('.move-slider').getByRole('slider', { name: 'Move' });
+  const last = Number(await move.getAttribute('aria-valuemax'));
+  const full = await snapshot(page);
+
+  // At the last move: the G-code around the last move's line, without the tool position window.
+  const gcode = page.getByRole('region', { name: 'G-code' });
+  const current = gcode.locator('[aria-current="true"]');
+  await expect(current).toHaveCount(1);
+  const lineAt = async () => Number(await current.locator('.gcode-number').textContent());
+  const end = await lineAt();
+  expect(end).toBeGreaterThan(1);
+  await expect(current).toContainText(gcodeLine(end).split(' ')[0]!);
+  // The current line is in the middle of the lines shown.
+  const numbers = (await gcode.locator('.gcode-number').allTextContents()).map(Number);
+  expect(numbers.length).toBeGreaterThan(5);
+  expect(Math.abs(numbers.indexOf(end) - numbers.length / 2)).toBeLessThanOrEqual(1);
+  // A long comment is cut at 55 characters.
+  const comment = gcode.locator('.gcode-comment').filter({ hasText: 'a comment longer' }).first();
+  await expect(comment).toHaveText(/^.{52}\.\.\.$/);
+  const tool = page.getByRole('group', { name: 'Tool' });
+  await expect(tool).toHaveCount(0);
+
+  // Moving back shows the tool position and moves the window to an earlier line.
+  await page.keyboard.press('Home');
+  await expect(move).toHaveAttribute('aria-valuenow', '0');
+  await expect(tool).toBeVisible();
+  await expect(tool).toContainText(/X \d+\.\d{3}\s*Y \d+\.\d{3}\s*Z \d+\.\d{3}/);
+  await expect(tool).toContainText(/Speed: \d+/);
+  await expect.poll(lineAt).toBeLessThan(end);
+
+  // Back at the end, the marker stays, as the desktop's, so the frame differs from the first.
+  await page.keyboard.press('End');
+  await expect(move).toHaveAttribute('aria-valuenow', String(last));
+  await expect(tool).toBeVisible();
+  await expect.poll(lineAt).toBe(end);
+  await expect.poll(() => snapshot(page)).not.toBe(full);
+
+  // Unfolded, the window lists the move's properties.
+  await tool.getByRole('button', { name: 'Collapse' }).click();
+  const higher = Number(await page.locator('.layer-slider').getAttribute('data-higher'));
+  const property = (name: string) => tool.getByRole('rowheader', { name, exact: true }).locator('+ td');
+  await expect(property('Layer')).toHaveText(String(higher + 1));
+  await expect(property('Speed')).toHaveText(/^\d+\.\d mm\/s$/);
+  await expect(property('Time')).toHaveText(/\(\d+\.\d{3}s\)$/);
+
+  // C hides the G-code window, and the legend's button shows it again.
+  await page.keyboard.press('c');
+  await expect(gcode).toHaveCount(0);
+  const toggle = page.locator('.preview-legend').getByRole('button', { name: 'G-code' });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(gcode).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 });

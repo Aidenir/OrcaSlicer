@@ -56,11 +56,27 @@
 
 /* The legend, at the canvas's top right (GCodeViewer::render_legend): an ImGui window with rounded
    corners and an 80% opaque background. */
-.preview-legend {
+/* The legend and, under it, the G-code window, right-aligned left of the layer slider
+   (SLIDER_RIGHT_MARGIN at the slider scale). The G-code window ends 40 px above the moves slider's
+   margin (SLIDER_BOTTOM_MARGIN at the slider scale). */
+.preview-right {
   position: absolute;
   top: 4px;
-  /* Left of the layer slider: SLIDER_RIGHT_MARGIN at the slider scale. */
   right: 98px;
+  bottom: calc(38.4px + 40px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.preview-right > * {
+  pointer-events: auto;
+}
+
+.preview-legend {
+  flex: none;
   max-height: 75%;
   overflow: auto;
   padding: 4px 8px 8px;
@@ -183,9 +199,139 @@
   margin-top: 8px;
 }
 
+.legend-fold[aria-pressed='false'] {
+  opacity: 0.5;
+}
+
 /* ImGui tints its white glyph icons with the text colour: dark on the light theme's window. */
 html:not([data-theme='dark']) .legend-fold .orca-icon {
   filter: brightness(0.25);
+}
+
+/* The G-code window (GCodeWindow::render): 80% opaque, rounded, its lines centred vertically, the
+   command in yellow, the parameters in the text colour, the comment in grey, the line numbers in light
+   orange, and the current line framed in dark orange. */
+.gcode-window {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 10px;
+  overflow: hidden;
+  font-size: var(--orca-font-12, 12px);
+  line-height: 17px;
+  white-space: pre;
+  color: var(--orca-text);
+  background: color-mix(in srgb, var(--orca-window-bg) 80%, transparent);
+  border-radius: 8px;
+  --gcode-command: #cccc00;
+  --gcode-comment: #b3b3b3;
+}
+
+html:not([data-theme='dark']) .gcode-window {
+  --gcode-command: #8c8c00;
+  --gcode-comment: #6b6b6b;
+}
+
+.gcode-line {
+  display: flex;
+  gap: 8px;
+  height: 17px;
+  margin: 0 -4px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+}
+
+.gcode-current {
+  border-color: #c16737;
+}
+
+.gcode-number {
+  flex: none;
+  text-align: right;
+  color: #eb8143;
+}
+
+.gcode-command {
+  color: var(--gcode-command);
+}
+
+.gcode-parameters {
+  margin-left: -8px;
+}
+
+.gcode-comment {
+  color: var(--gcode-comment);
+}
+
+.gcode-command + .gcode-comment,
+.gcode-parameters + .gcode-comment {
+  margin-left: -8px;
+}
+
+/* The tool position window (render_position_window), at the bottom centre over the moves slider's
+   margin: the position with coloured axis letters, the speed and the view type's detail, and above
+   them, unfolded, the move's properties with their names in the Orca colour. */
+.tool-position {
+  position: absolute;
+  left: 50%;
+  bottom: 38.4px;
+  transform: translateX(-50%);
+  padding: 10px;
+  font-size: var(--orca-font-12, 12px);
+  color: var(--orca-text);
+  white-space: pre;
+  background: color-mix(in srgb, var(--orca-window-bg) 80%, transparent);
+  border-radius: 8px;
+}
+
+.tool-position-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tool-position-axes,
+.tool-position-detail {
+  display: grid;
+  grid-template-columns: repeat(3, 9ch);
+  column-gap: 1ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-position-detail {
+  grid-template-columns: 11ch auto;
+}
+
+.axis-x {
+  color: #ff3c5b;
+}
+
+.axis-y {
+  color: #64c818;
+}
+
+.axis-z {
+  color: #2f88e9;
+}
+
+.tool-properties {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-collapse: collapse;
+  border-bottom: 1px solid var(--orca-separator);
+}
+
+.tool-properties th {
+  padding: 1px 12px 1px 0;
+  font-weight: 400;
+  text-align: left;
+  color: var(--orca-accent);
+}
+
+.tool-properties td {
+  padding: 1px 0;
 }
 
 /* The layer and moves sliders (IMSlider), at the preview's slider scale of 0.6: a 7.2 px groove on a
@@ -393,4 +539,8 @@ html:not([data-theme='dark']) .legend-fold .orca-icon {
 
 .one-layer-button:hover .icon-hover {
   visibility: visible;
+}
+
+.tool-position b {
+  font-weight: 400;
 }

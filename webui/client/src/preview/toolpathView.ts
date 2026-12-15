@@ -8,6 +8,27 @@ import type { VGCodeModule, VGCodeViewer } from './vgcode/vgcode';
 let canvases = 0;
 
 /**
+ * The tool marker (GCodeViewer::SequentialView::Marker) without a printer's hotend model: the desktop's
+ * stilized_arrow(16, 1.5, 3.0, 0.8, 3.0), a cone over a stem, turned to point down at the nozzle's
+ * tip 0.5 mm above the move's end, in white at half opacity.
+ */
+function buildMarker(): THREE.Group {
+  const material = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 });
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(1.5, 3, 16), material);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 3, 16), material);
+  // three's cone and cylinder stand along Y, centred: lay them along Z, the tip down at 0.5.
+  tip.rotation.x = -Math.PI / 2;
+  tip.position.z = 0.5 + 1.5;
+  stem.rotation.x = Math.PI / 2;
+  stem.position.z = 0.5 + 3 + 1.5;
+  const marker = new THREE.Group();
+  tip.userData.ownGeometry = stem.userData.ownGeometry = true;
+  marker.add(tip, stem);
+  marker.matrixAutoUpdate = false;
+  return marker;
+}
+
+/**
  * The Preview tab's 3D view: the plates as the Prepare tab draws them, and the plate's toolpaths drawn
  * by the desktop's own renderer, libvgcode, built for WebGL2 (webui/wasm/vgcode).
  *
@@ -29,6 +50,12 @@ export class ToolpathView {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly plates = new THREE.Group();
+  /** Drawn after the toolpaths, against their depth, as GCodeViewer::render_markers. */
+  private readonly markerScene = new THREE.Scene();
+  private readonly marker = buildMarker();
+  // The desktop's gouraud_light: a light from the camera's direction and an ambient part.
+  private readonly markerLight = new THREE.DirectionalLight(0xffffff, 2.2);
+  private markerAt: ArrayLike<number> | undefined;
   private readonly rig: CameraRig;
   private readonly resize: ResizeObserver;
   /** Where the sliced plate's origin is in the scene: G-code coordinates are the plate's. */
@@ -51,6 +78,12 @@ export class ToolpathView {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, context });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.scene.add(this.plates);
+    this.markerScene.add(
+      new THREE.AmbientLight(0xffffff, 1.2),
+      this.markerLight,
+      this.markerLight.target,
+      this.marker,
+    );
     this.rig = new CameraRig(this.canvas, () => this.render());
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.resize = new ResizeObserver(() => this.layout());
@@ -63,6 +96,7 @@ export class ToolpathView {
     this.resize.disconnect();
     this.rig.dispose();
     disposeChildren(this.plates);
+    disposeChildren(this.marker);
     this.viewer.delete();
     this.renderer.dispose();
     this.canvas.remove();
@@ -75,6 +109,12 @@ export class ToolpathView {
     if (frame) this.rig.frame(frame.key, frame.box);
     const [ox, oy] = (plates.find((p) => p.index === current)?.offset ?? [0, 0]) as [number, number];
     this.origin.makeTranslation(ox, oy, 0);
+    this.render();
+  }
+
+  /** Shows the tool marker at a move's end, in G-code coordinates; undefined hides it. */
+  setMarker(position: ArrayLike<number> | undefined): void {
+    this.markerAt = position;
     this.render();
   }
 
@@ -135,6 +175,17 @@ export class ToolpathView {
         this.canvas.height,
         null,
       );
+      if (this.markerAt) {
+        const { 0: x = 0, 1: y = 0, 2: z = 0 } = this.markerAt;
+        this.marker.matrix.copy(this.origin).multiply(new THREE.Matrix4().makeTranslation(x, y, z));
+        this.markerLight.position.copy(camera.position);
+        this.markerLight.target.position.copy(this.rig.controls.target);
+        this.renderer.resetState();
+        this.renderer.autoClear = false;
+        this.renderer.render(this.markerScene, camera);
+        this.renderer.autoClear = true;
+        this.renderer.resetState();
+      }
     }
     this.onFrame();
   }

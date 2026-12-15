@@ -185,7 +185,7 @@ REST (JSON, versioned `/api/v1`), WebSocket `/api/v1/events`, binary blobs under
 | Operations | `POST /projects/{id}/ops` with `{op: "instance.transform" \| "object.delete" \| "plate.arrange" \| "object.orient" \| "object.cut" \| "volume.add_modifier" \| "config.set" \| …}` → returns new revision + diff. `POST /ops/undo`, `/ops/redo` |
 | Presets | `GET /presets?type=print\|filament\|printer`, `GET /presets/{type}/{name}`, `PUT` (save), `POST /presets/select`, `GET /presets/diff` (dirty state / compare), vendor/printer catalogue for the setup wizard |
 | Schema | `GET /schema/config`, `GET /schema/layout`, `POST /schema/toggles` (config → enabled/visible option sets, from the ConfigManipulation port) |
-| Slicing | `POST /projects/{id}/plates/{n}/slice`, progress + warnings over WS, `GET …/gcode`, `GET …/toolpaths` (binary, chunked), `GET …/stats` (time, filament, cost per feature) |
+| Slicing | `POST /projects/{id}/plates/{n}/slice`, progress + warnings over WS, `GET …/gcode`, `GET …/gcode/lines` (the preview's G-code window), `GET …/toolpaths` (binary, chunked), `GET …/stats` (time, filament, cost per feature) |
 | Printers | `GET /printers` (bound + discovered), `POST /printers/bambu/lan` (IP + serial + access code), `POST /printers/{id}/print` (plate, AMS mapping, options), `GET /printers/{id}/status` (WS stream), `POST /printers/{id}/commands` (temps, fans, jog, light, pause/resume/stop), `GET /printers/{id}/files`, camera proxy |
 | Files | thumbnails written by client: `PUT /projects/{id}/plates/{n}/thumbnail` (client renders via WebGL; server embeds in 3MF/G-code) |
 

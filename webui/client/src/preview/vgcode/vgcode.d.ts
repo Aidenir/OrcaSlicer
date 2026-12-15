@@ -15,6 +15,8 @@ export interface Vertex {
   height: number;
   width: number;
   feedrate: number;
+  actualFeedrate: number;
+  volumetricRate: number;
   fanSpeed: number;
   temperature: number;
   gcodeId: number;
@@ -22,6 +24,13 @@ export interface Vertex {
   role: number;
   type: number;
   extruderId: number;
+  colorId: number;
+  /** The move's time in the current time mode. */
+  time: number;
+  layerDuration: number;
+  pressureAdvance: number;
+  acceleration: number;
+  jerk: number;
 }
 
 export interface VGCodeViewer {
@@ -72,6 +81,8 @@ export interface VGCodeViewer {
   getLayersEstimatedTimes(): Float32Array;
   getMoveStops(): Uint32Array;
   getVertex(id: number): Vertex;
+  getEstimatedTimeAt(id: number): number;
+  getMoveLength(id: number): number;
   getVerticesCount(): number;
   getUsedCpuMemory(): number;
   getUsedGpuMemory(): number;

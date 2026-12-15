@@ -60,7 +60,8 @@ legend and the sliders read the rest: the roles and options present with their c
 (`getExtrusionRoles`, `getExtrusionRoleColor`, `getExtrusionRoleEstimatedTime`, `getOptions`,
 `getOptionColor`), a view type's colour range (`getColorRange`), the layers' heights and times
 (`getLayersZs`, `getLayersEstimatedTimes`), the move slider's stops (`getMoveStops`, one per G-code line
-as `GCodeViewer::update_moves_slider` builds them) and one vertex (`getVertex`).
+as `GCodeViewer::update_moves_slider` builds them) and, for the tool position window, one vertex
+(`getVertex`), the time to its end (`getEstimatedTimeAt`) and the length of its move (`getMoveLength`).
 
 and the rest of the viewer's state: view ranges, option visibility, bounding box, memory use.
 `DemoToolpaths.cpp` makes synthetic toolpaths for trying it without a server.

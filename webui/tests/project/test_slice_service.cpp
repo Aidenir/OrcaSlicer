@@ -56,6 +56,23 @@ TEST_CASE("A plate's objects are sliced into G-code and toolpaths", "[SliceServi
     CHECK(result["stale"] == false);
     CHECK(result["gcode_size"].get<uint64_t>() > 1000);
 
+    // The G-code window's lines: numbered from 1, without line endings, capped at max_gcode_lines.
+    const auto lines = slicing.gcode_lines(id, 0, 1, 3);
+    REQUIRE(lines);
+    const uint64_t total = (*lines)["total"].get<uint64_t>();
+    CHECK(total > 100);
+    CHECK(result["gcode_lines"] == total);
+    CHECK((*lines)["from"] == 1);
+    REQUIRE((*lines)["lines"].size() == 3);
+    for (const json& line : (*lines)["lines"])
+        CHECK(line.get<std::string>().find_first_of("\r\n") == std::string::npos);
+    CHECK((*lines)["lines"][0].get<std::string>().rfind("; HEADER_BLOCK_START", 0) == 0);
+    CHECK((*slicing.gcode_lines(id, 0, 1, 5000))["lines"].size() == Web::SliceService::max_gcode_lines);
+    const auto last = slicing.gcode_lines(id, 0, total - 1, 10);
+    CHECK((*last)["lines"].size() == 2);
+    CHECK((*slicing.gcode_lines(id, 0, total + 1, 10))["lines"].empty());
+    CHECK_FALSE(slicing.gcode_lines(id, 1, 1, 10));
+
     // Changing the project makes the slice stale.
     REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
     CHECK(slicing.result(id, 0)["stale"] == true);

@@ -39,7 +39,16 @@ public:
     // project or the presets have changed since.
     nlohmann::json result(const std::string& project, int plate) const;
 
-    // POST /api/v1/projects/{id}/plates/{plate}/slice, GET …/slice, GET …/gcode, GET …/toolpaths.
+    // Lines [from, from + count) of a plate's G-code, numbered from 1 as the toolpaths' G-code ids are,
+    // without their line endings: {"total": lines in the file, "from": from, "lines": [...]}. count is
+    // capped at max_gcode_lines and each line at max_gcode_line_bytes. Nothing when the plate has not
+    // been sliced.
+    std::optional<nlohmann::json> gcode_lines(const std::string& project, int plate, uint64_t from, uint64_t count) const;
+    static constexpr uint64_t max_gcode_lines      = 1000;
+    static constexpr size_t   max_gcode_line_bytes = 1024;
+
+    // POST /api/v1/projects/{id}/plates/{plate}/slice, GET …/slice, GET …/gcode, GET …/gcode/lines,
+    // GET …/toolpaths.
     void add_routes(HttpServer& server);
 
     struct Result; // public only so SliceService.cpp can name it

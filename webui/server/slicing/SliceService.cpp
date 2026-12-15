@@ -21,6 +21,7 @@
 #include <boost/log/trivial.hpp>
 #include <boost/nowide/fstream.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
 #include <iterator>
@@ -42,6 +43,7 @@ struct SliceService::Result
     uint64_t                                    preset_generation = 0;
     std::string                                 gcode_path;
     std::string                                 gcode_name;
+    std::vector<size_t>                         lines_ends; // the offset after each line's '\n'
     std::shared_ptr<const std::vector<uint8_t>> toolpaths;
     json                                        summary;
 
@@ -222,6 +224,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             throw JobCancelled();
         }
         ctx.throw_if_cancelled();
+        result->lines_ends = std::move(processed.lines_ends);
 
         ctx.progress(99, "Preparing the preview");
         result->toolpaths = std::make_shared<const std::vector<uint8_t>>(
@@ -236,6 +239,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"revision", revision},
             {"gcode_name", result->gcode_name},
             {"gcode_size", ec ? 0 : gcode_size},
+            {"gcode_lines", result->lines_ends.size()},
             {"toolpaths_size", result->toolpaths->size()},
             {"print_time", processed.print_statistics.modes[size_t(PrintEstimatedStatistics::ETimeMode::Normal)].time},
             {"filament_used_mm", stats.total_used_filament},
@@ -263,10 +267,34 @@ json SliceService::result(const std::string& project, int plate) const
     return out;
 }
 
+std::optional<json> SliceService::gcode_lines(const std::string& project, int plate, uint64_t from, uint64_t count) const
+{
+    const auto result = find(project, plate);
+    if (!result)
+        return std::nullopt;
+    const auto& ends  = result->lines_ends;
+    json        lines = json::array();
+    boost::nowide::ifstream in(result->gcode_path, std::ios::binary);
+    from = std::max<uint64_t>(from, 1);
+    for (uint64_t id = from; in && id < from + std::min(count, max_gcode_lines) && id <= ends.size(); ++id) {
+        const size_t start = id == 1 ? 0 : ends[id - 2];
+        size_t       end   = ends[id - 1];
+        std::string  line(std::min(end > start ? end - start : 0, max_gcode_line_bytes), '\0');
+        in.seekg(std::streamoff(start));
+        in.read(line.data(), std::streamsize(line.size()));
+        line.resize(size_t(std::max<std::streamsize>(in.gcount(), 0)));
+        in.clear(); // a short read (a file changed behind our back) leaves the rest of the lines empty
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
+            line.pop_back();
+        lines.push_back(std::move(line));
+    }
+    return json{{"total", ends.size()}, {"from", from}, {"lines", std::move(lines)}};
+}
+
 void SliceService::add_routes(HttpServer& server)
 {
     // Wraps a handler of one project's plate, which reads {id} and {plate} from the path.
-    auto plate_route = [](auto handler) {
+    auto plate_request_route = [](auto handler) {
         return [handler](const HttpRequest& req) {
             int plate = 0;
             try {
@@ -274,8 +302,11 @@ void SliceService::add_routes(HttpServer& server)
             } catch (const std::exception&) {
                 return HttpResponse::error(400, "bad_request", "Plates are numbered from 1.");
             }
-            return handler(req.params.at("id"), plate);
+            return handler(req, req.params.at("id"), plate);
         };
+    };
+    auto plate_route = [plate_request_route](auto handler) {
+        return plate_request_route([handler](const HttpRequest&, const std::string& project, int plate) { return handler(project, plate); });
     };
 
     server.route("POST", "/api/v1/projects/{id}/plates/{plate}/slice", plate_route([this](const std::string& project, int plate) {
@@ -303,6 +334,29 @@ void SliceService::add_routes(HttpServer& server)
         res.headers.emplace_back("Content-Disposition", "attachment; filename=\"" + result->gcode_name + "\"");
         return res;
     }));
+
+    server.route("GET", "/api/v1/projects/{id}/plates/{plate}/gcode/lines",
+                 plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
+                     // ?from=N&count=M, both whole numbers.
+                     uint64_t from = 1, count = max_gcode_lines;
+                     for (size_t start = 0; start < req.query.size();) {
+                         const size_t      end  = std::min(req.query.find('&', start), req.query.size());
+                         const std::string pair = req.query.substr(start, end - start);
+                         start                  = end + 1;
+                         const size_t      eq   = pair.find('=');
+                         const std::string key  = pair.substr(0, eq);
+                         if (key != "from" && key != "count")
+                             continue;
+                         const std::string value = eq == std::string::npos ? std::string() : pair.substr(eq + 1);
+                         if (value.empty() || value.size() > 18 || value.find_first_not_of("0123456789") != std::string::npos)
+                             return HttpResponse::error(400, "bad_request", "from and count are whole numbers.");
+                         (key == "from" ? from : count) = std::stoull(value);
+                     }
+                     const auto lines = gcode_lines(project, plate, from, count);
+                     if (!lines)
+                         return HttpResponse::error(404, "not_sliced", "The plate has not been sliced.");
+                     return HttpResponse::json(200, lines->dump());
+                 }));
 
     server.route("GET", "/api/v1/projects/{id}/plates/{plate}/toolpaths", plate_route([this](const std::string& project, int plate) {
         const auto result = find(project, plate);
