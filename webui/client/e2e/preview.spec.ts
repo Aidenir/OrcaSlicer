@@ -221,3 +221,98 @@ test('the view type switch shows the colours of each view type', async ({ page }
   await expect(legend).not.toContainText('Total time');
   await expect(select).toBeVisible();
 });
+
+const snapshot = (page: import('@playwright/test').Page) =>
+  page.locator('.toolpath-view').evaluate((el) => (el as never as { snapshot(): string }).snapshot());
+
+test('the layer slider shows a range of layers, by keys, wheel and drag', async ({ page }) => {
+  await fakePreviewServer(page);
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  const slider = page.locator('.layer-slider');
+  const [lower, higher] = await slider.getByRole('slider').all();
+  // All 100 layers, the higher handle selected.
+  await expect(slider).toHaveAttribute('data-lower', '0');
+  await expect(slider).toHaveAttribute('data-higher', '99');
+  await expect(higher!).toHaveAttribute('aria-valuetext', '100, 20.00');
+  await expect(lower!).toHaveAttribute('aria-valuetext', '1, 0.20');
+  const all = await snapshot(page);
+
+  // Down moves the higher handle a layer, Shift+Down five.
+  await page.keyboard.press('ArrowDown');
+  await expect(slider).toHaveAttribute('data-higher', '98');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(slider).toHaveAttribute('data-higher', '93');
+  await expect(slider.locator('.layer-label-above')).toHaveText('94\n18.80');
+  await expect.poll(() => snapshot(page)).not.toBe(all);
+
+  // The wheel over the slider moves the selected handle.
+  await slider.hover();
+  await page.mouse.wheel(0, -100);
+  await expect(slider).toHaveAttribute('data-higher', '94');
+
+  // Dragging the lower handle half way up shows the upper half of the layers.
+  const box = (await slider.boundingBox())!;
+  const handle = (await lower!.boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const from = Number(await slider.getAttribute('data-lower'));
+  expect(from).toBeGreaterThan(40);
+  expect(from).toBeLessThan(60);
+  // Up now moves the lower handle, the one last used.
+  await page.keyboard.press('ArrowUp');
+  await expect(slider).toHaveAttribute('data-lower', String(from + 1));
+});
+
+test('one layer mode shows a single layer', async ({ page }) => {
+  await fakePreviewServer(page);
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  const slider = page.locator('.layer-slider');
+  const button = page.getByRole('button', { name: 'One layer mode' });
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(slider).toHaveAttribute('data-lower', '49');
+  await expect(slider).toHaveAttribute('data-higher', '49');
+  await expect(slider.getByRole('slider')).toHaveCount(1);
+  await page.keyboard.press('ArrowUp');
+  await expect(slider).toHaveAttribute('data-lower', '50');
+  await expect(slider).toHaveAttribute('data-higher', '50');
+  await button.click();
+  await expect(slider).toHaveAttribute('data-lower', '0');
+  await expect(slider).toHaveAttribute('data-higher', '99');
+});
+
+test("the moves slider draws the top layer's moves up to its handle", async ({ page }) => {
+  await fakePreviewServer(page);
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  const move = page.locator('.move-slider').getByRole('slider', { name: 'Move' });
+  const last = Number(await move.getAttribute('aria-valuemax'));
+  expect(last).toBeGreaterThan(10);
+  await expect(move).toHaveAttribute('aria-valuenow', String(last));
+  const full = await snapshot(page);
+
+  // Left steps back a move, Home goes to the layer's first.
+  await page.keyboard.press('ArrowLeft');
+  await expect(move).toHaveAttribute('aria-valuenow', String(last - 1));
+  await page.keyboard.press('Home');
+  await expect(move).toHaveAttribute('aria-valuenow', '0');
+  await expect.poll(() => snapshot(page)).not.toBe(full);
+  // Left at the first move goes on to the end of the layer below.
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('.layer-slider')).toHaveAttribute('data-higher', '98');
+  const below = Number(await move.getAttribute('aria-valuemax'));
+  await expect(move).toHaveAttribute('aria-valuenow', String(below));
+
+  // A click on the groove puts the handle there.
+  const groove = (await page.locator('.move-groove').boundingBox())!;
+  await page.mouse.click(groove.x + groove.width / 2, groove.y + groove.height / 2);
+  const half = Number(await move.getAttribute('aria-valuenow'));
+  expect(Math.abs(half - below / 2)).toBeLessThanOrEqual(2);
+  await page.keyboard.press('End');
+  await expect(move).toHaveAttribute('aria-valuenow', String(below));
+});

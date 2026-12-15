@@ -44,6 +44,8 @@ export class ToolpathView {
     this.canvas.className = 'plate-canvas';
     host.appendChild(this.canvas);
     this.viewer = new module.VGCodeViewer(`#${this.canvas.id}`);
+    // The moves slider walks the top layer's moves, as the desktop's default ("seq_top_layer_only").
+    if (!this.viewer.isTopLayerOnly()) this.viewer.toggleTopLayerOnly();
     // The context libvgcode made: the same canvas gives the same context.
     const context = this.canvas.getContext('webgl2')!;
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, context });

@@ -7,6 +7,8 @@ import { useSliceJob } from '../prepare/slicing';
 import type { Bed } from '../scene/plates';
 import { Icon } from '../ui/Icon';
 import { Legend } from './Legend';
+import { fullRange, LAST_MOVE, stepSliders, toggleOneLayer, type LayerRange } from './sliders';
+import { LayerSlider, MoveSlider, OneLayerButton } from './Sliders';
 import { ToolpathCanvas } from './ToolpathCanvas';
 import { ViewType } from './toolpaths';
 import type { ToolpathView } from './toolpathView';
@@ -48,6 +50,32 @@ function PlateBadge({ id, plate, filled }: { id: string | undefined; plate: numb
   );
 }
 
+/** The sliders' state: the layers shown, and the moves of the top layer drawn. */
+interface Sliders {
+  zs: number[];
+  layers: LayerRange;
+  /** The moves slider's value, from 0: how many of the top layer's moves are drawn, less one. */
+  move: number;
+  /** How many stops the moves slider has. */
+  moves: number;
+}
+
+/**
+ * Shows the sliders' layers and moves in the viewer (GLCanvas3D::apply_gcode_sliders): the layer range,
+ * then the moves up to the slider's stop, which are the last vertex of each G-code line in the layers
+ * (GCodeViewer::update_moves_slider).
+ */
+function applySliders(view: ToolpathView, zs: number[], layers: LayerRange, move: number): Sliders {
+  const viewer = view.viewer;
+  viewer.setLayersViewRange(layers.lower, layers.higher);
+  const stops = viewer.getMoveStops();
+  const last = Math.max(stops.length - 1, 0);
+  const at = Math.min(Math.max(move, 0), last);
+  if (stops.length > 0) viewer.setViewVisibleRange(stops[0]!, stops[at]!);
+  view.render();
+  return { zs, layers, move: at, moves: stops.length };
+}
+
 /**
  * The Preview tab's canvas area: the plate's toolpaths over the bed, the plates down the left with
  * their slice state, and the sidebar toggle.
@@ -78,6 +106,7 @@ export function PreviewArea({
   // applied again only when that choice changes, so a view type picked by hand stays
   // (GCodeViewer::apply_default_view_type).
   const defaultView = useRef('');
+  const [sliders, setSliders] = useState<Sliders>();
 
   const objects = project.data?.objects ?? [];
   const plates = project.data?.plates ?? [{ index: 0, offset: [0, 0] }];
@@ -105,16 +134,50 @@ export function PreviewArea({
       if (defaultView.current !== String(multi)) {
         defaultView.current = String(multi);
         loaded.viewer.setViewType(multi ? ViewType.ColorPrint : ViewType.FeatureType);
-        loaded.render();
       }
-    }
+      // New toolpaths show all their layers, up to the last move.
+      const zs = Array.from(loaded.viewer.getLayersZs());
+      setSliders(applySliders(loaded, zs, fullRange(Math.max(zs.length - 1, 0)), LAST_MOVE));
+    } else setSliders(undefined);
     setView(loaded);
     setVersion((v) => v + 1);
   }, []);
+  const moveSliders = useCallback(
+    (layers: LayerRange, move: number) => {
+      if (view && sliders) setSliders(applySliders(view, sliders.zs, layers, move));
+    },
+    [view, sliders],
+  );
   const changed = useCallback(() => {
-    view?.render();
+    // Hiding a line type or an option can change which moves there are: the moves slider goes to the end.
+    if (sliders) moveSliders(sliders.layers, LAST_MOVE);
+    else view?.render();
     setVersion((v) => v + 1);
-  }, [view]);
+  }, [view, sliders, moveSliders]);
+
+  // The desktop's preview keys: up and down for the layers, left, right, Home and End for the moves.
+  useEffect(() => {
+    if (!sliders) return;
+    const keys: Record<string, Parameters<typeof stepSliders>[0]> = {
+      ArrowUp: 'up',
+      ArrowDown: 'down',
+      ArrowLeft: 'left',
+      ArrowRight: 'right',
+      Home: 'home',
+      End: 'end',
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const key = keys[e.key];
+      const target = e.target as HTMLElement;
+      if (!key || target.closest('input, select, textarea, [contenteditable="true"]')) return;
+      e.preventDefault();
+      const held = e.shiftKey || e.ctrlKey || e.altKey || e.metaKey;
+      const next = stepSliders(key, sliders.layers, sliders.move, sliders.moves, held ? 5 : 1);
+      moveSliders(next.layers, next.move);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sliders, moveSliders]);
   // A plate's thumbnail selects it, and slices it when it has no current slice, as the desktop's.
   const select = (index: number) => {
     setPlate(index);
@@ -153,6 +216,26 @@ export function PreviewArea({
       </div>
       {view?.hasToolpaths && sliced && result.data && (
         <Legend view={view} result={result.data} onChange={changed} />
+      )}
+      {view?.hasToolpaths && sliced && sliders && (
+        <>
+          <LayerSlider
+            range={sliders.layers}
+            zs={sliders.zs}
+            onChange={(layers) =>
+              moveSliders(layers, layers.higher !== sliders.layers.higher ? LAST_MOVE : sliders.move)
+            }
+          />
+          <MoveSlider
+            move={sliders.move}
+            moves={sliders.moves}
+            onChange={(move) => moveSliders(sliders.layers, move)}
+          />
+          <OneLayerButton
+            on={sliders.layers.oneLayer}
+            onToggle={() => moveSliders(toggleOneLayer(sliders.layers), LAST_MOVE)}
+          />
+        </>
       )}
       {toolpaths.isError && (
         <div className="canvas-notice canvas-error" role="alert">
