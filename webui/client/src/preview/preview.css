@@ -199,6 +199,22 @@
   margin-top: 8px;
 }
 
+/* ImGui's button under the times: "Show stealth mode" / "Show normal mode". */
+.legend-time-mode {
+  margin: 4px 4px 0;
+  min-height: var(--orca-target);
+  padding: 2px 8px;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.legend-time-mode:hover {
+  background: color-mix(in srgb, var(--orca-accent) 30%, transparent);
+}
+
 .legend-fold[aria-pressed='false'] {
   opacity: 0.5;
 }

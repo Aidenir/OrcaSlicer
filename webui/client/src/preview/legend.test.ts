@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatCompactCount, formatCompactWeight, formatDistance, formatPercent, rangeItems } from './legend';
+import {
+  canSwitchTimeMode,
+  formatCompactCount,
+  formatCompactWeight,
+  formatDistance,
+  formatPercent,
+  rangeItems,
+} from './legend';
 
 describe('the legend writes values as the desktop', () => {
   it('writes percentages, distances, counts and weights', () => {
@@ -38,5 +45,12 @@ describe('the legend writes values as the desktop', () => {
       '1.0',
     ]);
     expect(rangeItems({ values: [], palette, logarithmic: false }, 1)).toEqual([]);
+  });
+
+  it('offers the other time mode only when it shows a different time', () => {
+    expect(canSwitchTimeMode([600, 0])).toBe(false);
+    expect(canSwitchTimeMode([600, 600.4])).toBe(false);
+    expect(canSwitchTimeMode([600, 720])).toBe(true);
+    expect(canSwitchTimeMode([])).toBe(false);
   });
 });

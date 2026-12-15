@@ -39,6 +39,8 @@ export function SliceButtons() {
   const plates = (project.data?.plates ?? []).map((p) => p.index).filter(filled);
   const running = job?.state === 'running';
   const sliced = result?.state === 'done' && !result.stale;
+  // Paths beyond the plate keep the desktop from printing or exporting the plate.
+  const printable = sliced && result.printable !== false;
 
   const runSlice = async () => {
     if (id === undefined) return;
@@ -88,7 +90,7 @@ export function SliceButtons() {
         mode={printMode}
         onMode={setPrintMode}
         onRun={runPrint}
-        disabled={!sliced}
+        disabled={!printable}
       />
     </>
   );

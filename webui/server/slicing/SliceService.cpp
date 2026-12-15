@@ -117,6 +117,51 @@ json legend_statistics(const PrintEstimatedStatistics& stats, const DynamicPrint
             {"filaments", std::move(filaments)}};
 }
 
+// The estimated times of each of the processor's modes, normal then stealth: what the legend's "Show
+// stealth mode" button switches between. A mode the printer doesn't have takes no time.
+json time_modes(const PrintEstimatedStatistics& stats)
+{
+    json modes = json::array();
+    for (const PrintEstimatedStatistics::Mode& mode : stats.modes)
+        modes.push_back({{"time", mode.time}, {"prepare_time", mode.prepare_time}});
+    return modes;
+}
+
+// The heights of the preview's layers, as libvgcode's Layers::update gathers them: the height of each
+// layer's last extrusion that isn't custom G-code.
+std::vector<float> layer_heights(const GCodeProcessorResult& processed)
+{
+    std::vector<float> zs;
+    for (const GCodeProcessorResult::MoveVertex& move : processed.moves) {
+        if (move.layer_id >= zs.size())
+            zs.resize(move.layer_id + 1, 0.f);
+        if (move.type == EMoveType::Extrude && move.extrusion_role != erCustom)
+            zs[move.layer_id] = move.position.z();
+    }
+    return zs;
+}
+
+// What the preview warns of once the G-code is processed (GLCanvas3D::_set_warning_notification_if_needed):
+// paths of different objects that collide, and paths beyond the plate or above its height, which keep the
+// desktop from printing or exporting the plate (PartPlate::is_slice_result_ready_for_print).
+json gcode_warnings(const GCodeProcessorResult& processed, const std::vector<float>& zs)
+{
+    json warnings = json::array();
+    if (const auto& conflict = processed.conflict_result) {
+        // GCodeViewer gives the layer as Layers::get_layer_id_at: the layers at or below the height.
+        const auto layer = std::upper_bound(zs.begin(), zs.end(), float(conflict->_height)) - zs.begin();
+        warnings.push_back({{"kind", "conflict"},
+                            {"layer", layer},
+                            {"height", conflict->_height},
+                            {"objects", json::array({conflict->_objName1, conflict->_objName2})}});
+    }
+    if ((processed.gcode_check_result.error_code & (1 << 2)) != 0)
+        warnings.push_back({{"kind", "outside_plate"}});
+    if ((processed.gcode_check_result.error_code & (1 << 3)) != 0)
+        warnings.push_back({{"kind", "outside_height"}});
+    return warnings;
+}
+
 int parse_plate(const std::string& text)
 {
     size_t    used  = 0;
@@ -235,7 +280,8 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         result->toolpaths = std::make_shared<const std::vector<uint8_t>>(
             export_toolpaths(processed, config.option<ConfigOptionStrings>("filament_colour")->values));
 
-        const PrintStatistics& stats = print->print_statistics();
+        const PrintStatistics&   stats = print->print_statistics();
+        const std::vector<float> zs    = layer_heights(processed);
         boost::system::error_code ec;
         const auto gcode_size = bfs::file_size(result->gcode_path, ec);
         result->summary = {
@@ -247,6 +293,10 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"gcode_lines", result->lines_ends.size()},
             {"toolpaths_size", result->toolpaths->size()},
             {"print_time", processed.print_statistics.modes[size_t(PrintEstimatedStatistics::ETimeMode::Normal)].time},
+            {"time_modes", time_modes(processed.print_statistics)},
+            {"layers", zs.size()},
+            {"gcode_warnings", gcode_warnings(processed, zs)},
+            {"printable", processed.gcode_check_result.error_code == 0 && !processed.filament_printable_reuslt.has_value()},
             {"filament_used_mm", stats.total_used_filament},
             {"filament_weight_g", stats.total_weight},
             {"filament_cost", stats.total_cost},

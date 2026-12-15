@@ -5,6 +5,7 @@ import { useT } from '../i18n/store';
 import { shortTime } from '../prepare/time';
 import { Icon } from '../ui/Icon';
 import {
+  canSwitchTimeMode,
   cssColor,
   formatCompactCount,
   formatCompactWeight,
@@ -14,7 +15,15 @@ import {
   rangeItems,
 } from './legend';
 import type { ToolpathView } from './toolpathView';
-import { OPTION_MSGIDS, OptionType, RANGE_VIEWS, ROLE_MSGIDS, VIEW_TYPES, ViewType } from './toolpaths';
+import {
+  OPTION_MSGIDS,
+  OptionType,
+  RANGE_VIEWS,
+  ROLE_MSGIDS,
+  TimeMode,
+  VIEW_TYPES,
+  ViewType,
+} from './toolpaths';
 import type { Rgb } from './vgcode/vgcode';
 
 type Legend = NonNullable<SliceResult['legend']>;
@@ -109,7 +118,11 @@ export function Legend({
   const viewer = view.viewer;
   const type = viewer.getViewType() as ViewType;
   const legend = result.legend;
-  const total = result.print_time ?? viewer.getEstimatedTime();
+  // The time of the mode the viewer shows, normal or stealth (GCodeViewer's time modes).
+  const timeMode = viewer.getTimeMode();
+  const modes = result.time_modes ?? [];
+  const total = modes[timeMode]?.time ?? result.print_time ?? viewer.getEstimatedTime();
+  const canSwitch = canSwitchTimeMode(modes.map((m) => m.time));
   const change = (apply: () => void) => {
     apply();
     onChange();
@@ -292,7 +305,7 @@ export function Legend({
     );
   }
 
-  const prepare = legend?.prepare_time ?? 0;
+  const prepare = modes[timeMode]?.prepare_time ?? legend?.prepare_time ?? 0;
   const excluded = legend ? (legend.filaments.flatMap((f) => [f.support, f.flushed, f.tower]) as Use[]) : [];
   const [exM, exG] = excluded.reduce<[number, number]>(
     (s, u) => (u ? [s[0] + (u[0] ?? 0), s[1] + (u[1] ?? 0)] : s),
@@ -341,7 +354,10 @@ export function Legend({
           {body}
           {type !== ViewType.Summary && (
             <div className="legend-time">
-              <Title>{type === ViewType.FeatureType ? t('Total estimation') : t('Time Estimation')}</Title>
+              <Title>
+                {type === ViewType.FeatureType ? t('Total estimation') : t('Time Estimation')}
+                {canSwitch && timeMode === TimeMode.Normal ? ` [${t('Normal mode')}]` : ''}
+              </Title>
               {type === ViewType.FeatureType && (
                 <>
                   <Line
@@ -356,6 +372,19 @@ export function Legend({
               {prepare !== 0 && <Line label={t('Prepare time')}>{shortTime(prepare)}</Line>}
               <Line label={t('Model printing time')}>{shortTime(total - prepare)}</Line>
               <Line label={t('Total time')}>{shortTime(total)}</Line>
+              {canSwitch && (
+                <button
+                  type="button"
+                  className="legend-time-mode"
+                  onClick={() =>
+                    change(() =>
+                      viewer.setTimeMode(timeMode === TimeMode.Normal ? TimeMode.Stealth : TimeMode.Normal),
+                    )
+                  }
+                >
+                  {timeMode === TimeMode.Normal ? t('Show stealth mode') : t('Show normal mode')}
+                </button>
+              )}
             </div>
           )}
           {type === ViewType.ColorPrint && (

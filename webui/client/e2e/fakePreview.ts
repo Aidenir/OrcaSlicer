@@ -89,6 +89,14 @@ export const SLICE_RESULT = {
   gcode_lines: GCODE_LINES,
   toolpaths_size: CUBE_TOOLPATHS.length,
   print_time: 1563,
+  // The printer has a stealth mode, which takes longer.
+  time_modes: [
+    { time: 1563, prepare_time: 0.79 },
+    { time: 1876, prepare_time: 0.79 },
+  ],
+  layers: 100,
+  gcode_warnings: [] as { kind: string; layer?: number; height?: number; objects?: string[] }[],
+  printable: true,
   filament_used_mm: 3612,
   filament_weight_g: 10.77,
   filament_cost: 0.27,

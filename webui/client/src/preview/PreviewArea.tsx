@@ -254,10 +254,13 @@ export function PreviewArea({
   );
   const changed = useCallback(() => {
     // Hiding a line type or an option can change which moves there are: the moves slider goes to the end.
-    if (sliders) moveSliders(sliders.layers, LAST_MOVE);
-    else view?.render();
+    // The layers' times follow the time mode the legend shows.
+    if (view && sliders) {
+      const times = cumulativeTimes(view.viewer.getLayersEstimatedTimes());
+      setSliders(applySliders(view, sliders.zs, times, sliders.layers, LAST_MOVE, sliders.marker));
+    } else view?.render();
     setVersion((v) => v + 1);
-  }, [view, sliders, moveSliders]);
+  }, [view, sliders]);
 
   // The desktop's preview keys: up and down for the layers, left, right, Home and End for the moves.
   useEffect(() => {

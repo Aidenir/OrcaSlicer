@@ -613,6 +613,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A filament's or a time mode's line under the total, indented. */
+.sliced-info-sub {
+  display: contents;
+}
+
+.sliced-info-sub dt {
+  padding-left: 12px;
+}
+
 .sliced-warning {
   margin: 0;
   color: var(--orca-secondary);

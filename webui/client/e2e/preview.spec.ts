@@ -448,3 +448,45 @@ test('the layer slider adds, shows and deletes layer codes, and a change re-slic
   await jump.getByLabel(/Please enter the layer number/).press('Enter');
   await expect(slider).toHaveAttribute('data-higher', '49');
 });
+
+test('the sliced info gives the time of each mode, the layers and what the G-code processor warns of', async ({
+  page,
+}) => {
+  const server = await fakePreviewServer(page);
+  server.state.result = {
+    ...server.state.result,
+    gcode_warnings: [
+      { kind: 'conflict', layer: 3, height: 0.6, objects: ['20mm_cube.obj', 'pyramid.obj'] },
+      { kind: 'outside_plate' },
+    ],
+    printable: false,
+  };
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+
+  const info = page.getByRole('region', { name: 'Sliced Info' });
+  await expect(info.getByText('Layers', { exact: true })).toBeVisible();
+  await expect(info.getByText('100', { exact: true })).toBeVisible();
+  await expect(info.getByText('Normal mode', { exact: true })).toBeVisible();
+  await expect(info.getByText('26m3s')).toBeVisible();
+  await expect(info.getByText('Stealth mode', { exact: true })).toBeVisible();
+  await expect(info.getByText('31m16s')).toBeVisible();
+  await expect(
+    info.getByText(
+      'Conflicts of G-code paths have been found at layer 3, Z = 0.60mm. Please separate the conflicted objects farther (20mm_cube.obj <-> pyramid.obj).',
+    ),
+  ).toBeVisible();
+  await expect(info.getByRole('alert')).toHaveText('A G-code path goes beyond plate boundaries.');
+  // A path beyond the plate keeps the G-code from being exported, as on the desktop.
+  await expect(page.getByRole('button', { name: 'Export G-code file' })).toBeDisabled();
+
+  // The legend shows the normal mode's times, and its button switches to the stealth mode's.
+  const legend = page.locator('.preview-legend');
+  await expect(legend.locator('.legend-time')).toContainText('Total estimation [Normal mode]');
+  await expect(legend.locator('.legend-time')).toContainText('26m3s');
+  await legend.getByRole('button', { name: 'Show stealth mode' }).click();
+  await expect(legend.locator('.legend-time')).toContainText('31m16s');
+  await expect(legend.locator('.legend-time')).not.toContainText('[Normal mode]');
+  await legend.getByRole('button', { name: 'Show normal mode' }).click();
+  await expect(legend.locator('.legend-time')).toContainText('26m3s');
+});

@@ -1,6 +1,7 @@
 // How the desktop's preview legend writes its values (GCodeViewer::render_legend and its helpers),
 // kept apart from the component so they can be tested.
 
+import { shortTime } from '../prepare/time';
 import type { ColorRange, Rgb } from './vgcode/vgcode';
 
 /** format_percent: a share of 0..1 as a percentage without the sign. */
@@ -67,4 +68,12 @@ export function rangeItems(range: ColorRange, decimals: number): { color: Rgb; l
 /** An [r, g, b] of 0–255 as a CSS colour. */
 export function cssColor([r, g, b]: readonly number[]): string {
   return `rgb(${r} ${g} ${b})`;
+}
+
+/**
+ * can_switch_time_mode: whether the legend offers the other time mode, which it does when the modes that
+ * take any time show different times.
+ */
+export function canSwitchTimeMode(times: readonly number[]): boolean {
+  return new Set(times.filter((time) => time > 0).map(shortTime)).size > 1;
 }

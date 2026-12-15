@@ -1002,6 +1002,49 @@ components:
         print_time:
           description: Estimated print time, in seconds (normal mode).
           type: number
+        time_modes:
+          description: >
+            The estimated time of each of the G-code processor's modes, normal then stealth, in seconds:
+            what the legend's "Show stealth mode" button switches between. A mode the printer doesn't have
+            takes no time.
+          type: array
+          items:
+            type: object
+            required: [time, prepare_time]
+            properties:
+              time:
+                type: number
+              prepare_time:
+                type: number
+        layers:
+          description: The number of layers of the preview.
+          type: integer
+        gcode_warnings:
+          description: >
+            What the preview warns of once the G-code is processed: paths of different objects that collide
+            (from the first one met: its layer and height, and the two objects), paths beyond the plate, and
+            paths above its printable height.
+          type: array
+          items:
+            type: object
+            required: [kind]
+            properties:
+              kind:
+                type: string
+                enum: [conflict, outside_plate, outside_height]
+              layer:
+                type: integer
+              height:
+                type: number
+              objects:
+                type: array
+                items:
+                  type: string
+        printable:
+          description: >
+            Whether the G-code may be printed or exported: false when its paths go beyond the plate or its
+            height, or a filament can't be printed, as the desktop decides.
+          type: boolean
         filament_used_mm:
           type: number
         filament_weight_g:

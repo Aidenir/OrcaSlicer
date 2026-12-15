@@ -1,5 +1,6 @@
 #include "project_test_utils.hpp"
 #include "project/CustomGCodes.hpp"
+#include "project/ProjectOps.hpp"
 #include "slicing/SliceService.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -31,6 +32,13 @@ TEST_CASE("A plate's objects are sliced into G-code and toolpaths", "[SliceServi
     REQUIRE(done["state"] == "done");
     CHECK(done["result"]["print_time"].get<double>() > 0.);
     CHECK(done["result"]["filament_used_mm"].get<double>() > 0.);
+    // The sliced info: the time of each mode, normal first, the number of layers (a 20 mm cube at the
+    // process's 0.2 mm), and nothing the G-code processor warns of.
+    REQUIRE(done["result"]["time_modes"].size() == 2);
+    CHECK(done["result"]["time_modes"][0]["time"] == done["result"]["print_time"]);
+    CHECK(done["result"]["layers"].get<int>() == Approx(100).margin(2));
+    CHECK(done["result"]["gcode_warnings"].empty());
+    CHECK(done["result"]["printable"] == true);
 
     // What the legend shows beside the toolpaths: the filament of each line type, in metres and grams,
     // adding up to the total, and the one filament's use by the model.
@@ -190,4 +198,38 @@ TEST_CASE("Layer codes go into the plate's G-code, and changing them makes only 
     // Removing the codes makes the slice stale again.
     REQUIRE(server.projects.set_custom_gcodes(id, 0, CustomGCode::Info(), error) == Web::ProjectService::OpStatus::Changed);
     CHECK(slicing.result(id, 0)["stale"] == true);
+}
+
+TEST_CASE("Objects whose paths collide are warned of with the layer and their names", "[SliceService]")
+{
+    Server            server;
+    Web::SliceService slicing(server.projects, server.presets, server.jobs);
+    const std::string id = server.import("20mm_cube.obj");
+    std::string       error;
+    REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
+    // Put the pyramid across the cube's side, as the desktop lets one drag an object.
+    const json cube = (*server.projects.scene(id))["objects"][0]["instances"][0]["transform"];
+    const auto op   = Web::parse_op({{"op", "instance.transform"},
+                                     {"object", 1},
+                                     {"position", {cube[12].get<double>() + 10., cube[13].get<double>(), 0.}}},
+                                    error);
+    REQUIRE(op);
+    REQUIRE(server.projects.apply(id, *op, error) == Web::ProjectService::OpStatus::Changed);
+
+    const auto job = slicing.start(id, 0, error);
+    INFO(error);
+    REQUIRE(job);
+    REQUIRE(server.jobs.wait(*job, std::chrono::minutes(5)));
+    const json done = *server.jobs.get(*job);
+    INFO(done.dump());
+    REQUIRE(done["state"] == "done");
+    const json& warnings = done["result"]["gcode_warnings"];
+    REQUIRE(warnings.size() == 1);
+    CHECK(warnings[0]["kind"] == "conflict");
+    // They meet from the first layer, whose bottom is the bed: the desktop says "layer 0, Z = 0.00mm".
+    CHECK(warnings[0]["layer"] == 0);
+    CHECK(warnings[0]["height"].get<double>() == Approx(0.));
+    CHECK(warnings[0]["objects"].size() == 2);
+    // A conflict still lets the plate print, as on the desktop.
+    CHECK(done["result"]["printable"] == true);
 }

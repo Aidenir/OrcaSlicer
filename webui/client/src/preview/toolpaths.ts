@@ -23,6 +23,10 @@ export const ViewType = {
 } as const;
 export type ViewType = (typeof ViewType)[keyof typeof ViewType];
 
+/** libvgcode::ETimeMode */
+export const TimeMode = { Normal: 0, Stealth: 1 } as const;
+export type TimeMode = (typeof TimeMode)[keyof typeof TimeMode];
+
 /** The view type combo's entries, in the desktop's order (GCodeViewer::update_by_mode), and their names. */
 export const VIEW_TYPES: readonly { type: ViewType; msgid: string }[] = [
   { type: ViewType.Summary, msgid: 'Summary' },
