@@ -5,6 +5,7 @@ import type { FlattenFace, ModelObject, Project } from '../api/projects';
 import { CameraRig } from '../scene/camera';
 import { buildPlates, disposeChildren, SCENE_COLORS, type Bed, type PlateAction } from '../scene/plates';
 import { geometry } from '../scene/geometry';
+import { RotateGizmo, type Axis } from '../scene/rotateGizmo';
 
 export type { Bed, PlateAction };
 
@@ -166,6 +167,12 @@ export class SceneView {
   private down: { x: number; y: number; button: number } | undefined;
   private longPress = 0;
   private readonly transform: TransformControls;
+  /** The Rotate gizmo, the desktop's own (GLGizmoRotate3D), in place of TransformControls' rotate mode. */
+  private readonly rotate = new RotateGizmo();
+  /** A drag of one of its grabbers. */
+  private rotating = false;
+  /** The angle the rotate gizmo shows, by the pointer. */
+  private readonly tooltip: HTMLDivElement;
   private readonly pivot = new THREE.Object3D();
   private gizmo: Gizmo | undefined;
   private drawn: DrawnInstance[] = [];
@@ -235,7 +242,11 @@ export class SceneView {
     this.transform.addEventListener('mouseUp', () => this.commit());
     this.transform.addEventListener('change', () => this.render());
     this.pivot.matrixAutoUpdate = true;
-    this.scene.add(this.pivot, this.transform.getHelper());
+    this.scene.add(this.pivot, this.transform.getHelper(), this.rotate.group);
+    this.tooltip = document.createElement('div');
+    this.tooltip.className = 'gizmo-tooltip';
+    this.tooltip.hidden = true;
+    host.appendChild(this.tooltip);
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x606060, 2.2));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -250,6 +261,14 @@ export class SceneView {
     canvas.addEventListener('pointermove', this.pointerMove);
     canvas.addEventListener('pointercancel', () => {
       this.cancelLongPress();
+      if (this.rotating) {
+        this.rotating = false;
+        this.rotate.end();
+        this.rig.controls.enabled = true;
+        this.pivot.quaternion.identity();
+        this.showTooltip();
+        this.cancelPreview();
+      }
       if (!this.moving) return;
       this.moving = undefined;
       this.rig.controls.enabled = true;
@@ -269,6 +288,8 @@ export class SceneView {
     cancelAnimationFrame(this.frame);
     this.cancelLongPress();
     this.transform.dispose();
+    this.rotate.dispose();
+    this.tooltip.remove();
     this.resize.disconnect();
     this.outline.dispose();
     this.rig.dispose();
@@ -421,6 +442,8 @@ export class SceneView {
     const chosen = this.drawn.filter((d) => this.selection.has(d.object));
     if (!this.gizmo || this.gizmo === 'flatten' || chosen.length === 0) {
       this.transform.detach();
+      this.rotate.hide();
+      this.showTooltip();
       return;
     }
     const box = new THREE.Box3();
@@ -429,6 +452,15 @@ export class SceneView {
     this.pivot.quaternion.identity();
     this.pivot.scale.set(1, 1, 1);
     this.pivot.updateMatrix();
+    if (this.gizmo === 'rotate') {
+      this.transform.detach();
+      const size = box.getSize(new THREE.Vector3());
+      // Selection::get_bounding_sphere(), as near as the box gives it.
+      this.rotate.place(this.pivot.position, size.length() / 2, Math.max(size.x, size.y, size.z));
+      return;
+    }
+    this.rotate.hide();
+    this.showTooltip();
     this.transform.setMode(this.gizmo === 'move' ? 'translate' : this.gizmo);
     // The desktop moves and rotates along the scene's axes.
     this.transform.setSpace(this.gizmo === 'scale' ? 'local' : 'world');
@@ -604,7 +636,7 @@ export class SceneView {
 
   /** Where the gizmo's middle is on the canvas, in CSS pixels, for tests. */
   gizmoAt(): [number, number] | undefined {
-    if (!this.transform.object) return undefined;
+    if (!this.transform.object && !this.rotate.visible) return undefined;
     const p = this.pivot.position.clone().project(this.rig.camera);
     const { clientWidth: w, clientHeight: h } = this.host;
     return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h];
@@ -621,6 +653,7 @@ export class SceneView {
     if (w === 0 || h === 0) return;
     // The stylesheet sizes the canvas: a size in pixels on it would keep the area from narrowing.
     this.renderer.setSize(w, h, false);
+    this.rotate.setResolution(w, h);
     this.rig.setAspect(w / h);
     this.render();
   }
@@ -672,6 +705,34 @@ export class SceneView {
     return raycaster;
   }
 
+  /** Where a scene point is on the canvas, in CSS pixels. */
+  private toCanvas(p: THREE.Vector3): [number, number] {
+    const v = p.clone().project(this.rig.camera);
+    const { clientWidth: w, clientHeight: h } = this.host;
+    return [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h];
+  }
+
+  private rotateGrabberAt(e: { clientX: number; clientY: number }): Axis | undefined {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return this.rotate.grabberAt(e.clientX - rect.left, e.clientY - rect.top, (p) => this.toCanvas(p));
+  }
+
+  /** The rotate gizmo's tooltip beside the pointer, or none. */
+  private showTooltip(e?: { clientX: number; clientY: number }) {
+    const text = e && this.rotate.tooltip();
+    this.tooltip.hidden = !text;
+    if (!text || !e) return;
+    const rect = this.host.getBoundingClientRect();
+    this.tooltip.textContent = text;
+    this.tooltip.style.left = `${e.clientX - rect.left + 12}px`;
+    this.tooltip.style.top = `${e.clientY - rect.top + 16}px`;
+  }
+
+  /** Where the rotate gizmo's grabber of an axis is on the canvas, in CSS pixels, for tests. */
+  rotateGrabber(axis: Axis): [number, number] | undefined {
+    return this.rotate.visible ? this.toCanvas(this.rotate.grabberCenter(axis)) : undefined;
+  }
+
   private readonly cancelLongPress = () => {
     clearTimeout(this.longPress);
     this.longPress = 0;
@@ -685,6 +746,18 @@ export class SceneView {
         ? { x: e.clientX, y: e.clientY, button: e.button }
         : undefined;
     if (!this.down) return;
+    const grabbed = e.button === 0 ? this.rotateGrabberAt(e) : undefined;
+    if (grabbed !== undefined) {
+      this.down = undefined;
+      this.rotating = true;
+      this.pivotStart.copy(this.pivot.matrix);
+      this.rotate.begin(grabbed);
+      this.rig.controls.enabled = false;
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+      this.showTooltip(e);
+      this.render();
+      return;
+    }
     if (e.button === 0 && !(e.ctrlKey || e.shiftKey || e.metaKey)) {
       this.objects.updateMatrixWorld(true);
       const hit = this.raycaster(e).intersectObjects(this.objects.children, true)[0];
@@ -713,6 +786,13 @@ export class SceneView {
   };
 
   private readonly pointerMove = (e: PointerEvent) => {
+    if (this.rotating) {
+      this.rotate.drag(this.raycaster(e).ray);
+      this.pivot.quaternion.copy(this.rotate.rotation());
+      this.preview();
+      this.showTooltip(e);
+      return;
+    }
     const down = this.down;
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG_THRESHOLD) this.cancelLongPress();
     const moving = this.moving;
@@ -733,6 +813,10 @@ export class SceneView {
     }
     // A plate's button lights up under a mouse that is not dragging, as on the desktop.
     if (e.pointerType !== 'mouse' || e.buttons !== 0) return;
+    if (this.rotate.visible) {
+      if (this.rotate.hover(this.rotateGrabberAt(e))) this.render();
+      this.showTooltip(e);
+    }
     if (this.gizmo === 'flatten') {
       const face = this.faceAt(e);
       if (face?.instance !== this.hoveredFace?.instance || face?.face !== this.hoveredFace?.face) {
@@ -751,6 +835,10 @@ export class SceneView {
   };
 
   private readonly pointerLeave = () => {
+    if (!this.rotating && this.rotate.hover(undefined)) {
+      this.showTooltip();
+      this.render();
+    }
     if (!this.hovered) return;
     this.hovered = undefined;
     this.renderer.domElement.style.cursor = '';
@@ -761,6 +849,15 @@ export class SceneView {
 
   private readonly pointerUp = (e: PointerEvent) => {
     this.cancelLongPress();
+    if (this.rotating) {
+      this.rotating = false;
+      this.rig.controls.enabled = true;
+      this.commit();
+      this.rotate.end();
+      this.showTooltip(e);
+      this.render();
+      return;
+    }
     const down = this.down;
     this.down = undefined;
     const moving = this.moving;

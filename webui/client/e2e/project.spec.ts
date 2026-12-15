@@ -738,6 +738,46 @@ test('the Move, Rotate and Scale gizmos show the object operations of the select
   await expect(panel).toHaveCount(0);
 });
 
+test('the rotate gizmo turns about an axis by its grabber, snapping to 45° in the snap radii', async ({
+  page,
+}) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('r');
+  const plate = page.getByRole('img', { name: /250 × 250 × 250 mm/ });
+  await expect(plate).toHaveAttribute('data-gizmo', 'rotate');
+  const box = (await plate.boundingBox())!;
+  type El = HTMLElement & {
+    gizmoAt?: () => number[];
+    rotateGrabber?: (axis: number) => number[] | undefined;
+  };
+  const middle = (await plate.evaluate((el) => (el as El).gizmoAt?.()))!;
+  const grabber = (await plate.evaluate((el) => (el as El).rotateGrabber?.(2)))!;
+  expect(grabber).toBeDefined();
+
+  // Z's grabber, taken and dragged to the far side of the middle, within the snap radii: half a turn.
+  await page.mouse.move(box.x + grabber[0]!, box.y + grabber[1]!);
+  await expect(page.locator('.gizmo-tooltip')).toHaveText('Z: 0.00');
+  await page.mouse.down();
+  const half = [middle[0]! - (grabber[0]! - middle[0]!) / 2, middle[1]! - (grabber[1]! - middle[1]!) / 2];
+  await page.mouse.move(box.x + half[0]!, box.y + half[1]!, { steps: 8 });
+  await expect(page.locator('.gizmo-tooltip')).toHaveText('Z: 180.00');
+  await page.mouse.up();
+  await expect
+    .poll(() => server.ops.at(-1))
+    .toMatchObject({ op: 'instances.transform', kind: 'rotate', instances: [{ object: 0, instance: 0 }] });
+  const matrix = (server.ops.at(-1) as { instances: { matrix: number[] }[] }).instances[0]!.matrix;
+  expect(matrix[0]).toBeCloseTo(-1);
+  expect(matrix[5]).toBeCloseTo(-1);
+  expect(matrix[10]).toBeCloseTo(1);
+  // About the cube's middle, which stays where it was.
+  expect(matrix[12]).toBeCloseTo(125);
+  expect(matrix[13]).toBeCloseTo(125);
+});
+
 test('dragging an object selects it and moves it along the bed', async ({ page }) => {
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));

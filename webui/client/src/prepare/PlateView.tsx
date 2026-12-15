@@ -79,10 +79,12 @@ export function PlateView({
       snapshot?: () => string;
       gizmoAt?: () => [number, number] | undefined;
       plateNameAt?: () => [number, number] | undefined;
+      rotateGrabber?: (axis: 0 | 1 | 2) => [number, number] | undefined;
     };
     el.snapshot = () => v.snapshot();
     el.gizmoAt = () => v.gizmoAt();
     el.plateNameAt = () => v.plateNameAt();
+    el.rotateGrabber = (axis) => v.rotateGrabber(axis);
     return () => {
       v.dispose();
       view.current = null;
