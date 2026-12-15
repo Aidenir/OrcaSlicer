@@ -113,10 +113,11 @@ export function useEditedConfig(type: EditableType, enabled = true) {
 /** Changes settings of the edited preset; the preset state is fetched again for its dirty mark and bed. */
 export function useEditConfig(type: EditableType) {
   return useMutation({
-    mutationFn: (changes: ConfigChange[]) =>
-      unwrap(api.PATCH('/api/v1/presets/{type}/config', { params: { path: { type } }, body: { changes } })),
+    mutationFn: (body: { changes: ConfigChange[]; answers?: Record<string, boolean>; generation?: number }) =>
+      unwrap(api.PATCH('/api/v1/presets/{type}/config', { params: { path: { type } }, body })),
     onSuccess: (config) => {
       queryClient.setQueryData(configKey(type), config);
+      if (type === 'printer') void queryClient.invalidateQueries({ queryKey: configKey('print') });
       void queryClient.invalidateQueries({ queryKey: PRESETS_KEY });
     },
   });

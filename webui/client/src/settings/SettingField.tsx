@@ -14,6 +14,7 @@ interface Props {
   label: string;
   modified: boolean;
   disabled?: boolean;
+  reason?: string;
   onChange: (value: string, index: number | undefined) => void;
 }
 
@@ -31,7 +32,17 @@ function textCodec(option: ConfigOption, index: number | undefined) {
 }
 
 /** One setting's editor, as the desktop's Field of its type draws it. */
-export function SettingField({ name, option, value, index, label, modified, disabled, onChange }: Props) {
+export function SettingField({
+  name,
+  option,
+  value,
+  index,
+  label,
+  modified,
+  disabled,
+  reason,
+  onChange,
+}: Props) {
   const { t } = useT();
   const id = useId();
   const scalar = elementOf(option.type, value, index);
@@ -43,6 +54,7 @@ export function SettingField({ name, option, value, index, label, modified, disa
   const setText = (next: string) => setDraft({ base: shown, text: next });
 
   const commit = (next: string) => {
+    setDraft(undefined);
     const serialized = codec.write(next);
     if (serialized !== scalar) onChange(serialized, index);
   };
@@ -128,7 +140,7 @@ export function SettingField({ name, option, value, index, label, modified, disa
   }
 
   return (
-    <div className="setting-field" title={tooltip}>
+    <div className="setting-field" title={reason ? t(reason) + '\n\n' + tooltip : tooltip}>
       {label && (
         <label htmlFor={id} className={modified ? 'setting-label setting-label-modified' : 'setting-label'}>
           {label}

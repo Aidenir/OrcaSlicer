@@ -502,3 +502,41 @@ TEST_CASE("A user preset is deleted and its parent selected", "[PresetService]")
     CHECK_FALSE(contains(names(restarted.state()["print"]["presets"]), "My process"));
     CHECK(contains(names(restarted.state()["print"]["presets"]), "Child process"));
 }
+
+TEST_CASE("Process questions leave the batch pending until answered against the same presets", "[PresetService]")
+{
+    DataDir dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    json before, after, question;
+    REQUIRE(service.edited_config("print", before, error));
+    const auto generation = service.generation();
+    const json changes = json::array({{{"key", "wall_loops"}, {"value", "3"}}, {{"key", "spiral_mode"}, {"value", "1"}}});
+    REQUIRE_FALSE(service.edit_config("print", changes, error, json::object(), &question));
+    REQUIRE(question.at("id") == "spiral_mode");
+    REQUIRE(service.edited_config("print", after, error));
+    CHECK(before == after);
+    CHECK(service.generation() == generation);
+    json reply = {{"answers", {{"spiral_mode", true}}}, {"generation", generation}};
+    SECTION("accept") {
+        REQUIRE(service.edit_config("print", changes, error, reply));
+        REQUIRE(service.edited_config("print", after, error));
+        CHECK(after["values"]["wall_loops"] == "1");
+        CHECK(after["hidden"].contains("sparse_infill_pattern"));
+        CHECK(after["disabled"].contains("top_shell_thickness"));
+        CHECK(service.full_config().opt_bool("spiral_mode"));
+    }
+    SECTION("decline") {
+        reply["answers"]["spiral_mode"] = false;
+        REQUIRE(service.edit_config("print", changes, error, reply));
+        CHECK_FALSE(service.full_config().opt_bool("spiral_mode"));
+        CHECK(service.full_config().opt_int("wall_loops") == 3);
+    }
+    SECTION("another edit intervened") {
+        REQUIRE(service.edit_config("print", json::array({{{"key", "wall_loops"}, {"value", "4"}}}), error));
+        REQUIRE_FALSE(service.edit_config("print", changes, error, reply, &question));
+        CHECK(question["error"] == "stale_config");
+        CHECK(service.full_config().opt_int("wall_loops") == 4);
+    }
+}

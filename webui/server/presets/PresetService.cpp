@@ -1,5 +1,6 @@
 #include "PresetService.hpp"
 
+#include "ConfigManipulation.hpp"
 #include "InstalledVendors.hpp"
 #include "PresetName.hpp"
 #include "events/EventBus.hpp"
@@ -304,7 +305,6 @@ void PresetService::save_selections()
 
 void PresetService::changed()
 {
-    ++m_generation;
     if (m_events != nullptr)
         m_events->publish("presets.changed", json::object());
 }
@@ -419,6 +419,7 @@ bool PresetService::select_variant(const std::string& variant, std::string& erro
         b.update_compatible(PresetSelectCompatibleType::Always);
         b.update_multi_material_filament_presets();
         save_selections();
+        ++m_generation;
     }
     changed();
     return true;
@@ -438,10 +439,15 @@ bool PresetService::edited_config(const std::string& type, json& out, std::strin
     for (const std::string& key : edited.config.keys())
         values[key] = edited.config.opt_serialize(key);
     out = {{"type", type}, {"preset", edited.name}, {"values", std::move(values)}, {"modified", presets->current_dirty_options()}};
+    if (type == "print") {
+        DynamicPrintConfig copy = edited.config;
+        process_toggles(*m_bundle, copy, out);
+    }
     return true;
 }
 
-bool PresetService::edit_config(const std::string& type, const json& changes, std::string& error)
+bool PresetService::edit_config(const std::string& type, const json& changes, std::string& error,
+                                const json& request, json* question)
 {
     {
         std::lock_guard   lock(m_mutex);
@@ -488,10 +494,31 @@ bool PresetService::edit_config(const std::string& type, const json& changes, st
                 return false;
             }
         }
+        if (type == "print") {
+            const json answers = request.value("answers", json::object());
+            if (!answers.is_object() || !std::all_of(answers.begin(), answers.end(), [](const json& a) { return a.is_boolean(); })) {
+                error = "Expected boolean answers.";
+                return false;
+            }
+            json prompt;
+            if (!answers.empty() && (!request.contains("generation") || request["generation"] != generation())) {
+                prompt = {{"error", "stale_config"}, {"id", ""}, {"message", "Settings changed. Please try again."}};
+            } else if (!update_process(*m_bundle, config, answers, prompt)) {
+                prompt["error"] = "config_question";
+            }
+            if (!prompt.is_null()) {
+                error = prompt.at("message").get<std::string>();
+                prompt["generation"] = generation();
+                if (question)
+                    *question = std::move(prompt);
+                return false;
+            }
+        }
         presets->get_edited_preset().config = std::move(config);
         presets->update_dirty();
         if (type == "printer")
             m_bundle->update_compatible(PresetSelectCompatibleType::Never);
+        ++m_generation;
     }
     changed();
     return true;
@@ -548,6 +575,7 @@ bool PresetService::save_preset(const std::string& type, const std::string& name
         // A saved preset can change which presets are compatible; keep the selected ones, as the desktop does.
         m_bundle->update_compatible(PresetSelectCompatibleType::Never);
         save_selections();
+        ++m_generation;
     }
     changed();
     return true;
@@ -565,6 +593,7 @@ bool PresetService::discard_changes(const std::string& type, std::string& error)
         presets->discard_current_changes();
         if (type == "printer")
             m_bundle->update_compatible(PresetSelectCompatibleType::Never);
+        ++m_generation;
     }
     changed();
     return true;
@@ -639,6 +668,7 @@ bool PresetService::delete_preset(
         if (type == "printer")
             b.update_multi_material_filament_presets();
         save_selections();
+        ++m_generation;
     }
     changed();
     return true;
@@ -690,6 +720,7 @@ bool PresetService::select(
             return false;
         }
         save_selections();
+        ++m_generation;
     }
     changed();
     return true;
@@ -707,6 +738,7 @@ bool PresetService::set_filament_count(size_t count, const std::string& colour, 
             return true;
         m_bundle->set_num_filaments(unsigned(count), colour);
         save_selections();
+        ++m_generation;
     }
     changed();
     return true;
@@ -782,6 +814,7 @@ bool PresetService::set_installed_variants(const std::string&              vendo
                 }
             }
         }
+        ++m_generation;
     }
     changed();
     return true;
@@ -879,8 +912,12 @@ void PresetService::add_routes(HttpServer& server)
         if (!body.is_object() || !body.contains("changes"))
             return HttpResponse::error(400, "bad_request", "Expected {\"changes\": [{\"key\", \"value\", \"index\"?}]}.");
         std::string error;
-        if (!edit_config(req.params.at("type"), body["changes"], error))
+        json question;
+        if (!edit_config(req.params.at("type"), body["changes"], error, body, &question)) {
+            if (!question.is_null())
+                return HttpResponse::json(409, question.dump());
             return HttpResponse::error(422, "invalid_value", error);
+        }
         json out;
         edited_config(req.params.at("type"), out, error);
         return HttpResponse::json(200, out.dump());

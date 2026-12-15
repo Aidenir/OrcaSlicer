@@ -88,7 +88,8 @@ public:
     // Changes settings of the edited preset, as the desktop's settings tabs do: [{"key", "value", "index"?}],
     // each value serialized as in a preset file; "index" changes one element of a vector setting. All or
     // none of the changes are made. The preset is then dirty until it is saved or another is selected.
-    bool edit_config(const std::string& type, const nlohmann::json& changes, std::string& error);
+    bool edit_config(const std::string& type, const nlohmann::json& changes, std::string& error,
+                     const nlohmann::json& request = nlohmann::json::object(), nlohmann::json* question = nullptr);
 
     // Whether `name` may be given to the edited preset of `type` ("print" or "printer") when it is
     // saved, as the desktop's save dialog tells: {"status": "valid"|"warning"|"invalid", "reason",

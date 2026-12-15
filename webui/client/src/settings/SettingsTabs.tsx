@@ -1,5 +1,7 @@
 import { useState } from 'react';
 
+import { ApiError } from '../api/client';
+
 import { useEditConfig, useEditedConfig, type EditableType } from '../api/presets';
 import { useT } from '../i18n/store';
 import { Icon } from '../ui/Icon';
@@ -38,10 +40,31 @@ export function SettingsTabs({ type, mode, label }: Props) {
   if (!schema.data || !config.data) return <p className="settings-note">{t('Loading')}…</p>;
 
   const options = schema.data.options;
-  const { values } = config.data;
+  const { values, hidden, disabled, labels } = config.data;
+  const question =
+    edit.error instanceof ApiError && edit.error.code === 'config_question'
+      ? (edit.error.body as {
+          id: string;
+          message: string;
+          detail?: string;
+          acknowledge?: boolean;
+          limit?: number;
+          generation: number;
+        })
+      : undefined;
+  const answer = (yes: boolean) => {
+    if (!question || !edit.variables) return;
+    edit.mutate({
+      changes: edit.variables.changes,
+      generation: question.generation,
+      answers: { ...edit.variables.answers, [question.id]: yes },
+    });
+  };
+  const visible = { ...values };
+  for (const key of Object.keys(hidden ?? {})) delete visible[key];
   const modified = new Set(config.data.modified);
   const pages = TAB_LAYOUT.tabs[type].pages
-    .map((page) => ({ ...page, groups: visibleGroups(page, options, values, mode) }))
+    .map((page) => ({ ...page, groups: visibleGroups(page, options, visible, mode) }))
     .filter((page) => page.groups.length > 0);
   const page = pages[Math.min(selected, pages.length - 1)];
 
@@ -65,7 +88,40 @@ export function SettingsTabs({ type, mode, label }: Props) {
           );
         })}
       </div>
-      {edit.isError && <p className="settings-error">{edit.error.message}</p>}
+      {question && (
+        <dialog
+          className="preset-dialog"
+          aria-label={t('Process')}
+          ref={(node) => {
+            if (node && !node.open) node.showModal();
+          }}
+          onCancel={() => edit.reset()}
+        >
+          <div className="preset-dialog-body">
+            <p className="unsaved-dialog-message">{t(question.message)}</p>
+            {question.detail && (
+              <p className="unsaved-dialog-message">
+                {t(question.detail).replace('%g', String(question.limit))}
+              </p>
+            )}
+            <footer className="preset-dialog-buttons">
+              <button
+                type="button"
+                className="preset-dialog-button preset-dialog-primary"
+                onClick={() => answer(true)}
+              >
+                {question.acknowledge ? t('OK') : question.limit !== undefined ? t('Adjust') : t('Yes')}
+              </button>
+              {!question.acknowledge && (
+                <button type="button" className="preset-dialog-button" onClick={() => answer(false)}>
+                  {question.limit !== undefined ? t('Ignore') : t('No')}
+                </button>
+              )}
+            </footer>
+          </div>
+        </dialog>
+      )}
+      {edit.isError && !question && <p className="settings-error">{edit.error.message}</p>}
       {page && (
         <div className="settings-page" role="tabpanel" aria-label={t(page.title)}>
           {page.groups.map((group) => {
@@ -77,7 +133,7 @@ export function SettingsTabs({ type, mode, label }: Props) {
                   <span>{t(group.title)}</span>
                 </h3>
                 {group.lines.map((line, n) => {
-                  const shown = lineOptions(line, options, values, mode);
+                  const shown = lineOptions(line, options, visible, mode);
                   const multi = shown.length > 1;
                   return (
                     <div key={n} className={multi ? 'settings-line settings-line-multi' : 'settings-line'}>
@@ -102,12 +158,20 @@ export function SettingsTabs({ type, mode, label }: Props) {
                             option={option}
                             value={values[o.key] ?? ''}
                             index={index}
-                            label={group.hide_labels ? '' : t(!multi && line.label ? line.label : text)}
+                            reason={disabled?.[o.key] ?? ''}
+                            disabled={disabled?.[o.key] !== undefined || edit.isPending || !!question}
+                            label={
+                              group.hide_labels
+                                ? ''
+                                : t(labels?.[o.key] ?? (!multi && line.label ? line.label : text))
+                            }
                             modified={modified.has(o.key)}
                             onChange={(value, i) =>
-                              edit.mutate([
-                                i === undefined ? { key: o.key, value } : { key: o.key, value, index: i },
-                              ])
+                              edit.mutate({
+                                changes: [
+                                  i === undefined ? { key: o.key, value } : { key: o.key, value, index: i },
+                                ],
+                              })
                             }
                           />
                         );

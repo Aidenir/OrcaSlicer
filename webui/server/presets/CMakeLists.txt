@@ -5,6 +5,8 @@ add_library(orca_web_presets STATIC
     PresetName.hpp
     PresetService.cpp
     PresetService.hpp
+    ConfigManipulation.hpp
+    ../ported/ConfigManipulation.cpp
     ../ported/PresetName.cpp
     ../ported/PresetUpdater.cpp
     )

@@ -289,6 +289,55 @@ test.describe('prepare', () => {
     await expect(page.getByRole('option', { name: 'Bambu Lab P1S 0.4 nozzle' })).toBeVisible();
   });
 
+  test('applies process rules and resubmits the pending change with the answer', async ({ page }) => {
+    await fakeServer(page);
+    await page.route('**/api/v1/presets/print/config', async (route) => {
+      const config = {
+        type: 'print',
+        preset: 'Standard',
+        modified: [],
+        values: { layer_height: '0.2', initial_layer_print_height: '0.2', line_width: '0.42' },
+        hidden: { line_width: 'Hidden' },
+        disabled: { initial_layer_print_height: 'Unavailable' },
+      };
+      if (route.request().method() === 'PATCH') {
+        const body = route.request().postDataJSON();
+        if (!body.answers)
+          return route.fulfill({
+            status: 409,
+            json: {
+              error: 'config_question',
+              id: 'height_limit',
+              generation: 7,
+              message: 'Layer height is outside the limits',
+              detail: 'Adjust it to the limit (%g mm) automatically?',
+              limit: 0.3,
+            },
+          });
+        expect(body).toEqual({
+          changes: [{ key: 'layer_height', value: '0.5' }],
+          answers: { height_limit: true },
+          generation: 7,
+        });
+        config.values.layer_height = '0.3';
+      }
+      await route.fulfill({ json: config });
+    });
+    await page.goto('/');
+    const layer = page.getByRole('textbox', { name: 'Layer height', exact: true });
+    await expect(
+      page.locator('.setting-field').filter({ hasText: 'First layer height' }).locator('input'),
+    ).toBeDisabled();
+    await expect(page.locator('.setting-field')).toHaveCount(2);
+    await layer.fill('0.5');
+    await layer.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Process' });
+    await expect(dialog).toContainText('0.3 mm');
+    await page.screenshot({ path: 'test-results/process-question.png' });
+    await dialog.getByRole('button', { name: 'Adjust' }).click();
+    await expect(layer).toHaveValue('0.3');
+  });
+
   test('changes a process setting on its page', async ({ page }) => {
     await fakeServer(page);
     await page.goto('/');
