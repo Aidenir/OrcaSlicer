@@ -4,7 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { ModelObject, Project } from '../api/projects';
 import { CameraRig } from '../scene/camera';
 import { buildPlates, disposeChildren, SCENE_COLORS, type Bed, type PlateAction } from '../scene/plates';
-import { decodeMesh } from './meshBlob';
+import { geometry } from '../scene/geometry';
 
 export type { Bed, PlateAction };
 
@@ -127,31 +127,6 @@ export interface Pick {
   plate?: number;
   /** Ctrl, Shift or Cmd was held: the pick adds to the selection or takes from it. */
   additive: boolean;
-}
-
-const geometries = new Map<string, Promise<THREE.BufferGeometry>>();
-
-/** A mesh blob as geometry; each blob is fetched once. */
-function geometry(hash: string): Promise<THREE.BufferGeometry> {
-  let loading = geometries.get(hash);
-  if (!loading) {
-    loading = fetch(`${import.meta.env.BASE_URL}api/v1/blobs/${hash}`)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.arrayBuffer();
-      })
-      .then((buffer) => {
-        const mesh = decodeMesh(buffer);
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
-        g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-        g.computeBoundingSphere();
-        return g;
-      });
-    loading.catch(() => geometries.delete(hash));
-    geometries.set(hash, loading);
-  }
-  return loading;
 }
 
 function matrix(values: readonly number[]): THREE.Matrix4 {

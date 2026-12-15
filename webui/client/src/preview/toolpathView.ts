@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import type { Project } from '../api/projects';
+import { geometry } from '../scene/geometry';
 import { CameraRig } from '../scene/camera';
 import { buildPlates, disposeChildren, SCENE_COLORS, type Bed } from '../scene/plates';
 import type { VGCodeModule, VGCodeViewer } from './vgcode/vgcode';
@@ -53,6 +54,8 @@ export class ToolpathView {
   /** Drawn after the toolpaths, against their depth, as GCodeViewer::render_markers. */
   private readonly markerScene = new THREE.Scene();
   private readonly marker = buildMarker();
+  private readonly shells = new THREE.Group();
+  private shellGeneration = 0;
   // The desktop's gouraud_light: a light from the camera's direction and an ambient part.
   private readonly markerLight = new THREE.DirectionalLight(0xffffff, 2.2);
   private markerAt: ArrayLike<number> | undefined;
@@ -83,6 +86,7 @@ export class ToolpathView {
       this.markerLight,
       this.markerLight.target,
       this.marker,
+      this.shells,
     );
     this.rig = new CameraRig(this.canvas, () => this.render());
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -96,6 +100,8 @@ export class ToolpathView {
     this.resize.disconnect();
     this.rig.dispose();
     disposeChildren(this.plates);
+    ++this.shellGeneration;
+    disposeChildren(this.shells);
     disposeChildren(this.marker);
     this.viewer.delete();
     this.renderer.dispose();
@@ -110,6 +116,45 @@ export class ToolpathView {
     const [ox, oy] = (plates.find((p) => p.index === current)?.offset ?? [0, 0]) as [number, number];
     this.origin.makeTranslation(ox, oy, 0);
     this.render();
+  }
+
+  /** Model matrices are already in world space. Only the toolpaths and marker need the plate origin. */
+  setShells(objects: Project['objects'], plate: number, colors: readonly string[], failed: () => void): void {
+    const generation = ++this.shellGeneration;
+    disposeChildren(this.shells);
+    this.render();
+    for (const object of objects) {
+      for (const instance of object.instances) {
+        if (!instance.printable || instance.plate !== plate) continue;
+        for (const volume of object.volumes) {
+          if (volume.type !== 'part') continue;
+          void geometry(volume.mesh).then(
+            (g) => {
+              if (generation !== this.shellGeneration) return;
+              const slot = (volume.extruder > 0 ? volume.extruder : object.filament) || 1;
+              const material = new THREE.MeshPhongMaterial({
+                color: colors[slot - 1] || '#b0bac4',
+                transparent: true,
+                opacity: 0.23,
+                depthWrite: false,
+                flatShading: true,
+                shininess: 12,
+              });
+              const mesh = new THREE.Mesh(g, material);
+              mesh.matrixAutoUpdate = false;
+              mesh.matrix
+                .fromArray(instance.transform)
+                .multiply(new THREE.Matrix4().fromArray(volume.transform));
+              this.shells.add(mesh);
+              this.render();
+            },
+            () => {
+              if (generation === this.shellGeneration) failed();
+            },
+          );
+        }
+      }
+    }
   }
 
   /** Shows the tool marker at a move's end, in G-code coordinates; undefined hides it. */
@@ -175,9 +220,12 @@ export class ToolpathView {
         this.canvas.height,
         null,
       );
+      this.marker.visible = !!this.markerAt;
       if (this.markerAt) {
         const { 0: x = 0, 1: y = 0, 2: z = 0 } = this.markerAt;
         this.marker.matrix.copy(this.origin).multiply(new THREE.Matrix4().makeTranslation(x, y, z));
+      }
+      if (this.markerAt || this.shells.children.length) {
         this.markerLight.position.copy(camera.position);
         this.markerLight.target.position.copy(this.rig.controls.target);
         this.renderer.resetState();
