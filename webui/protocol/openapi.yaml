@@ -868,6 +868,59 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/bambu/check:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: checkBambuMapping
+      summary: Rehearse AMS selection against a simulated device without sending a print.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan, device, slots, mapping]
+              properties:
+                plan:
+                  $ref: "#/components/schemas/PrintPlan"
+                device: { type: string }
+                slots:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/AmsSlot"
+                mapping:
+                  description: Zero-based filament number to AMS slot.
+                  type: object
+                  additionalProperties: { type: integer }
+      responses:
+        "200":
+          description: Per-plate AMS assignments. Unused filament positions contain -1.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [simulated, plates]
+                properties:
+                  simulated: { type: boolean }
+                  plates:
+                    type: array
+                    items:
+                      type: object
+                      required: [plate, ams_mapping]
+                      properties:
+                        plate: { type: integer }
+                        ams_mapping:
+                          type: array
+                          items: { type: integer }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Changed plan, stale inventory or incompatible assignment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/projects/{id}/print-plan:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1228,10 +1281,31 @@ components:
           schema:
             $ref: "#/components/schemas/UnsavedChanges"
   schemas:
+    AmsSlot:
+      type: object
+      required: [slot, type]
+      properties:
+        slot: { type: integer, description: Four times the unit ID plus the local slot index. }
+        type: { type: string }
+        color: { type: string }
+        remaining: { type: integer, minimum: 0, maximum: 100 }
+    PlateMaterials:
+      type: array
+      items:
+        type: object
+        required: [filament, type, color]
+        properties:
+          filament: { type: integer, minimum: 0 }
+          type: { type: string }
+          color: { type: string }
     BambuStatus:
       type: object
       description: Only reported values are present. Temperatures are degrees Celsius.
       properties:
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmsSlot"
         gcode_state: { type: string }
         percent: { type: integer, minimum: 0, maximum: 100 }
         remaining_seconds: { type: integer, minimum: 0 }
@@ -1423,6 +1497,7 @@ components:
       type: object
       required: [printer, queue, revision, plate, items]
       properties:
+        model_id: { type: string }
         printer: { type: string }
         queue: { type: string, description: Empty when no queue is configured. }
         revision: { type: integer }
@@ -1436,6 +1511,8 @@ components:
               plate: { type: integer }
               name: { type: string }
               time: { type: number }
+              materials:
+                $ref: "#/components/schemas/PlateMaterials"
               issue: { type: string }
               slice_id: { type: string }
               warnings:
@@ -1522,6 +1599,8 @@ components:
             Whether the G-code may be printed or exported: false when its paths go beyond the plate or its
             height, or a filament can't be printed, as the desktop decides.
           type: boolean
+        materials:
+          $ref: "#/components/schemas/PlateMaterials"
         filament_used_mm:
           type: number
         filament_weight_g:
@@ -1759,6 +1838,7 @@ components:
       type: object
       required: [vendor, id, name, cover]
       properties:
+        device_id: { type: string }
         vendor:
           type: string
         id:

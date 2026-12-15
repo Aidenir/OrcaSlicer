@@ -27,6 +27,7 @@ class SlicedArchive(unittest.TestCase):
         with log.open("wb") as stream:
             proc = subprocess.Popen(
                 [SERVER, "--resources", ROOT / "resources", "--listen", "127.0.0.1:0",
+                 "--bambu-replay", ROOT / "webui/tests/server/fixtures/bambu/p2s.json",
                  "--datadir", tmp.name, "--loglevel", "1"],
                 stdout=stream, stderr=subprocess.STDOUT,
             )
@@ -100,10 +101,25 @@ class SlicedArchive(unittest.TestCase):
                 self.assertEqual(filament.get("type"), "PLA")
                 self.assertTrue(filament.get("tray_info_idx").startswith("G"))
                 self.assertEqual(bounds["filament_colors"], [filament.get("color")])
+        plan = self.api(project + "/print-plan", {"plate": None})
+        self.assertEqual(plan["model_id"], "N7")
+        self.assertEqual(plan["items"][0]["materials"][0]["type"], "PLA")
+        device = self.api("bambu/devices")[0]
+        request = {"device": device["id"], "slots": device["state"]["slots"],
+                   "plan": plan, "mapping": {"0": 0}}
+        check = project + "/bambu/check"
+        self.assertEqual(self.api(check, request), {"simulated": True, "plates": [
+            {"plate": 0, "ams_mapping": [0]}, {"plate": 1, "ams_mapping": [0]}]})
+        with self.assertRaises(HTTPError) as incompatible:
+            self.api(check, dict(request, mapping={"0": 2}))
+        self.assertEqual(incompatible.exception.code, 409)
         self.api(project + "/ops", {"op": "plate.add"})
         with self.assertRaises(HTTPError) as failed:
             self.api(url)
         self.assertEqual(failed.exception.code, 409)
+        with self.assertRaises(HTTPError) as stale:
+            self.api(check, request)
+        self.assertEqual(stale.exception.code, 409)
 
 
 if __name__ == "__main__":

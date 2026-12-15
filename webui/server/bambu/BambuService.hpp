@@ -21,6 +21,8 @@ public:
     void add_routes(HttpServer& server);
     void load_replay(const std::filesystem::path& file);
     bool advance();
+    // Read-only rehearsal, with no route to a print queue or network agent.
+    nlohmann::json check_mapping(const nlohmann::json& plan, const nlohmann::json& request);
 
 private:
     EventBus&      m_events;

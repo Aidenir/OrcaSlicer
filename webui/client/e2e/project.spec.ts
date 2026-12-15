@@ -885,3 +885,68 @@ test('exports the current slice as a 3MF and reports a stale slice', async ({ pa
   await page.getByRole('alert').getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('checks simulated AMS mapping without submitting a print', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  const slots = [
+    { slot: 0, type: 'PLA', color: '#26A69A', remaining: 73 },
+    { slot: 1, type: 'PLA', color: '#F2754E', remaining: 42 },
+    { slot: 2, type: 'PETG', color: '#353A43' },
+  ];
+  const materials = [
+    { filament: 0, type: 'PLA', color: '#F2754E' },
+    { filament: 1, type: 'PLA', color: '#26A69A' },
+  ];
+  const plan = {
+    plate: 0,
+    printer: 'Bambu Lab P2S 0.4 nozzle',
+    model_id: 'N7',
+    queue: 'Workshop',
+    revision: 1,
+    items: [{ plate: 0, name: 'cube.gcode', time: 120, slice_id: 'first', materials }],
+  };
+  const calls: unknown[] = [];
+  let queued = false;
+  await page.route('**/api/v1/bambu/devices', (route) =>
+    route.fulfill({ json: [{ id: 'replay', model_id: 'N7', simulated: true, state: { slots } }] }),
+  );
+  await page.route('**/api/v1/projects/1/print-plan', (route) => route.fulfill({ json: plan }));
+  await page.route('**/api/v1/projects/1/print', (route) => {
+    queued = true;
+    return route.abort();
+  });
+  await page.route('**/api/v1/projects/1/bambu/check', (route) => {
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({ json: { simulated: true, plates: [{ plate: 0, ams_mapping: [0, 1] }] } });
+  });
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Print plate', exact: true }).click();
+  await group.getByRole('button', { name: 'Print plate', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const first = dialog.getByRole('combobox', { name: 'Filament 1' });
+  const second = dialog.getByRole('combobox', { name: 'Filament 2' });
+  const check = dialog.getByRole('button', { name: 'Check mapping' });
+  await expect(first).toHaveValue('1');
+  await expect(second).toHaveValue('0');
+  await expect(first.getByRole('option', { name: /PETG/ })).toHaveJSProperty('disabled', true);
+  await expect(dialog.getByText('Queue print')).toHaveCount(0);
+  await first.selectOption('0');
+  await expect(check).toBeDisabled();
+  await second.selectOption('1');
+  await expect(dialog.getByText(/loaded color differs/)).toHaveCount(2);
+  await check.click();
+  await expect(dialog.getByRole('status')).toContainText('Mapping verified in simulation');
+  expect(calls).toEqual([{ plan, device: 'replay', slots, mapping: { 0: 0, 1: 1 } }]);
+  await page.screenshot({ path: 'test-results/ams.png' });
+  slots.splice(0, 1);
+  await server.emit({ seq: 1, type: 'bambu.status', data: { patch: { slots } } });
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await expect(check).toBeDisabled();
+  await dialog.getByLabel('Destination').selectOption('queue');
+  await expect(dialog.getByText('Queue print')).toBeVisible();
+  expect(queued).toBe(false);
+});

@@ -287,6 +287,15 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         }
         ctx.throw_if_cancelled();
         result->metadata = archive_metadata(*print, processed);
+        auto materials = json::array();
+        const auto& colors = config.option<ConfigOptionStrings>("filament_colour")->values;
+        for (const auto& [index, volume] : processed.print_statistics.total_volumes_per_extruder) {
+            if (volume <= 0)
+                continue;
+            std::string display;
+            materials.push_back({{"filament", index}, {"type", config.get_filament_type(display, int(index))},
+                                 {"color", index < colors.size() ? colors[index] : ""}});
+        }
         result->lines_ends = std::move(processed.lines_ends);
 
         ctx.progress(99, "Preparing the preview");
@@ -319,6 +328,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"layers", zs.size()},
             {"gcode_warnings", gcode_warnings(processed, zs)},
             {"printable", processed.gcode_check_result.error_code == 0 && !processed.filament_printable_reuslt.has_value()},
+            {"materials", std::move(materials)},
             {"filament_used_mm", stats.total_used_filament},
             {"filament_weight_g", stats.total_weight},
             {"filament_cost", stats.total_cost},
@@ -443,10 +453,14 @@ json SliceService::print_plan(const std::string& project, const json& plate) con
             item["name"] = summary["gcode_name"];
             item["time"] = summary["print_time"];
             item["warnings"] = summary["gcode_warnings"];
+            item["materials"] = summary["materials"];
         }
         items.push_back(std::move(item));
     }
-    return {{"revision", (*scene)["revision"]}, {"plate", plate}, {"printer", m_presets.state()["printer"]["selected"]},
+    const auto printer = m_presets.state().at("printer");
+    const auto& model = printer.at("model");
+    return {{"revision", (*scene)["revision"]}, {"plate", plate}, {"printer", printer.at("selected")},
+            {"model_id", model.is_object() ? model.value("device_id", "") : ""},
             {"queue", bfs::path(m_print_queue).filename().string()}, {"items", items}};
 }
 

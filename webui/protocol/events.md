@@ -75,3 +75,10 @@ their previous values. Identical reports do not increment the revision.
 ```json
 {"seq":3,"type":"bambu.status","data":{"id":"replay","simulated":true,"revision":3,"patch":{"gcode_state":"RUNNING","percent":20,"remaining_seconds":240,"layer_num":10,"total_layer_num":50}}}
 ```
+
+An AMS inventory update replaces the entire `slots` array. A missing `slots` field keeps the
+last inventory. An empty array clears it. Each loaded spool has a zero-based slot number
+(`4 * unit + tray`) and a material type. Color and remaining percentage are optional.
+The print dialog refreshes the device snapshot after an inventory event. The read-only
+`POST /api/v1/projects/{id}/bambu/check` operation also checks the reviewed inventory
+and slice IDs before returning simulated per-plate mappings.

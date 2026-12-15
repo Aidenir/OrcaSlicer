@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { api, unwrap } from '../api/client';
 import type { components } from '../api/schema.gen';
 import { useT } from '../i18n/store';
+import { AmsMapping } from './AmsMapping';
 import { gcodeWarning } from './gcodeWarning';
 import { shortTime } from './time';
 
@@ -46,9 +47,20 @@ export function PrintDialog({
     retry: 1,
   });
   const plan = review.data;
+  const devices = useQuery({
+    queryKey: ['bambu-devices'],
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/bambu/devices', { signal })),
+    enabled: !!plan?.model_id,
+    retry: false,
+    gcTime: 0,
+  });
+  const replay = devices.data?.find((device) => device.simulated);
+  const [queueSelected, setQueueSelected] = useState(false);
+  const simulation = replay && !queueSelected && submit.isIdle;
+  const loadingDevices = !!plan?.model_id && devices.isPending;
   const blocked =
     !plan?.queue || !plan.items.length || plan.items.some((item) => item.issue || !item.slice_id);
-  const error = review.error ?? submit.error ?? status.error;
+  const error = review.error ?? submit.error ?? status.error ?? (submit.isIdle ? devices.error : null);
   const progress = status.data;
   return createPortal(
     <dialog
@@ -68,7 +80,27 @@ export function PrintDialog({
         {plan && (
           <>
             <h3>{plan.printer}</h3>
-            {plan.queue ? (
+            {replay && plan.queue && submit.isIdle && (
+              <select
+                aria-label={t('Destination')}
+                value={queueSelected ? 'queue' : 'simulation'}
+                onChange={(e) => setQueueSelected(e.target.value === 'queue')}
+              >
+                <option value="simulation">
+                  {t('Simulation')} · {replay.model_id}
+                </option>
+                <option value="queue">
+                  {t('Print queue')} · {plan.queue}
+                </option>
+              </select>
+            )}
+            {loadingDevices ? (
+              <p>{t('Loading')}…</p>
+            ) : devices.error && submit.isIdle ? null : simulation ? (
+              <p>
+                {t('Simulated printer')} · {replay.model_id}
+              </p>
+            ) : plan.queue ? (
               <p>
                 {t('Print queue')} · {plan.queue}
               </p>
@@ -101,7 +133,17 @@ export function PrintDialog({
                 ))}
               </section>
             ))}
-            {!blocked && submit.isIdle && (
+            {simulation && (
+              <AmsMapping
+                key={JSON.stringify(replay.state.slots)}
+                id={id}
+                plan={plan}
+                device={replay.id}
+                model={replay.model_id}
+                slots={replay.state.slots ?? []}
+              />
+            )}
+            {!error && !loadingDevices && !simulation && !blocked && submit.isIdle && (
               <p>
                 {t(
                   'Check the printer, loaded filaments and build plate. Your print service may start printing as soon as the batch arrives.',
@@ -129,9 +171,9 @@ export function PrintDialog({
       </div>
       <footer className="preset-dialog-buttons">
         <button className="preset-dialog-button" type="button" disabled={submit.isPending} onClick={onClose}>
-          {job || error || blocked ? t('Close') : t('Cancel')}
+          {simulation || job || error || blocked ? t('Close') : t('Cancel')}
         </button>
-        {plan && !job && !error && (
+        {plan && !loadingDevices && !simulation && !job && !error && (
           <button
             className="preset-dialog-button preset-dialog-primary"
             type="button"
