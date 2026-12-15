@@ -238,7 +238,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         const uint64_t     generation = m_presets.generation();
         DynamicPrintConfig config     = m_presets.full_config();
         config.apply(overrides);
-        configure_calibration(calibration,config);
+        configure_calibration(calibration, config);
         complete_config(config);
 
         // Shared with the cancel hook, which may run after this function has returned.
@@ -387,14 +387,14 @@ std::string SliceService::archive_job(const std::string& project, int plate, con
             DynamicPrintConfig overrides;
             std::string error, printer;
             uint64_t revision;
-        Calib_Params calibration;
+            Calib_Params calibration;
             if (!m_projects.plate_model(project, plate, model, revision, error, nullptr, &overrides, &calibration))
                 throw std::runtime_error(error);
             auto config = m_presets.export_config(printer);
             if (!current())
                 throw std::runtime_error("The slice has changed.");
             config.apply(overrides);
-        configure_calibration(calibration,config);
+            configure_calibration(calibration, config);
             complete_config(config);
             const auto path = source->gcode_path + ".3mf";
             write_sliced_archive(path, source->gcode_path, plate, *source->metadata, model, config, overrides, printer, ctx);

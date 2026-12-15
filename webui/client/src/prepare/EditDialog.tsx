@@ -4,6 +4,7 @@ import type { ModelObject, ProjectOp } from '../api/projects';
 import type { components } from '../api/schema.gen';
 import { useT } from '../i18n/store';
 import { editScene, type Hit } from './editScene';
+import type { PaintPatch } from './paintOverlay';
 import './edit.css';
 
 const emptyPaint: number[][] = [];
@@ -12,6 +13,7 @@ type Channel = NonNullable<Edit['channel']>;
 type Props = {
   model: ModelObject;
   index: number;
+  revision: number;
   colors: readonly string[];
   filaments: readonly string[];
   busy: boolean;
@@ -65,6 +67,7 @@ export function EditDialog(props: Props) {
 function Workspace({
   model,
   index,
+  revision,
   colors,
   filaments,
   busy,
@@ -97,7 +100,9 @@ function Workspace({
   const [channel, setChannel] = useState<Channel>('support');
   const [state, setState] = useState(1);
   const [fill, setFill] = useState(false);
-  const [changes, setChanges] = useState(new Map<number, number>());
+  const [precise, setPrecise] = useState(true);
+  const [changes, setChanges] = useState<{ row: number[]; affected: number[] }[]>([]);
+  const edited = new Set(changes.flatMap((c) => c.affected)).size;
   const [points, setPoints] = useState<Vector3[]>([]);
   const [anchor, setAnchor] = useState<Hit>();
   const [text, setText] = useState('Orca');
@@ -127,11 +132,14 @@ function Workspace({
     if (tool === 'Brim ears') setEars((old) => [...old, [x, y, radius]]);
     if (tool === 'Paint') {
       const selected = select(radius, fill);
-      setChanges((old) => {
-        const next = new Map(old);
-        for (const face of selected) next.set(face, state);
-        return next;
-      });
+      if (!fill && precise) {
+        setChanges((old) => [
+          ...old,
+          { row: [hit.face, state, x, y, hit.point.z, radius], affected: selected },
+        ]);
+      } else {
+        setChanges((old) => [...old, ...selected.map((face) => ({ row: [face, state], affected: [face] }))]);
+      }
     }
   });
   useEffect(() => {
@@ -149,20 +157,36 @@ function Workspace({
   useEffect(() => {
     if (!scene) return;
     const palette = new Map<number, string>();
+    const patches = new Map<number, PaintPatch[]>();
     if (tool === 'Paint') {
-      for (const [f, s] of [...painted, ...changes]) {
-        if (!s) palette.delete(f!);
-        else
-          palette.set(
-            f!,
-            s < 0
-              ? '#ab77d7'
-              : channel === 'material'
-                ? (colors[s - 1] ?? '#68c2ee')
-                : s === 1
-                  ? '#18ce8f'
-                  : '#fc6255',
-          );
+      const pigment = (state: number) =>
+        !state
+          ? '#90adc0'
+          : channel === 'material'
+            ? (colors[state - 1] ?? '#68c2ee')
+            : state === 1
+              ? '#18ce8f'
+              : '#fc6255';
+      function add(face: number, patch: PaintPatch) {
+        const list = patches.get(face);
+        if (list) list.push(patch);
+        else patches.set(face, [patch]);
+      }
+      for (const row of painted) {
+        const face = row[0]!,
+          color = pigment(row[1]!);
+        if (row.length === 11) add(face, { color, vertices: row.slice(2) });
+        else palette.set(face, color);
+      }
+      for (const { row, affected } of changes) {
+        const color = pigment(row[1]!);
+        if (row.length === 6) {
+          const sphere = row.slice(2);
+          for (const face of affected) add(face, { color, sphere });
+        } else {
+          patches.delete(row[0]!);
+          palette.set(row[0]!, color);
+        }
       }
     }
     const markers =
@@ -187,6 +211,7 @@ function Workspace({
       snap: tool === 'Measure' && snap,
       axis: tool === 'Cut' ? axis : 2,
       colors: palette,
+      patches,
       plane: tool === 'Cut' ? z : undefined,
       connect: tool === 'Measure',
       brush: tool === 'Paint' && !fill,
@@ -217,7 +242,7 @@ function Workspace({
       {t(label)}
     </button>
   );
-  const base = { op: 'object.edit' as const, object: index, volume };
+  const base = { op: 'object.edit' as const, object: index, volume, revision };
   let edit: Edit | undefined;
   let valid = true;
   let panel;
@@ -311,8 +336,8 @@ function Workspace({
       );
       break;
     case 'Paint':
-      edit = { ...base, action: 'paint', channel, faces: [...changes] };
-      valid = changes.size > 0;
+      edit = { ...base, action: 'paint', channel, faces: changes.map((c) => c.row) };
+      valid = edited > 0;
       panel = (
         <>
           <label>
@@ -321,7 +346,7 @@ function Workspace({
               value={channel}
               onChange={(e) => {
                 setChannel(e.target.value as Channel);
-                setChanges(new Map());
+                setChanges([]);
                 setState(1);
               }}
             >
@@ -356,15 +381,31 @@ function Workspace({
               <option value={0}>{t('Erase')}</option>
             </select>
           </label>
+          {!fill && (
+            <label>
+              {t('Split triangles')}
+              <input type="checkbox" checked={precise} onChange={(e) => setPrecise(e.target.checked)} />
+            </label>
+          )}
           {!fill && field('Radius (mm)', radius, setRadius)}
           <p>
-            {t(fill ? 'Select a connected flat surface.' : 'Drag to paint whole triangles within the brush.')}
+            {t(
+              fill
+                ? 'Select a connected flat surface.'
+                : precise
+                  ? 'Drag to paint inside the brush.'
+                  : 'Drag to paint whole triangles within the brush.',
+            )}
           </p>
           <output>
-            {changes.size} {t('edited triangles')}
+            {edited} {t('edited triangles')}
           </output>
-          {reset('Reset', () => setChanges(new Map()))}
-          {reset('Erase all', () => setChanges(new Map(painted.map(([f]) => [f!, 0]))))}
+          {reset('Reset', () => setChanges([]))}
+          {reset('Erase all', () =>
+            setChanges(
+              [...new Set(painted.map((row) => row[0]!))].map((f) => ({ row: [f, 0], affected: [f] })),
+            ),
+          )}
         </>
       );
       break;

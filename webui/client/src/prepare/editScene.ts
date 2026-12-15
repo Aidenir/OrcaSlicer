@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { paintOverlay, type PaintPatch } from './paintOverlay';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ModelObject } from '../api/projects';
 import { geometry } from '../scene/geometry';
@@ -6,6 +7,7 @@ import { geometry } from '../scene/geometry';
 export type Hit = { point: T.Vector3; face: number };
 export type Preview = {
   colors: Map<number, string>;
+  patches: Map<number, PaintPatch[]>;
   markers: T.Vector3[];
   plane?: number;
   axis: number;
@@ -73,11 +75,10 @@ export async function editScene(
   const source = await geometry(part.mesh);
   if (signal.aborted) return;
   const g = source.toNonIndexed();
-  g.applyMatrix4(
-    new T.Matrix4()
-      .fromArray(model.instances[0]!.transform)
-      .multiply(new T.Matrix4().fromArray(part.transform)),
-  );
+  const world = new T.Matrix4()
+    .fromArray(model.instances[0]!.transform)
+    .multiply(new T.Matrix4().fromArray(part.transform));
+  g.applyMatrix4(world);
   g.computeVertexNormals();
   g.computeBoundingBox();
   const bounds = g.boundingBox!,
@@ -100,6 +101,7 @@ export async function editScene(
   const mesh = new T.Mesh(g, material);
   const light = new T.DirectionalLight(0xffffff, 2);
   light.position.set(1, -2, 4);
+  const overlay = paintOverlay(scene, g, world);
   scene.add(mesh, light, new T.HemisphereLight(0xffffff, 0xacc2d8, 1.65));
   const plane = new T.Mesh(
     new T.PlaneGeometry(size * 1.1, size * 1.1),
@@ -170,6 +172,7 @@ export async function editScene(
   signal.addEventListener('abort', () => {
     resize.disconnect();
     controls.dispose();
+    overlay.dispose();
     renderer.dispose();
     for (const item of [
       g,
@@ -192,6 +195,7 @@ export async function editScene(
   for (let i = 0; i < colors.count / 3; i++) paint(i, base);
   let last = new Map<number, string>();
   function preview(state: Preview) {
+    overlay.draw(state.patches);
     snap = state.snap;
     brush = state.brush;
     for (const f of last.keys()) if (!state.colors.has(f)) paint(f, base);

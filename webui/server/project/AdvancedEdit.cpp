@@ -37,10 +37,26 @@ int index_of(const json& value, size_t count)
 struct PreviewSelector : TriangleSelector
 {
     using TriangleSelector::TriangleSelector;
-    int state(int face) const
+    json rows() const
     {
-        const auto& t = m_triangles[face];
-        return t.is_split() ? -1 : int(t.get_state());
+        json out = json::array();
+        for (size_t i = 0; i < m_triangles.size(); ++i) {
+            const auto& t = m_triangles[i];
+            if (!t.valid() || t.is_split() || t.get_state() == EnforcerBlockerType::NONE)
+                continue;
+            json row = {t.source_triangle, int(t.get_state())};
+            // For a subdivided triangle include its exact local vertices. Unsplit
+            // faces share the original mesh already cached in the browser.
+            if (i >= size_t(m_orig_size_indices)) {
+                for (int vertex : t.verts_idxs) {
+                    const auto& v = m_vertices[vertex].v;
+                    for (int axis = 0; axis < 3; ++axis)
+                        row.push_back(v[axis]);
+                }
+            }
+            out.push_back(std::move(row));
+        }
+        return out;
     }
 };
 
@@ -205,8 +221,7 @@ json painting(const ModelVolume& part)
             continue;
         PreviewSelector selector(part.mesh());
         selector.deserialize(data);
-        for (const auto& item : data.triangles_to_split)
-            result[key].push_back({item.triangle_idx, selector.state(item.triangle_idx)});
+        result[key] = selector.rows();
     }
     return result;
 }
@@ -227,10 +242,29 @@ OpResult advanced_edit(const AdvancedEdit& edit, Model& model, const DynamicPrin
             TriangleSelector selector(part.mesh());
             selector.deserialize(annotation.get_data());
             const auto& faces = a.at("faces");
-            require(faces.is_array() && !faces.empty() && faces.size() <= part.mesh().facets_count(), "Invalid stroke.");
-            int limit = channel == "material" ? std::min(filaments, int(EnforcerBlockerType::ExtruderMax)) : 2;
-            for (const auto& face : faces)
-                selector.set_facet(index_of(face.at(0), part.mesh().facets_count()), EnforcerBlockerType(index_of(face.at(1), limit + 1)));
+            require(faces.is_array() && !faces.empty() && faces.size() <= part.mesh().facets_count() + 10000, "Invalid stroke.");
+            int limit               = channel == "material" ? std::min(filaments, int(EnforcerBlockerType::ExtruderMax)) : 2;
+            const Transform3d world = obj.instances.front()->get_matrix() * part.get_matrix();
+            Transform3d linear      = world;
+            linear.translation().setZero();
+            const auto inverse = world.inverse();
+            size_t samples     = 0;
+            for (const auto& face : faces) {
+                require(face.is_array() && (face.size() == 2 || face.size() == 6), "Invalid paint sample.");
+                int index  = index_of(face.at(0), part.mesh().facets_count());
+                auto state = EnforcerBlockerType(index_of(face.at(1), limit + 1));
+                if (face.size() == 2) {
+                    selector.set_facet(index, state);
+                    continue;
+                }
+                require(++samples <= 10000, "Apply this stroke before continuing.");
+                Vec3d hit(number(face[2], -10000, 10000), number(face[3], -10000, 10000), number(face[4], -10000, 10000));
+                Vec3f local  = (inverse * hit).cast<float>();
+                float radius = number(face[5], 0.1, 500);
+                auto cursor  = std::make_unique<TriangleSelector::Sphere>(local, local + Vec3f::UnitZ(), radius, linear,
+                                                                          TriangleSelector::ClippingPlane{});
+                selector.select_patch(index, std::move(cursor), state, linear, true);
+            }
             if (!annotation.set(selector))
                 return OpResult::Unchanged;
         } else if (action == "ears") {

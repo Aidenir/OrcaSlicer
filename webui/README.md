@@ -236,6 +236,37 @@ coordinate bed clearing between plates, track completion and archive processed b
 interface accepts printers served by a G-code queue. Native Bambu delivery with sliced 3MF is part
 of M5.
 
+## Advanced editing in Prepare
+
+Select one object and choose **Edit model** (the ruler in the plate toolbar). Pick a part from
+the dropdown. Right-drag to rotate and scroll to zoom. The view uses the first instance, and
+edits to the part apply to all its instances. **Apply** creates one undo step. Close discards
+unapplied changes.
+
+- **Measure** shows the part dimensions. Click two points for distance and XYZ differences,
+  or a third for the angle at the second point. Enable vertex snapping for exact corners.
+- **Cut** takes a single part with one instance. Choose X, Y or Z and the distance from the
+  part's minimum on that axis. Click to project connector centers onto the plane. Each click
+  uses the current radius, insertion depth and dowel setting. A fixed pin stays on the lower
+  piece. A loose dowel prints separately and has a socket in each piece. Socket clearance
+  is 0.15 mm radially. Check the resulting placement and arrange the plate if needed.
+- **Paint** previews support, seam, fuzzy skin or filament assignments. The brush splits
+  triangles by default. Turn off splitting to paint whole triangles, or use Fill for a
+  connected flat surface. Green enforces and red blocks. Apply before changing channels.
+  Reopen Paint to inspect the saved facets. Slice the plate to check the resulting paths.
+- **Emboss** adds raised text or SVG artwork on the plane of a clicked face. Engrave adds
+  a negative volume. Text uses the bundled HarmonyOS Sans font. SVG input is limited to 256 KiB.
+- **Mesh** can simplify to a target triangle count or repair a part. Union, Difference and
+  Intersection use another volume in the same object and consume that volume on success.
+- **Brim ears** projects clicks to the bed. Set the radius before placing each ear.
+- **Layer height** interpolates between rows in ascending Z order using the first nozzle's
+  layer height limits. Clear the rows and apply to return to the preset.
+
+**Calibration** in the plate toolbar creates a separate plate on a flat-bed printer. Flow
+rate has two passes. Pressure advance, temperature and retraction towers use filament 1.
+Keep a tower alone on its plate. Temperature steps are 5 °C and must stay within the
+filament's range. Slice the new plate and inspect the preview before printing.
+
 ## Layout
 
 | Path | What |

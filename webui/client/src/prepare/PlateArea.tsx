@@ -712,7 +712,8 @@ export function PlateArea({
       )}
       {editing && single && (
         <EditDialog
-          key={single.id}
+          key={single.id + '/' + project.data!.revision}
+          revision={project.data!.revision}
           model={single}
           index={selected[0]!}
           colors={colors}

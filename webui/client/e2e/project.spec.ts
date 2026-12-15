@@ -1418,6 +1418,7 @@ test('advanced editing previews a fill locally and submits the two cube triangle
   expect(server.ops).toEqual([
     {
       op: 'object.edit',
+      revision: 1,
       action: 'paint',
       channel: 'support',
       object: 0,

@@ -1702,6 +1702,9 @@ components:
                     support_enforcer,
                   ]
               painting:
+                description: >
+                  Sparse triangle / state pairs by channel. For split triangles, each
+                  painted leaf appends its three mesh-local vertices as nine coordinates.
                 type: object
                 additionalProperties: { $ref: "#/components/schemas/EditRows" }
               mesh:
@@ -2267,10 +2270,12 @@ components:
       required: [op, object, volume, action]
       description: >
         Edit a part using the first instance's world coordinates in mm.
-        Faces are mesh triangle / paint state pairs (0 clears). Points are x/y/radius.
+        Faces are ordered triangle / state pairs (0 clears). Append world x/y/z and
+        radius for a spherical brush that subdivides the face. Points are x/y/radius.
         A pin is u/v/radius/insertion depth/loose dowel in cyclic axes (Y/Z for X, Z/X for Y, X/Y for Z). Profile rows are z/layer height.
       properties:
         op: { type: string, enum: [object.edit] }
+        revision: { type: integer }
         object: { type: integer, minimum: 0 }
         volume: { type: integer, minimum: 0 }
         action:

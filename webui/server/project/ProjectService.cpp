@@ -820,6 +820,11 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
         changed(*project, false);
         return OpStatus::Changed;
     }
+    if (const auto* edit = std::get_if<AdvancedEdit>(&op); edit && edit->args.contains("revision") &&
+        edit->args.at("revision") != project->revision) {
+        error = "The model changed. Reopen the editor before applying edits.";
+        return OpStatus::Refused;
+    }
     if (const auto* calibration = std::get_if<Calibrate>(&op)) {
         try {
             generate_calibration(*calibration,project->model,plates,project->towers,config);

@@ -795,3 +795,42 @@ TEST_CASE("Calibration ramps belong to one tower, including through undo and red
     CHECK(p.mode == CalibMode::Calib_None);
     CHECK(model.objects.size() == 9);
 }
+
+TEST_CASE("A small spherical paint stroke subdivides a face, survives undo and erases cleanly", "[ProjectOps][M8]")
+{
+    Server server;
+    const auto id = server.import("20mm_cube.obj");
+    Model model;
+    uint64_t revision;
+    std::string error;
+    REQUIRE(server.projects.plate_model(id, 0, model, revision, error));
+    auto* obj        = model.objects.front();
+    const auto* part = obj->volumes.front();
+    const auto& its  = part->mesh().its;
+    Vec3d center     = Vec3d::Zero();
+    for (int k = 0; k < 3; ++k)
+        center += its.vertices[its.indices[0][k]].cast<double>() / 3;
+    center     = obj->instances.front()->get_matrix() * part->get_matrix() * center;
+    json paint = {{"op", "object.edit"},
+                  {"object", 0},
+                  {"volume", 0},
+                  {"action", "paint"},
+                  {"channel", "support"},
+                  {"revision", revision},
+                  {"faces", {{0, 1, center.x(), center.y(), center.z(), 1.0}}}};
+    REQUIRE(apply(server, id, paint) == OpStatus::Changed);
+    auto rows = scene(server, id)["objects"][0]["volumes"][0]["painting"]["support"];
+    REQUIRE(rows.size() > 1);
+    for (const auto& row : rows) {
+        REQUIRE(row.size() == 11);
+        REQUIRE(row.at(0) == 0);
+        REQUIRE(row.at(1) == 1);
+    }
+    CHECK(apply(server, id, paint) == OpStatus::Refused);
+    paint.erase("revision");
+    paint["faces"] = {{0, 0}};
+    REQUIRE(apply(server, id, paint) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["volumes"][0]["painting"].empty());
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["volumes"][0]["painting"]["support"] == rows);
+}
