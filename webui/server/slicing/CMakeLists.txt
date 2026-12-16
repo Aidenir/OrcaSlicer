@@ -3,6 +3,8 @@ add_library(orca_web_slicing STATIC
     SliceService.cpp
     ../bambu/Storage.cpp
     SlicedArchive.cpp
+    CentauriGcode.cpp
+    CentauriGcode.hpp
     ../ported/PlateBounds.cpp
     SlicedArchive.hpp
     SliceService.hpp

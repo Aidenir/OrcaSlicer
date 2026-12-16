@@ -1,10 +1,12 @@
 #include "project_test_utils.hpp"
 #include "project/CustomGCodes.hpp"
 #include "project/ProjectOps.hpp"
+#include "slicing/CentauriGcode.hpp"
 #include "slicing/SliceService.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <boost/nowide/fstream.hpp>
 #include <nlohmann/json.hpp>
 
 #include <chrono>
@@ -97,6 +99,28 @@ TEST_CASE("A plate's objects are sliced into G-code and toolpaths", "[SliceServi
     REQUIRE(server.projects.import_file(id, "pyramid.obj", test_model("pyramid.obj"), error));
     CHECK(slicing.result(id, 0)["stale"] == true);
     CHECK_THROWS(slicing.export_archive(id, 0, token));
+}
+
+TEST_CASE("The Centauri Carbon 2 keeps the chosen print speed through filament changes", "[SliceService]")
+{
+    const std::string sliced = "; CP TOOLCHANGE START\n; toolchange #1\n; WIPE_TOWER_START\nM220 S100\nG1 X1\n"
+                               "M220 S100\nM220 S100 ; my own\n; CP TOOLCHANGE START\nM220 S100\n"
+                               "; CP PRIMING START\n;--------------------\nM106 S255\nM220 S100\n";
+    const std::string kept   = "; CP TOOLCHANGE START\n; toolchange #1\n; WIPE_TOWER_START\n;220 S100\nG1 X1\n"
+                               "M220 S100\nM220 S100 ; my own\n; CP TOOLCHANGE START\n;220 S100\n"
+                               "; CP PRIMING START\n;--------------------\nM106 S255\n;220 S100\n";
+    DataDir           dir;
+    const std::string path      = (dir.path / "cc2.gcode").string();
+    auto rewritten = [&](const std::string& model) {
+        boost::nowide::ofstream(path, std::ios::binary) << sliced;
+        DynamicPrintConfig config;
+        config.set_key_value("printer_model", new ConfigOptionString(model));
+        Web::keep_print_speed(config, path);
+        return read_file(path);
+    };
+
+    CHECK(rewritten("Elegoo Centauri Carbon 2") == kept);
+    CHECK(rewritten("Elegoo Centauri Carbon") == sliced);
 }
 
 TEST_CASE("Slicing an empty plate fails with the reason", "[SliceService]")

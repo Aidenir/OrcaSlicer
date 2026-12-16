@@ -2,6 +2,7 @@
 #include "SliceService.hpp"
 #include "bambu/Storage.hpp"
 #include "SlicedArchive.hpp"
+#include "CentauriGcode.hpp"
 #include <atomic>
 
 #include "events/JobRegistry.hpp"
@@ -307,6 +308,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             print->process();
             ctx.throw_if_cancelled();
             result->gcode_path = print->export_gcode(result->gcode_path, &processed, thumbnails);
+            keep_print_speed(config, result->gcode_path);
         } catch (const CanceledException&) {
             throw JobCancelled();
         }
