@@ -7,6 +7,7 @@ add_executable(orca-server
     main.cpp
     services/ElegooCloud.cpp
     bambu/PrinterRegistry.cpp
+    bambu/PrintLibrary.cpp
     bambu/Camera.cpp
     ported/PrinterCommands.cpp
     ported/Centauri.cpp

@@ -1,3 +1,4 @@
+import { library, type MappingCheck } from '../device/library';
 import { createPortal } from 'react-dom';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -11,6 +12,7 @@ type Mode = components['schemas']['CalibrationMode'];
 type Capabilities = components['schemas']['BambuCapabilities'];
 
 export function AmsMapping({
+  saved,
   actions,
   onStart,
   capabilities,
@@ -23,6 +25,7 @@ export function AmsMapping({
   device,
   model,
 }: {
+  saved?: boolean;
   actions: HTMLElement | null;
   onStart?: (body: PrinterReview) => void;
   capabilities?: Capabilities;
@@ -54,12 +57,14 @@ export function AmsMapping({
   const review = { device, plan, slots, mapping, options, ...(external ? { external: true } : {}) };
   const check = useMutation({
     mutationFn: (body: PrinterReview) =>
-      unwrap(
-        api.POST('/api/v1/projects/{id}/bambu/check', {
-          params: { path: { id } },
-          body,
-        }),
-      ),
+      saved
+        ? library<MappingCheck>(device, { ...body, action: 'check', key: id })
+        : unwrap(
+            api.POST('/api/v1/projects/{id}/bambu/check', {
+              params: { path: { id } },
+              body,
+            }),
+          ),
     retry: false,
   });
   const verified =

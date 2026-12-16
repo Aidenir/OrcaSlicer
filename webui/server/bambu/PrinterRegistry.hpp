@@ -16,6 +16,8 @@ class LanMonitor;
 class SliceService;
 class PresetService;
 class Camera;
+class PrintLibrary;
+class JobRegistry;
 
 class PrinterRegistry
 {
@@ -23,7 +25,7 @@ public:
     PrinterRegistry(BambuService& service, const std::filesystem::path& data, const std::filesystem::path& resources, bool enabled);
     ~PrinterRegistry();
     void add_routes(HttpServer& server);
-    void add_control_routes(HttpServer& server, SliceService& slicing, PresetService& presets);
+    void add_control_routes(HttpServer& server, SliceService& slicing, PresetService& presets, JobRegistry& jobs);
 
 private:
     struct Entry {
@@ -37,6 +39,7 @@ private:
     BambuService& m_service;
     std::filesystem::path m_root, m_ca;
     bool m_enabled;
+    std::shared_ptr<PrintLibrary> m_library;
     bool m_controls = false;
     std::mutex m_mutex;
     std::map<std::string, Entry> m_entries;

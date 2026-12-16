@@ -1,3 +1,4 @@
+import { library } from '../device/library';
 import { getCloud, isCloud, useWithCloud } from '../device/elegooLink';
 import { CentauriReview, type CentauriOptions } from './CentauriReview';
 import { Icon } from '../ui/Icon';
@@ -77,6 +78,11 @@ export function PrintDialog({
       unwrap(api.POST('/api/v1/projects/{id}/print-plan', { params, body: { plate }, signal })),
     staleTime: Infinity,
     gcTime: 0,
+    retry: false,
+  });
+  const queue = useMutation({
+    mutationFn: ({ device, plan }: { device: string; plan: PrintPlan }) =>
+      library(device, { action: 'queue', project: id, plan }),
     retry: false,
   });
   const [cloudProgress, setCloudProgress] = useState(0);
@@ -651,7 +657,28 @@ export function PrintDialog({
           {cancel.error.message}
         </p>
       )}
+      {queue.error && <p role="alert">{queue.error.message}</p>}
+      {queue.isSuccess && !job && (
+        <p role="status">{t('Saved to Device → Print jobs. Printing will not start automatically.')}</p>
+      )}
       <footer ref={setActions} className="preset-dialog-buttons">
+        {!sendOnly &&
+          checking &&
+          printer?.controls &&
+          !gcode &&
+          plate !== null &&
+          plan?.items.length === 1 &&
+          plan.items[0]?.slice_id &&
+          !plan.items[0].issue &&
+          printer.model_id === plan.model_id && (
+            <button
+              className="preset-dialog-button"
+              disabled={queue.isPending || (queue.isSuccess && queue.variables.device === printer.id)}
+              onClick={() => queue.mutate({ device: printer.id, plan })}
+            >
+              {t('Add to queue')}
+            </button>
+          )}
         {storage && job && progress?.state === 'running' && (
           <button
             type="button"

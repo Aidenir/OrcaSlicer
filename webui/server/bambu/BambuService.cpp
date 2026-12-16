@@ -302,6 +302,12 @@ void BambuService::connection(const std::string& status)
         publish({{"connection", status}}, true);
 }
 
+void BambuService::observe(Observer observer)
+{
+    std::lock_guard lock(m_mutex);
+    m_observer = std::move(observer);
+}
+
 bool BambuService::receive_report(const json& report)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -369,7 +375,12 @@ void BambuService::publish(const json& patch, bool replace)
         m_ams = {};
         state.clear();
     }
+    if (diff.contains("uploaded_name") && !diff.contains("skipped_objects") && !patch.contains("skipped_objects"))
+        diff["skipped_objects"] = json::array();
     state.update(diff);
+    if (m_observer && (diff.contains("gcode_state") || diff.contains("uploaded_name"))) {
+        try { m_observer(state); } catch (const std::exception&) { /* History must not interrupt monitoring. */ }
+    }
     const auto revision = m_device.at("revision").get<size_t>() + 1;
     m_device["revision"] = revision;
     m_events.publish("bambu.status", {{"id", m_device.at("id")}, {"simulated", m_device.at("simulated")}, {"revision", revision},

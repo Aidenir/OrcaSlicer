@@ -1,3 +1,4 @@
+import { library } from './library';
 import type { Devices } from './state';
 import { PrintDialog } from '../prepare/PrintDialog';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -33,6 +34,10 @@ export function PrinterFiles({ id, uploads }: { id: string; uploads?: Upload[] }
       if (!Array.isArray(result)) throw new Error(t('Cannot read printer storage.'));
       return result;
     },
+  });
+  const restore = useMutation({
+    mutationFn: (name: string) => library(id, { action: 'import', name }),
+    retry: false,
   });
   const transfer = useMutation({
     retry: false,
@@ -71,7 +76,12 @@ export function PrinterFiles({ id, uploads }: { id: string; uploads?: Upload[] }
   });
   return (
     <section>
-      <fieldset disabled={transfer.isPending}>
+      <fieldset disabled={transfer.isPending || restore.isPending}>
+        {restore.isPending && <p role="status">{t('Reading the sliced plate from the printer…')}</p>}
+        {restore.error && <p role="alert">{restore.error.message}</p>}
+        {restore.isSuccess && (
+          <p role="status">{t('Open Print jobs to review the saved plate and select filament.')}</p>
+        )}
         <div className="control-row">
           {[false, true].map((mode) => (
             <button
@@ -102,6 +112,9 @@ export function PrinterFiles({ id, uploads }: { id: string; uploads?: Upload[] }
                   {t('Reprint')}
                 </button>
               ))}
+            {!timelapse && name.toLowerCase().endsWith('.3mf') && (
+              <button onClick={() => restore.mutate(name)}>{t('Queue from storage')}</button>
+            )}
             <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{name}</span>
             {timelapse && /\.mp4$/i.test(name) && (
               <button onClick={() => transfer.mutate({ name, action: 'play' })}>{t('Play')}</button>

@@ -6,6 +6,11 @@
 // Ported from src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp
 // Ported from src/slic3r/GUI/DeviceCore/DevFan.cpp
 #include "bambu/PrinterRegistry.hpp"
+#include "bambu/PrintLibrary.hpp"
+#include <filesystem>
+#include <fstream>
+#include <algorithm>
+#include <iterator>
 #include "bambu/BambuService.hpp"
 #include "bambu/Camera.hpp"
 #include "bambu/Centauri.hpp"
@@ -133,10 +138,13 @@ bool idle(const json& state)
 // Only fixed, typed operations are accepted. Never forward G-code or vendor JSON from HTTP.
 json command(const json& device, const json& body, PresetService& presets)
 {
-    const auto& state = device.at("state");
+    const auto& state    = device.at("state");
     const auto& controls = device.at("controls");
-    require(body.at("revision") == device.at("revision") && state.value("connection", "") == "online");
-    const auto status = state.value("gcode_state", "");
+    if (state.value("connection", "") != "online")
+        throw std::invalid_argument("Printer offline. Wait for it to reconnect.");
+    if (body.at("revision") != device.at("revision"))
+        throw std::invalid_argument("Printer status changed. Review the latest values and retry.");
+    const auto status  = state.value("gcode_state", "");
     const auto action = body.at("action").get<std::string>();
     const bool running = status == "RUNNING" || status == "PREPARE";
     const bool cc = device.at("transport") == "centauri";
@@ -362,16 +370,22 @@ json command(const json& device, const json& body, PresetService& presets)
 
 json review(BambuService& printer, const json& plan, const json& body)
 {
-    auto snapshot = printer.snapshot();
+    auto snapshot     = printer.snapshot();
     const auto& state = snapshot.at("state");
     // MachineObject::is_printing_finished includes FAILED. Bambu keeps the previous
     // job result while idle. Require an explicit zero error before starting again.
-    const bool failed_job_ended = state.value("gcode_state", "") == "FAILED" &&
-                                   state.contains("print_error") && state.at("print_error") == 0;
-    require((idle(state) || failed_job_ended) && state.value("connection", "") == "online" && !plan.at("plate").is_null() &&
-            plan.at("items").size() == 1 && state.contains("nozzle_diameter") &&
-            plan.at("items").at(0).at("nozzle_diameters").size() == 1);
-    auto options = printer.check_mapping(plan, body).at("plates").at(0);
+    const bool failed_job_ended = state.value("gcode_state", "") == "FAILED" && state.contains("print_error") &&
+                                  state.at("print_error") == 0;
+    if (state.value("connection", "") != "online")
+        throw std::invalid_argument("Printer disconnected. Wait for a current report before retrying.");
+    if (state.value("print_error", 0) != 0)
+        throw std::invalid_argument("Clear the printer error and refresh the printer status.");
+    if (!idle(state) && !failed_job_ended)
+        throw std::invalid_argument("The printer is no longer ready. Check its current job.");
+    if (plan.at("plate").is_null() || plan.at("items").size() != 1 || !state.contains("nozzle_diameter") ||
+        plan.at("items").at(0).at("nozzle_diameters").size() != 1)
+        throw std::invalid_argument("Check the selected plate and reported nozzle diameter.");
+    auto options              = printer.check_mapping(plan, body).at("plates").at(0);
     options["bed_type"] = plan.at("items").at(0).at("bed_type");
     options["vibration_cali"] = options.value("task_vibration_cali", false);
     return options;
@@ -430,11 +444,14 @@ ElegooLive elegoo_live(SliceService& slicing, PresetService& presets)
     };
 }
 
-void PrinterRegistry::add_control_routes(HttpServer& server, SliceService& slicing, PresetService& presets)
+void PrinterRegistry::add_control_routes(HttpServer& server, SliceService& slicing, PresetService& presets, JobRegistry& jobs)
 {
     m_controls = true;
-    for (auto& [id, entry] : m_entries)
+    m_library = std::make_shared<PrintLibrary>(m_root.parent_path());
+    for (auto& [id, entry] : m_entries) {
         entry.printer->enable_controls(camera_available());
+        entry.printer->observe([library=m_library,id=id](const json& state){ library->observe(id,state); });
+    }
 
     server.route("POST", "/api/v1/bambu/printers/{id}/files", [this](const HttpRequest& req) {
         struct Transfer : JobContext {
@@ -488,14 +505,136 @@ void PrinterRegistry::add_control_routes(HttpServer& server, SliceService& slici
             }
         };
     };
+    const std::string library = "/api/v1/bambu/printers/{id}/library";
+    server.route("GET", library,
+                 [this](const HttpRequest& req) { return HttpResponse::json(200, m_library->list(req.params.at("id")).dump()); });
+    server.route("GET", library + "/{key}/{kind}", [this](const HttpRequest& req) {
+        try {
+            auto row = m_library->find(req.params.at("id"), req.params.at("key"));
+            return HttpResponse{200, "image/png", m_library->image(row, req.params.at("kind")), {{"X-Content-Type-Options", "nosniff"}}};
+        } catch (...) {
+            return HttpResponse::error(404, "missing", "No image for this plate.");
+        }
+    });
+    server.route("POST", library, handle([this, &jobs, &slicing](const HttpRequest& req) {
+                     const auto id     = req.params.at("id");
+                     auto& entry       = m_entries.at(id);
+                     const auto device = entry.printer->snapshot();
+                     require(device.at("transport") == "direct" || device.at("transport") == "plugin");
+                     const auto body   = json::parse(req.body);
+                     const auto action = body.at("action").get<std::string>();
+                     const auto key    = body.value("key", "");
+                     auto done         = [] { return HttpResponse::json(200, "true"); };
+                     auto pending      = [](const std::string& job) { return HttpResponse::json(202, json{{"job", job}}.dump()); };
+                     if (action == "queue") {
+                         const auto project = body.at("project").get<std::string>();
+                         const auto& plan   = body.at("plan");
+                         require(!plan.at("plate").is_null() && plan.at("items").size() == 1 &&
+                                 plan.at("model_id") == device.at("model_id") && plan == slicing.print_plan(project, plan.at("plate")));
+                         return pending(slicing.submit_archive(project, plan.at("plate"), plan.at("items").at(0).at("slice_id"), nullptr,
+                                                               [lib = m_library, id, plan](const std::string&, const std::string& path,
+                                                                                           JobContext& ctx) {
+                                                                   ctx.throw_if_cancelled();
+                                                                   lib->retain(id, std::filesystem::u8path(path), plan);
+                                                               }));
+                     }
+                     if (action == "move") {
+                         m_library->move(id, key, body.value("before", ""));
+                         return done();
+                     }
+                     if (action == "remove") {
+                         m_library->remove(id, key);
+                         return done();
+                     }
+                     if (action == "import") {
+                         std::string name = body.at("name");
+                         require(name.size() > 4 && name.substr(name.size() - 4) == ".3mf");
+                         auto storage = std::make_shared<BambuStorage>(m_root / id / "printer.json");
+                         return pending(jobs.start("storage_import", json::object(), [lib = m_library, id, storage, name](JobContext& ctx) {
+                             auto bytes = storage->file(false, name, false, ctx);
+                             ctx.throw_if_cancelled();
+                             return json{{"key", lib->import_file(id, storage->model(), name, bytes).at("id")}};
+                         }));
+                     }
+                     auto row          = m_library->find(id, key);
+                     const auto& state = device.at("state");
+                     if (action == "skip") {
+                         const auto status = state.value("gcode_state", "");
+                         require(row.at("status") == "running" && row.at("name") == state.at("uploaded_name") &&
+                                 state.at("connection") == "online" && (status == "RUNNING" || status == "PAUSE") &&
+                                 state.value("print_error", 0) == 0 && body.at("ids").is_array() && !body.at("ids").empty());
+                         const auto& objects = row.at("objects");
+                         std::set<int> all, selected;
+                         for (const auto& n : state.value("skipped_objects", json::array()))
+                             all.insert(n.get<int>());
+                         for (const auto& n : body.at("ids")) {
+                             require(n.is_number_integer() && n > 0 && n <= 0xffffff && objects.contains(n.dump()) &&
+                                     all.insert(n.get<int>()).second);
+                             selected.insert(n.get<int>());
+                         }
+                         if (all.size() >= objects.size())
+                             throw std::invalid_argument("Leave at least one object printing.");
+                         entry.monitor->control.send(
+                             json{{"print", {{"command", "skip_objects"}, {"sequence_id", sequence()}, {"obj_list", selected}}}}.dump());
+                         return done();
+                     }
+                     const auto& plan = row.at("plan");
+                     require(body.at("device") == id && plan == body.at("plan"));
+                     if (action == "check")
+                         return HttpResponse::json(200, entry.printer->check_mapping(plan, body).dump());
+                     require(action == "start" && steady_clock::now() >= entry.next_start);
+                     auto options = review(*entry.printer, plan, body);
+                     auto storage = std::make_shared<BambuStorage>(m_root / id / "printer.json");
+                     return pending(jobs.start("print", json::object(), [this, id, key, row, body, options, storage](JobContext& ctx) {
+                         const auto& plan = row.at("plan");
+                         const auto file  = m_library->archive(row);
+                         auto remote      = row.value("storage", "");
+                         // Start in place only when the reviewed file is still byte-for-byte identical.
+                         // Other names are uploaded under a fresh safe filename, never interpolated into a printer URL.
+                         std::string name;
+                         if (!remote.empty() &&
+                             remote.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") ==
+                                 std::string::npos) {
+                             auto files = storage->list(false, ctx);
+                             if (std::binary_search(files.begin(), files.end(), remote)) {
+                                 const auto data = storage->file(false, remote, false, ctx);
+                                 std::ifstream saved(file, std::ios::binary);
+                                 if (saved && !data.empty() &&
+                                     std::equal(data.begin(), data.end(), std::istreambuf_iterator<char>(saved),
+                                                std::istreambuf_iterator<char>()))
+                                     name = remote;
+                             }
+                         }
+                         if (name.empty())
+                             name = storage->upload(file.u8string(), plan.at("plate"), ctx);
+                         std::lock_guard lock(m_mutex);
+                         ctx.throw_if_cancelled();
+                         auto& target = m_entries.at(id);
+                         require(m_library->find(id, key) == row && steady_clock::now() >= target.next_start &&
+                                 review(*target.printer, plan, body) == options);
+                         target.next_start = steady_clock::now() + seconds(60);
+                         auto message      = start_message(options, name, plan.at("model_id"));
+                         // A unique subtask name also distinguishes repeated prints of the same SD file.
+                         if (name == remote) {
+                             name                             = "Orca_reprint_" + sequence() + "_" + key;
+                             message["print"]["subtask_name"] = name;
+                         }
+                         target.monitor->control.send(message.dump());
+                         m_library->sent(row, name);
+                         m_library->observe(id, target.printer->snapshot().at("state"));
+                         return json{{"name", name}};
+                     }));
+                 }));
     server.route("POST", "/api/v1/centauri/printers/{id}/library", handle([this](const HttpRequest& req) {
-        auto& entry = m_entries.at(req.params.at("id"));
-        const auto device = entry.printer->snapshot();
-        const auto& state = device.at("state");
-        require(device.at("transport") == "centauri" && state.value("connection", "") == "online");
-        return HttpResponse::json(200, centauri_library(entry.monitor->control, json::parse(req.body),
-            device.contains("controls") && idle(state) && entry.next_start <= steady_clock::now()).dump());
-    }));
+                     auto& entry       = m_entries.at(req.params.at("id"));
+                     const auto device = entry.printer->snapshot();
+                     const auto& state = device.at("state");
+                     require(device.at("transport") == "centauri" && state.value("connection", "") == "online");
+                     return HttpResponse::json(200, centauri_library(entry.monitor->control, json::parse(req.body),
+                                                                     device.contains("controls") && idle(state) &&
+                                                                         entry.next_start <= steady_clock::now())
+                                                        .dump());
+                 }));
     server.route("POST", "/api/v1/bambu/printers/{id}/command", handle([this, &presets](const HttpRequest& req) {
         auto& entry = m_entries.at(req.params.at("id"));
         const auto body = json::parse(req.body);
@@ -533,7 +672,7 @@ void PrinterRegistry::add_control_routes(HttpServer& server, SliceService& slici
                     plan == slicing.print_plan(project, plan.at("plate")) && plan.at("items").size() == 1);
             auto job = slicing.submit_archive(project, plan.at("plate"), plan.at("items").at(0).at("slice_id"),
                 std::make_shared<BambuStorage>(m_root / id / "printer.json"),
-                [printer = entry.printer, project, plan](const std::string& name, JobContext&) {
+                [printer = entry.printer, project, plan](const std::string& name, const std::string&, JobContext&) {
                     printer->remember(project, plan, name);
                 });
             return HttpResponse::json(202, json{{"job", job}}.dump());
@@ -581,7 +720,7 @@ void PrinterRegistry::add_control_routes(HttpServer& server, SliceService& slici
         auto options = review(*entry.printer, plan, body);
         auto storage = std::make_shared<BambuStorage>(m_root / id / "printer.json");
         auto job = slicing.submit_archive(project, plan.at("plate"), plan.at("items").at(0).at("slice_id"), storage,
-            [this, id, body, options, project](const std::string& name, JobContext& ctx) {
+            [this, id, body, options, project](const std::string& name, const std::string& path, JobContext& ctx) {
                 std::lock_guard lock(m_mutex);
                 ctx.throw_if_cancelled();
                 auto it = m_entries.find(id);
@@ -589,6 +728,9 @@ void PrinterRegistry::add_control_routes(HttpServer& server, SliceService& slici
                 auto& target = it->second;
                 const auto& plan = body.at("plan");
                 require(steady_clock::now() >= target.next_start && review(*target.printer, plan, body) == options);
+                m_library->retain(id, std::filesystem::u8path(path), plan, name);
+                ctx.throw_if_cancelled();
+                require(review(*target.printer, plan, body)==options);
                 ctx.progress(99, "Sending print request");
                 target.next_start = steady_clock::now() + seconds(60);
                 target.monitor->control.send(start_message(options, name, plan.at("model_id")).dump());

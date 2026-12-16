@@ -33,6 +33,13 @@ export function PrinterSetup({
   const [manual, setManual] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const discover = useQuery({
+    queryKey: ['bambu-discover'],
+    queryFn: () => unwrap(api.POST('/api/v1/bambu/discover', { body: {} })),
+    enabled: open && (transport === 'direct' || plugin),
+    retry: false,
+    gcTime: 0,
+  });
   const setup = useQuery({
     queryKey: ['bambu-setup'],
     queryFn: ({ signal }) => unwrap(api.GET('/api/v1/bambu/setup', { signal })),
@@ -273,6 +280,37 @@ export function PrinterSetup({
                 )}
                 {plugin && !install && (
                   <small>{t('The Bambu Network Plug-in is installed on this server.')}</small>
+                )}
+                {!moon && !centauri && (
+                  <div className="control-row">
+                    <button
+                      type="button"
+                      disabled={discover.isFetching}
+                      onClick={() => void discover.refetch()}
+                    >
+                      {discover.isFetching ? t('Searching LAN…') : t('Find printers')}
+                    </button>
+                    {discover.data?.map((ip) => (
+                      <button
+                        type="button"
+                        key={ip}
+                        onClick={(e) => {
+                          const input =
+                            e.currentTarget.form?.querySelector<HTMLInputElement>('input[name=ip]');
+                          if (input) {
+                            input.value = ip;
+                            setManual(false);
+                            setError('');
+                          }
+                        }}
+                      >
+                        {ip}
+                      </button>
+                    ))}
+                    {!discover.isFetching && (discover.isError || discover.data?.length === 0) && (
+                      <small>{t('No printers discovered. Enter an IP address manually.')}</small>
+                    )}
+                  </div>
                 )}
                 <div className="printer-fields">
                   <label>

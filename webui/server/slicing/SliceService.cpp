@@ -407,13 +407,13 @@ std::string SliceService::submit_gcode(const std::string& project, const json& p
 }
 
 std::string SliceService::submit_archive(const std::string& project, int plate, const std::string& slice,
-                                         std::shared_ptr<const BambuStorage> target, Submit submit)
+                                         std::shared_ptr<const BambuStorage> target, ArchiveSubmit submit)
 {
     return archive_job(project, plate, slice, std::move(target), std::move(submit));
 }
 
 std::string SliceService::archive_job(const std::string& project, int plate, const std::string& slice,
-                                      std::shared_ptr<const BambuStorage> target, Submit submit)
+                                      std::shared_ptr<const BambuStorage> target, ArchiveSubmit submit)
 {
     const auto source = find(project, plate);
     auto current = [this, project, plate, slice] {
@@ -453,10 +453,11 @@ std::string SliceService::archive_job(const std::string& project, int plate, con
                 ctx.throw_if_cancelled();
                 if (!current())
                     throw std::runtime_error("The slice changed during the upload. Printing was not started.");
-                submit(name, ctx);
+                submit(name, source->gcode_path + ".3mf", ctx);
             }
             return json{{"name", name}, {"slice_id", source->summary.at("slice_id")}};
         }
+        if (submit) submit("", source->gcode_path + ".3mf", ctx);
         return json{{"name", source->gcode_name + ".3mf"}, {"slice_id", source->summary.at("slice_id")}};
     });
 }
@@ -531,6 +532,7 @@ json SliceService::print_plan(const std::string& project, const json& plate) con
             item["time"] = summary["print_time"];
             item["has_thumbnail"] = summary["has_thumbnail"];
             item["weight_g"] = summary["filament_weight_g"];
+            item["cost"] = summary["filament_cost"];
             item["warnings"] = summary["gcode_warnings"];
             item["materials"] = summary["materials"];
             item["bed_type"] = summary.at("bed_type");

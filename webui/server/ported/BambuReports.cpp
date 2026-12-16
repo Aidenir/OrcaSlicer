@@ -360,8 +360,15 @@ json bambu_status_patch(const json& report, AmsInventory* inventory)
             for (int tenths : {2, 4, 6, 8})
                 if (value == "0." + std::to_string(tenths) || value == tenths / 10.0)
                     patch[key] = tenths / 10.0;
-        } else if (key == "subtask_name" && value.is_string() && value.get_ref<const std::string&>().rfind("Orca", 0) == 0)
-            patch["uploaded_name"] = value;
+        } else if (key == "s_obj" && value.is_array() && value.size() <= 256) {
+            auto skipped = json::array();
+            for (const auto& id : value)
+                if (id.is_number_integer() && id > 0 && id <= 0xffffff) skipped.push_back(id);
+            patch["skipped_objects"] = skipped;
+        } else if (key == "subtask_name" && value.is_string()) {
+            const auto& name = value.get_ref<const std::string&>();
+            patch["uploaded_name"] = name.rfind("Orca", 0) == 0 && name.size() <= 255 ? name : "";
+        }
         else if (key == "gcode_state" && value.is_string())
             patch["gcode_state"] = value;
         else if (key == "nozzle_temper" || key == "bed_temper" || key == "chamber_temper" ||

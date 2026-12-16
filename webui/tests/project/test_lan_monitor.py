@@ -75,11 +75,16 @@ class LanMonitor(unittest.TestCase):
                 settings.update(model_id="moonraker", transport="moonraker", port=moon_port)
             record.write_text(json.dumps(settings))
             flags = ["--bambu-controls"]
+        self.launch(tmp, flags)
+
+    def launch(self, tmp, flags):
+        self.home = tmp
         log = Path(tmp.name) / "monitor.log"
         with log.open("wb") as stream:
             proc = subprocess.Popen([SERVER, "--resources", ROOT / "resources", "--listen",
                                      "127.0.0.1:0", "--datadir", tmp.name, *flags],
                                     stdout=stream, stderr=subprocess.STDOUT)
+        self.proc = proc
         self.addCleanup(proc.wait, timeout=5)
         self.addCleanup(proc.terminate)
         for _ in range(600):
@@ -282,6 +287,9 @@ class LanMonitor(unittest.TestCase):
         project = "projects/" + api.api("projects", {})["id"]
         api.api(project + "/ops", dict(op="plate.edit", action="primitive", shape="Cube",
                 size=[12, 12, 4], plate=0, revision=api.api(project)["revision"]))
+        api.api(project + "/ops", dict(op="plate.edit", action="primitive", shape="Cube",
+                size=[15, 15, 4], plate=0, revision=api.api(project)["revision"]))
+        api.api(project + "/ops", dict(op="plate.arrange", plate=0))
         api.run_job(project + "/plates/1/slice")
         plan = api.api(project + "/print-plan", dict(plate=0))
         body = dict(device="printer-fixture", plan=plan, external=True, mapping={})
@@ -304,6 +312,62 @@ class LanMonitor(unittest.TestCase):
         self.assertEqual(header, b"\x30")
         length = int.from_bytes(data[:2], "big")
         self.assertEqual(json.loads(data[2 + length:])["print"]["command"], "project_file")
+
+        path = "bambu/printers/printer-fixture/library"
+        row, = api.api(path)
+        self.assertEqual(row["status"], "requested")
+        selected, other = map(int, row["objects"])
+        self.assertTrue(api.api(path + "/" + row["id"] + "/pick").startswith(b"\x89PNG"))
+        skip = dict(action="skip", key=row["id"], ids=[selected])
+        with self.assertRaises(HTTPError):
+            api.api(path, skip)
+        publish(control, TOPIC, {"print": dict(command="push_status", gcode_state="RUNNING",
+                                                subtask_name=self.storage.filename)})
+        self.wait_for("online", uploaded_name=self.storage.filename, gcode_state="RUNNING")
+        for bad in ([selected, other], [999999], [], [selected, selected]):
+            with self.assertRaises(HTTPError):
+                api.api(path, dict(skip, ids=bad))
+        time.sleep(.5)
+        api.api(path, skip)
+        header, data = packet(control.makefile("rb"))
+        payload = json.loads(data[2 + int.from_bytes(data[:2], "big"):])["print"]
+        self.assertEqual(payload["command"], "skip_objects")
+        self.assertEqual(payload["obj_list"], [selected])
+        publish(control, TOPIC, {"print": dict(command="push_status", s_obj=[selected])})
+        self.wait_for("online", skipped_objects=[selected])
+        with self.assertRaises(HTTPError):
+            api.api(path, dict(skip, ids=[other]))
+        report("FINISH", print_error=0)
+        self.assertEqual(api.api(path)[0]["status"], "finished")
+        api.run_job(path, dict(action="queue", project=project.split("/")[-1], plan=plan))
+        imported = api.run_job(path, dict(action="import", name=self.storage.filename))
+        _, queued, saved = api.api(path)
+        self.assertEqual(imported["key"], saved["id"])
+        self.assertEqual(saved["plan"]["model_id"], plan["model_id"])
+        self.assertTrue(api.api(path, dict(body, action="check", key=saved["id"], plan=saved["plan"])))
+        api.api(path, dict(action="move", key=saved["id"], before=queued["id"]))
+        self.assertEqual(api.api(path)[1], saved)
+        api.api(path, dict(action="remove", key=queued["id"]))
+        previous = api.api(path)
+        self.assertEqual(len(previous), 2)
+        self.proc.terminate()
+        self.proc.wait(timeout=10)
+        self.launch(self.home, ["--bambu-controls"])
+        control = self.connect()
+        api.base = self.base.removesuffix("bambu/")
+        self.assertEqual(api.api(path), previous)
+        report("IDLE", print_error=0)
+        api.run_job(path, dict(body, action="start", key=saved["id"], plan=saved["plan"]))
+        header, data = packet(control.makefile("rb"))
+        payload = json.loads(data[2 + int.from_bytes(data[:2], "big"):])["print"]
+        self.assertEqual(payload["command"], "project_file")
+        self.assertEqual(payload["url"], "ftp:///" + self.storage.filename)
+        self.assertTrue(payload["subtask_name"].startswith("Orca_reprint_"))
+        publish(control, TOPIC, {"print": dict(command="push_status", gcode_state="RUNNING",
+                                                subtask_name=payload["subtask_name"])})
+        self.wait_for("online", gcode_state="RUNNING")
+        report("FAILED", print_error=42)
+        self.assertEqual([r["status"] for r in api.api(path)], ["finished", "failed"])
 
     def test_managed_storage(self):
         self.start(managed=True, storage=True)

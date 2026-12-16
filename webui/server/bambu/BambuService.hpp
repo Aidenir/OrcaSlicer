@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <filesystem>
 #include <map>
@@ -39,6 +40,8 @@ public:
     void configure_lan(const std::string& model, const std::string& name, const std::string& catalog);
     nlohmann::json snapshot();
     void enable_controls(bool camera);
+    using Observer = std::function<void(const nlohmann::json&)>;
+    void observe(Observer observer);
     void connection(const std::string& status);
     void remember(const std::string& project, const nlohmann::json& plan, const std::string& name);
     void canvas(const nlohmann::json& info);
@@ -58,6 +61,7 @@ private:
     size_t         m_next = 0;
     std::mutex     m_mutex;
     AmsInventory m_ams;
+    Observer m_observer;
     nlohmann::json m_device;
     std::string m_id = "lan", m_transport;
     std::map<std::string, std::shared_ptr<BambuService>> m_printers;

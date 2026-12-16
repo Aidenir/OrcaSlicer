@@ -1,3 +1,4 @@
+import { PrintJobs, SkipObjects } from './PrintJobs';
 import { useWithCloud, isCloud } from './elegooLink';
 import { amsSlotLabel } from '../prepare/ams';
 import { FirmwareRefresh } from './BambuSettings';
@@ -230,6 +231,13 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
           </div>
         </div>
       </section>
+      {device.controls &&
+        ['direct', 'plugin'].includes(device.transport ?? '') &&
+        state.connection === 'online' &&
+        state.uploaded_name &&
+        (status === 'RUNNING' || status === 'PAUSE') && (
+          <SkipObjects key={state.uploaded_name} device={device} />
+        )}
       <PrinterAlerts device={device} />
       {!device.controls && (
         <section>
@@ -344,6 +352,7 @@ export function DevicePage() {
   const destinations = {
     status: t('Status'),
     storage: t('Storage'),
+    jobs: t('Print jobs'),
     update: t('Update'),
     hms: t('Assistant(HMS)'),
   };
@@ -382,16 +391,19 @@ export function DevicePage() {
             }}
           />
           <nav className="device-nav" aria-label={t('Device')}>
-            {(Object.keys(destinations) as (keyof typeof destinations)[]).map((key) => (
-              <button
-                key={key}
-                aria-label={destinations[key]}
-                aria-current={view === key ? 'page' : undefined}
-                onClick={() => setView(key)}
-              >
-                {destinations[key]}
-              </button>
-            ))}
+            {(Object.keys(destinations) as (keyof typeof destinations)[]).map((key) =>
+              key === 'jobs' &&
+              (!device?.controls || !['direct', 'plugin'].includes(device.transport ?? '')) ? null : (
+                <button
+                  key={key}
+                  aria-label={destinations[key]}
+                  aria-current={view === key ? 'page' : undefined}
+                  onClick={() => setView(key)}
+                >
+                  {destinations[key]}
+                </button>
+              ),
+            )}
           </nav>
           <details className="plugin-info">
             <summary>
@@ -419,6 +431,7 @@ export function DevicePage() {
               </button>
             </p>
           )}
+          {view === 'jobs' && device && <PrintJobs key={device.id} device={device} />}
           {view === 'storage' ? (
             device?.transport === 'centauri' && device.controls ? (
               <CentauriFiles device={device} key={device.id} />

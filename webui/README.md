@@ -180,11 +180,31 @@ plate separately. A configured print queue has its own start policy.
 
 Under **Device** → **Storage**, managed Bambu printers support downloading files up to
 256 MB, playing compatible MP4 timelapses and deleting listed files after confirmation while
-idle. **Reprint** opens a fresh review and uploads the original slice again. It requires a
-matching recent upload and the original slice still in server memory. Changing projects,
-reslicing, restarting or disconnecting can make this unavailable. The server tracks up to 32
-uploads per connection. The progress card can show the thumbnail when the printer reports
-the matching upload name.
+idle. **Reprint** opens a fresh review for one of the last 32 uploads per connection
+when its original slice is still in memory.
+
+### Manage Bambu LAN prints
+
+**Add printer** looks for nearby Bambu printers using SSDP. If multicast cannot reach the
+server (common on bridged container networks), enter the IP manually. Confirm the printer
+identity and supply its LAN access code.
+
+Use **Add to queue** in the print dialog or **Queue from storage** for a trusted, compatible
+single-plate sliced 3MF on the printer (one nozzle, up to 256 MB). Under **Device → Print jobs**,
+drag jobs or use the arrows to reorder them. **Review** or **Reprint** lets you check the current
+AMS mapping before starting each job manually. Clear the bed first. A storage job can start
+in place when the filename is safe and the bytes still match. Otherwise the server uploads
+its saved copy. Reviewing metadata cannot establish that G-code is safe.
+
+The server keeps sliced files and job records under `print-library` in its data directory.
+Protect that directory and remove unneeded jobs to reclaim space. History starts with new
+server print requests. Outcomes depend on observing the matching job on the printer.
+Completed-job totals use slicer estimates for filament and cost, in the filament profile's
+currency. Missing prices do not contribute to the cost total.
+
+For a matching active multi-object print, open **Device → Status → Skip objects** and
+select parts on the plate or in the list. Leave at least one part printing. Skipping cannot
+be undone. Confirm the change on the printer.
 
 Speed controls appear during printing. On Bambu and Klipper printers the manual extrusion
 buttons request 10 mm of filament movement while idle with the nozzle at 180 °C or above.

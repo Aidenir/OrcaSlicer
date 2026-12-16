@@ -2,13 +2,20 @@
 #include <algorithm>
 #include "Centauri.hpp"
 #include "PrinterRegistry.hpp"
+#include "PrintLibrary.hpp"
 #include "BambuService.hpp"
 #include "LanMonitor.hpp"
 #include "Camera.hpp"
 #include "PluginHost.hpp"
 #include "http/HttpServer.hpp"
 
+#include <array>
+#include <functional>
+#include <set>
+#include <boost/algorithm/string/case_conv.hpp>
 #include <boost/asio/ip/address_v4.hpp>
+#include <boost/asio/ip/udp.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/filesystem/operations.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/io_context.hpp>
@@ -59,8 +66,10 @@ void PrinterRegistry::start(const std::string& id, const json& config)
     try {
         auto file = m_root / id / "printer.json";
         m_entries.emplace(id, Entry{config.at("serial").get<std::string>(), std::make_unique<LanMonitor>(file, *printer, transport), printer, nullptr});
-        if (m_controls)
+        if (m_controls) {
             printer->enable_controls(camera_available());
+            printer->observe([library=m_library,id](const json& state){ library->observe(id,state); });
+        }
     } catch (...) {
         m_service.remove_printer(id);
         throw;
@@ -106,20 +115,64 @@ static void identify(json& config, const fs::path& ca)
     const auto issuer = common_name(X509_get_issuer_name(cert.get()));
     const std::string prefix = "BBL Device CA ";
     if (issuer.rfind(prefix, 0) == 0) {
-        auto model = issuer.substr(prefix.size());
+        auto model         = issuer.substr(prefix.size());
         config["model_id"] = model.substr(0, model.find("-V"));
     }
+}
+
+// Only use the sender address. Advertised URLs and identities are untrusted.
+// Adding the printer still runs the usual TLS certificate identification.
+static json discover()
+{
+    namespace asio = boost::asio;
+    using udp      = asio::ip::udp;
+    asio::io_context io;
+    udp::socket socket(io, udp::endpoint(udp::v4(), 0));
+    asio::steady_timer timer(io, std::chrono::seconds(3));
+    std::set<std::string> found;
+    std::array<char, 4096> buffer{};
+    udp::endpoint sender;
+    std::function<void()> receive = [&] {
+        socket.async_receive_from(asio::buffer(buffer), sender, [&](auto ec, size_t size) {
+            if (ec)
+                return;
+            std::string message(buffer.data(), size);
+            boost::algorithm::to_lower(message);
+            auto ip = sender.address().to_string();
+            if (private_address(ip) && message.find("urn:bambulab-com:device:3dprinter:1") != std::string::npos)
+                found.insert(ip);
+            if (found.size() < 64)
+                receive();
+        });
+    };
+    timer.async_wait([&](auto) { socket.close(); });
+    receive();
+    for (unsigned short port : {2021, 1990}) {
+        const std::string packet = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:" + std::to_string(port) +
+                                   "\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:bambulab-com:device:3dprinter:1\r\n\r\n";
+        socket.send_to(asio::buffer(packet), {asio::ip::make_address_v4("239.255.255.250"), port});
+    }
+    io.run();
+    return json(found);
 }
 
 void PrinterRegistry::add_routes(HttpServer& server)
 {
     server.route("GET", "/api/v1/bambu/setup", [this](const HttpRequest&) {
-        return HttpResponse::json(200, json{{"enabled", m_enabled}, {"plugin", plugin_supported},
-            {"installed", m_enabled && plugin_installed(m_root.parent_path())}}.dump());
+        return HttpResponse::json(200, json{{"enabled", m_enabled},
+                                            {"plugin", plugin_supported},
+                                            {"installed", m_enabled && plugin_installed(m_root.parent_path())}}
+                                           .dump());
     });
     if (!m_enabled)
         return;
 
+    server.route("POST", "/api/v1/bambu/discover", [](const HttpRequest& req) {
+        if (req.content_type!="application/json" || req.body!="{}")
+            return HttpResponse::error(400,"invalid","Expected an empty object.");
+        try { return HttpResponse::json(200,discover().dump()); }
+        catch (...) { return HttpResponse::error(503,"discovery","LAN discovery unavailable. Enter the printer IP address."); }
+    });
     server.route("POST", "/api/v1/bambu/install", [this](const HttpRequest& req) {
         if (!plugin_supported || req.content_type != "application/json" || req.body.size() > 128 ||
             json::parse(req.body, nullptr, false) != json{{"consent", true}})

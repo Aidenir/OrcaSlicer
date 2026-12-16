@@ -79,13 +79,15 @@ class FakeStorage:
                         channel.sendall(("\r\n".join(names) + "\r\n").encode())
                         channel.unwrap().close()
                     reply("226 Complete")
+                elif self.filename and cmd == "SIZE " + self.filename and authenticated:
+                    reply("213 " + str(len(self.data)))
                 elif cmd == "SIZE demo.gcode" and authenticated:
                     reply("213 4")
-                elif cmd == "RETR demo.gcode" and authenticated and private:
+                elif cmd in ("RETR demo.gcode", "RETR " + (self.filename or "")) and authenticated and private:
                     reply("150 Transfer")
                     sock, _ = data.accept()
                     with self.tls.wrap_socket(sock, server_side=True) as channel:
-                        channel.sendall(b"G28\n")
+                        channel.sendall(b"G28\n" if cmd.endswith("demo.gcode") else self.data)
                         channel.unwrap().close()
                     reply("226 Complete")
                 elif cmd == "DELE demo.gcode" and authenticated and private:

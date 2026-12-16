@@ -400,6 +400,79 @@ paths:
                 required: [job]
                 properties:
                   job: { type: string }
+  /api/v1/bambu/discover:
+    post:
+      operationId: discoverBambu
+      summary: Find Bambu printers via local SSDP announcements.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, maxProperties: 0}
+      responses:
+        "200":
+          description: Candidate LAN addresses. Identity is verified during setup.
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}}
+  /api/v1/bambu/printers/{id}/library:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: listPrinterJobs
+      responses:
+        "200":
+          description: Persistent queue and print attempts, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, plan, status, created, objects]
+                  properties:
+                    id: {type: string}
+                    name: {type: string}
+                    plan: {$ref: "#/components/schemas/PrintPlan"}
+                    status: {type: string, enum: [queued, requested, running, finished, failed, unknown]}
+                    created: {type: integer}
+                    started: {type: integer}
+                    ended: {type: integer}
+                    objects: {type: object, additionalProperties: {type: string}}
+    post:
+      operationId: managePrinterJobs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              additionalProperties: true
+              properties:
+                action: {type: string, enum: [queue, move, remove, import, check, start, skip]}
+                key: {type: string}
+                before: {type: string}
+                name: {type: string}
+                ids: {type: array, items: {type: integer}}
+                project: {type: string}
+                plan: {$ref: "#/components/schemas/PrintPlan"}
+      responses:
+        "200": {description: Completed edit or mapping check}
+        "202": {description: Background job for queue, import or start}
+  /api/v1/bambu/printers/{id}/library/{key}/{kind}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: key, in: path, required: true, schema: {type: string}}
+      - {name: kind, in: path, required: true, schema: {type: string, enum: [plate, top, pick]}}
+    get:
+      operationId: getPrinterJobImage
+      responses:
+        "200":
+          description: Saved plate image.
+          content:
+            image/png:
+              schema: {type: string, format: binary}
   /api/v1/bambu/setup:
     get:
       operationId: bambuSetup
@@ -2039,6 +2112,7 @@ components:
       description: Only reported values are present. Temperatures are degrees Celsius.
       properties:
         uploaded_name: {type: string}
+        skipped_objects: {type: array, items: {type: integer}}
         uploads:
           type: array
           items:
@@ -2402,6 +2476,7 @@ components:
               time: { type: number }
               has_thumbnail: { type: boolean }
               weight_g: { type: number }
+              cost: { type: number }
               bed_type: {type: string}
               nozzle_diameters:
                 type: array
