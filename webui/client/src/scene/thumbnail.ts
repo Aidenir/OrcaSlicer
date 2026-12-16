@@ -5,6 +5,7 @@ import { geometry } from './geometry';
 // Use the desktop framebuffer convention (transparent, bottom-up RGBA). No plate,
 // selection, editing overlays or camera state from the interactive scene.
 export async function uploadThumbnail(project: Project, plate: number, colors: readonly string[]) {
+  const meshes = new AbortController();
   const scene = new THREE.Scene();
   const materials: THREE.Material[] = [];
   let renderer: THREE.WebGLRenderer | undefined;
@@ -19,7 +20,7 @@ export async function uploadThumbnail(project: Project, plate: number, colors: r
             flatShading: true,
           });
           materials.push(material);
-          const mesh = new THREE.Mesh(await geometry(volume.mesh), material);
+          const mesh = new THREE.Mesh(await geometry(volume.mesh, meshes.signal), material);
           mesh.matrixAutoUpdate = false;
           mesh.matrix.fromArray(instance.transform).multiply(new THREE.Matrix4().fromArray(volume.transform));
           mesh.matrixWorldNeedsUpdate = true;
@@ -56,6 +57,7 @@ export async function uploadThumbnail(project: Project, plate: number, colors: r
     // The headless server can slice and export without a browser image.
     console.warn('Plate thumbnail unavailable', error);
   } finally {
+    meshes.abort();
     for (const material of materials) material.dispose();
     renderer?.dispose();
     renderer?.forceContextLoss();

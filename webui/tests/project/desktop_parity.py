@@ -147,6 +147,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--desktop", type=Path)
+    parser.add_argument("--slice-only", action="store_true",
+                        help="Require equal versions, commands, estimates and material, but report packaging differences separately")
     parser.add_argument("--reuse-desktop", action="store_true", help="Compare existing archive pairs without launching the CLI")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--generate-only", action="store_true")
@@ -176,6 +178,14 @@ def main():
             results[name] = {"error": str(exc)}
         print(name, ", ".join(results[name]) or "match", flush=True)
     (args.work / "report.json").write_text(json.dumps(results, indent=2))
+    if args.slice_only:
+        # Keep the full diagnostics. The CLI includes editable model files and can omit
+        # print thumbnails, while the printer package intentionally skips source models.
+        checks = {"error", "version", "gcode", "time", "grams", "materials", "object_counts",
+                  "web_invalid", "desktop_invalid"}
+        failed = [name for name, result in results.items() if checks.intersection(result)]
+        print(f"Matching slice output: {len(results) - len(failed)}/{len(results)}")
+        return int(bool(failed))
     return int(any(results.values()))
 
 

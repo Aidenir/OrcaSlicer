@@ -7,6 +7,8 @@
 #include "ObjectOps.hpp"
 #include "ProjectOps.hpp"
 #include "libslic3r/Emboss.hpp"
+#include "libslic3r/CutSurface.hpp"
+#include <Eigen/Geometry>
 #include "libslic3r/NSVGUtils.hpp"
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/Model.hpp"
@@ -111,9 +113,6 @@ void emboss(ModelObject& obj, ModelVolume& part, const json& args)
     center(shape.shapes_with_ids);
     auto outlines = union_with_delta(shape, 0.001 / shape.scale, 10);
     require(!outlines.empty(), "No printable outlines.");
-    Emboss::ProjectScale projection(std::make_unique<Emboss::ProjectZ>(shape.projection.depth / shape.scale), shape.scale);
-    TriangleMesh mesh(Emboss::polygons2model(outlines, projection));
-    require(!mesh.empty(), "Cannot extrude artwork.");
     const auto& point = args.at("point");
     Vec3d anchor(number(point.at(0), -10000, 10000), number(point.at(1), -10000, 10000), number(point.at(2), -10000, 10000));
     const auto& face     = part.mesh().its.indices[index_of(args.at("face"), part.mesh().facets_count())];
@@ -124,8 +123,33 @@ void emboss(ModelObject& obj, ModelVolume& part, const json& args)
                                .normalized();
     require(normal.allFinite() && normal.squaredNorm() > 0, "Invalid face.");
     Transform3d local = obj.instances.front()->get_matrix().inverse() * Eigen::Translation3d(anchor) *
-                        Eigen::Quaterniond::FromTwoVectors(Vec3d::UnitZ(), normal) *
-                        Eigen::Translation3d(0, 0, recessed ? 0.05 - shape.projection.depth : -0.05);
+                        Eigen::Quaterniond::FromTwoVectors(Vec3d::UnitZ(), normal);
+    TriangleMesh mesh;
+    shape.projection.use_surface = args.value("surface", false);
+    if (shape.projection.use_surface) {
+        // Work in the artwork frame, where Z points out of the selected face.
+        TriangleMesh source = part.mesh();
+        source.transform(local.inverse() * part.get_matrix(), true);
+        const auto bounds = source.bounding_box();
+        const double start = bounds.min.z() - 1., span = bounds.size().z() + 2.;
+        Transform3d frame = Transform3d::Identity();
+        frame.translate(Vec3d(0, 0, start)).scale(shape.scale);
+        Emboss::OrthoProject projection(frame, Vec3d(0, 0, span));
+        auto region = its_cut_AoI(source.its, get_extents(outlines), projection);
+        require(!region.empty(), "The design misses the selected surface.");
+        auto patch = cut_surface(outlines, {std::move(region)}, projection, float(std::clamp(-start / span, 0., 1.)));
+        require(!patch.empty(), "No printable surface under the design.");
+        const double depth = shape.projection.depth;
+        for (auto& vertex : patch.vertices)
+            vertex.z() += float(recessed ? 0.05 : depth - 0.05);
+        mesh = TriangleMesh(cut2model(patch, Emboss::OrthoProject3d(Vec3d(0, 0, -depth))));
+        require(!mesh.empty() && mesh.volume() > 0, "Cannot project the design.");
+    } else {
+        local.translate(Vec3d(0, 0, recessed ? 0.05 - shape.projection.depth : -0.05));
+        Emboss::ProjectScale projection(std::make_unique<Emboss::ProjectZ>(shape.projection.depth / shape.scale), shape.scale);
+        mesh = TriangleMesh(Emboss::polygons2model(outlines, projection));
+        require(!mesh.empty(), "Cannot extrude artwork.");
+    }
     auto* volume      = obj.add_volume(std::move(mesh), recessed ? ModelVolumeType::NEGATIVE_VOLUME : ModelVolumeType::MODEL_PART, false);
     volume->set_transformation(local);
     volume->name               = svg ? "SVG" : content;
@@ -198,6 +222,35 @@ void assemble(ModelObject& obj, ModelVolume& part, const json& args)
 {
     const auto& fixed = *obj.volumes[index_of(args.at("other"), obj.volumes.size())];
     require(&fixed != &part && fixed.is_model_part() && !obj.is_cut(), "Choose two separate model parts.");
+    if (args.contains("fixed_face")) {
+        const auto& instance = obj.instances.front()->get_matrix();
+        auto contact = [&](const ModelVolume& v, const char* face, const char* point) {
+            const auto& its = v.mesh().its;
+            const auto tri = its.indices[index_of(args.at(face), its.indices.size())];
+            const Transform3d world = instance * v.get_matrix();
+            auto vertex = [&](int i) -> Vec3d { return world * its.vertices[tri[i]].cast<double>(); };
+            const Vec3d a = vertex(0), b = vertex(1), c = vertex(2);
+            Vec3d n = (b - a).cross(c - a).normalized();
+            if (world.linear().determinant() < 0) n = -n;
+            const auto& xyz = args.at(point);
+            Vec3d hit;
+            for (int i = 0; i < 3; ++i) hit[i] = number(xyz.at(i), -10000, 10000);
+            require(n.allFinite() && n.squaredNorm() > 0 && std::abs(n.dot(hit - a)) < 0.01,
+                    "Pick both surfaces again.");
+            return std::make_pair(hit, n);
+        };
+        auto [from, normal] = contact(part, "face", "point");
+        auto [to, fixed_normal] = contact(fixed, "fixed_face", "fixed_point");
+        const auto rotation = Eigen::Quaterniond::FromTwoVectors(normal, -fixed_normal);
+        const double gap = number(args.at("gap"), 0, 1000);
+        const Transform3d transform = instance.inverse() * Eigen::Translation3d(to + gap * fixed_normal) *
+                                      rotation * Eigen::Translation3d(-from) * instance * part.get_matrix();
+        part.set_transformation(transform);
+        obj.invalidate_bounding_box();
+        obj.layer_height_profile.clear();
+        obj.ensure_on_bed();
+        return;
+    }
     const int axis = index_of(args.at("axis"), 3);
     const double gap = number(args.at("gap"), 0, 1000);
     const auto& instance = obj.instances.front()->get_matrix();
@@ -224,11 +277,18 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
     align.linear().row(0) = Vec3d::Unit((axis + 1) % 3).transpose();
     align.linear().row(1) = Vec3d::Unit((axis + 2) % 3).transpose();
     align.linear().row(2) = Vec3d::Unit(axis).transpose();
+    const double tilt = number(args.value("tilt", 0.), -90, 90) * PI / 180;
+    const double azimuth = number(args.value("azimuth", 0.), -180, 180) * PI / 180;
+    // Rotate the cyclic basis, including the connector coordinates, as one frame.
+    align.linear() = (Eigen::AngleAxisd(-tilt, Vec3d::UnitY()) *
+                      Eigen::AngleAxisd(-azimuth, Vec3d::UnitZ())).toRotationMatrix() * align.linear();
     Transform3d world     = align * instance->get_matrix() * part.get_matrix();
     mesh.transform(world, true);
     auto box          = mesh.bounding_box();
     const auto bounds = obj.instance_bounding_box(0);
-    double z          = box.min.z() + number(args.at("height"), 0.01, box.size().z() - 0.01);
+    const auto extent = bounds.transformed(align);
+    const double z = extent.min.z() + number(args.at("height"), 0.009, extent.size().z() - 0.009);
+    require(z > box.min.z() && z < box.max.z(), "Plane misses the part.");
     indexed_triangle_set top, bottom;
     cut_mesh(mesh.its, z, &top, &bottom);
     require(!top.indices.empty() && !bottom.indices.empty(), "Plane misses the part.");
@@ -257,13 +317,29 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
             MeshBoolean::cgal::plus(lower, cylinder(r, 2 * h));
         require(loose ? lower.volume() < before - 0.01 : lower.volume() < before + 1.99 * PI * r * r * h, "Connector misses lower part.");
     }
-    upper.transform(world.inverse(), true);
-    lower.transform(world.inverse(), true);
+    double separation = bounds.size().x() + 5;
+    if (tilt != 0.) {
+        // A tilted upper half can otherwise touch the bed at a single vertex.
+        // Leave fixed pins pointing up so they cannot become the first layer.
+        const bool fixed_pins = std::any_of(pins.begin(), pins.end(), [](const json& pin) { return !pin[4].get<bool>(); });
+        if (!fixed_pins)
+            lower.transform(Eigen::AngleAxisd(PI, Vec3d::UnitX()).toRotationMatrix());
+        const Transform3d inverse = (instance->get_matrix() * part.get_matrix()).inverse();
+        separation = (upper.bounding_box().size().x() + lower.bounding_box().size().x()) / 2. + 5.;
+        for (auto* piece : {&upper, &lower}) {
+            const auto center = piece->bounding_box().center().eval();
+            piece->translate((bounds.center() - center).cast<float>());
+            piece->transform(inverse, true);
+        }
+    } else {
+        upper.transform(world.inverse(), true);
+        lower.transform(world.inverse(), true);
+    }
     require(upper.facets_count() >= 4 && lower.facets_count() >= 4, "Invalid cut.");
     auto* other = model.add_object(obj);
     other->brim_points.clear();
     other->name += " (upper)";
-    other->instances.front()->set_offset(instance->get_offset() + Vec3d(bounds.size().x() + 5, 0, 0));
+    other->instances.front()->set_offset(instance->get_offset() + Vec3d(separation, 0, 0));
     replace_mesh(*other, *other->volumes.front(), std::move(upper));
     replace_mesh(obj, part, std::move(lower));
     for (auto* piece : {&obj, other})

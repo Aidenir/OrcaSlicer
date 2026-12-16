@@ -56,6 +56,7 @@ export class ToolpathView {
   private readonly markerScene = new THREE.Scene();
   private readonly marker = buildMarker();
   private readonly shells = new THREE.Group();
+  private meshes = new AbortController();
   private shellGeneration = 0;
   // The desktop's gouraud_light: a light from the camera's direction and an ambient part.
   private readonly markerLight = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -100,6 +101,7 @@ export class ToolpathView {
   }
 
   dispose(): void {
+    this.meshes.abort();
     cancelAnimationFrame(this.frame);
     this.resize.disconnect();
     this.rig.dispose();
@@ -124,6 +126,8 @@ export class ToolpathView {
 
   /** Model matrices are already in world space. Only the toolpaths and marker need the plate origin. */
   setShells(objects: Project['objects'], plate: number, colors: readonly string[], failed: () => void): void {
+    this.meshes.abort();
+    this.meshes = new AbortController();
     const generation = ++this.shellGeneration;
     disposeChildren(this.shells);
     this.render();
@@ -132,7 +136,7 @@ export class ToolpathView {
         if (!instance.printable || instance.plate !== plate) continue;
         for (const volume of object.volumes) {
           if (volume.type !== 'part') continue;
-          void geometry(volume.mesh).then(
+          void geometry(volume.mesh, this.meshes.signal).then(
             (g) => {
               if (generation !== this.shellGeneration) return;
               const slot = (volume.extruder > 0 ? volume.extruder : object.filament) || 1;

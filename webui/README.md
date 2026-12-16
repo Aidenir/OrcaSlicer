@@ -348,10 +348,18 @@ or Bambu Studio (`.bbscfg`, `.bbsflmt`) files. Existing presets are kept. Files 
 fails, earlier imports remain saved. Install parent profiles first.
 
 Save edited presets before choosing **File → Export Preset Bundle**. Search and select
-one printer with optional filament and process presets, or choose a filament bundle and
+one or more printers with optional filament and process presets, or choose a filament bundle and
 check the printer vendor. Use JSON for one preset or ZIP for a mixed selection.
-**Export presets** on the Import tab downloads all saved user presets. System presets,
-custom bed artwork and printer connection credentials are excluded.
+**Export presets** on the Import tab downloads all saved user presets. System presets and
+printer connection credentials are excluded.
+
+In printer settings, open **Custom build plate** to choose an SVG or PNG texture
+(PNG up to 4096 pixels per side) or an STL model. Each file can be up to 12 MiB.
+Use **Reset** to clear an override. Save the printer preset to keep the change.
+Use a printer bundle or ZIP to carry custom files to another machine. JSON alone
+cannot include them. Bundles use desktop Orca’s per-printer `printer_asset` manifest
+and have a 32 MiB unpacked size limit. The server stores assets by content hash
+under `bed-assets` in its data directory.
 
 ### Desktop menus and shortcuts
 
@@ -374,7 +382,10 @@ its mesh. Undo restores the previous geometry.
 Right-click the active build plate in Prepare or Preview. **Add Primitive** creates a standalone
 object even when the plate is empty. **Add Handy models** loads examples from the desktop
 collection. Model edits return to Prepare and invalidate the affected slice.
-For **Reload All**, select files matching the part names again. For **Replace all with 3D files**,
+For **Reload All**, select files matching the part names. In browsers that support file
+handles, use **Reload linked files** to reread those files after editing them elsewhere.
+Confirm the replacements before applying them. If the view reloads or access expires,
+select the files again with **Reload All**. For **Replace all with 3D files**,
 choose one file per model part and check the proposed order before confirming. Each successful
 file replacement is a separate undo step.
 
@@ -686,9 +697,10 @@ current printer and presets. Restoring does not resume a print or restore undo h
 
 After a nonempty project loads or changes, the client waits about two seconds for edits
 to settle and requests a 3MF. **Autosaved** means the browser finished storing it in
-IndexedDB. Tap the status to see recent copies. Edits replace the current page's copy for
-that project. A reload can create another copy. This browser retains up to ten copies for
-this origin, newest first. Use **×** and **Delete copy** to remove one. A failed save keeps the
+IndexedDB. Tap the status to see recent copies. Use **Download 3MF** to save an older revision
+without changing the open project. The browser keeps up to three successful revisions
+per project in each page session and ten copies overall for this origin, newest first.
+Use **×** and **Delete copy** to remove one. A failed save keeps the
 previous copy and offers **Retry**. Closing before autosave completes can lose recent edits.
 Site data can be cleared or evicted, and other users of this browser profile can see the copies.
 Use **Save Project** for durable files.
@@ -718,7 +730,9 @@ ORCA_SERVER_BIN=/path/to/orca-server python3 webui/tests/project/desktop_parity.
 For separate containers run `--generate-only` on the server side and `--compare-only`
 with `--desktop` on the desktop side using the same work directory. Add `--reuse-desktop`
 to `--compare-only` to recheck existing pairs without a CLI. The command exits nonzero
-for any difference or failed case. In `report.json`, paired values list Web first and
+for any difference or failed case. Use `--slice-only` to check engine versions, executable
+commands, time, filament, object counts and archive integrity while still reporting differences
+in packaging and preset keys. In `report.json`, paired values list Web first and
 desktop second. Compare matching versions when investigating differences. Headless CLI
 builds may omit thumbnails. The Web archive must independently include valid image
 headers, object labels, metadata paths and a matching G-code checksum.
@@ -741,11 +755,11 @@ one undo step. Escape or clicking the active tool again cancels the pending edit
 
 - **Measure** shows the part dimensions. Click two points for distance and XYZ differences,
   or a third for the angle at the second point. Enable vertex snapping for exact corners.
-- **Cut** takes a single part with one instance. Choose X, Y or Z and the distance from the
-  part's minimum on that axis, or drag the model to move the plane. Choose **Add connectors**
+- **Cut** takes a single part with one instance. Choose X, Y or Z, optional tilt and azimuth, and the distance from the
+  minimum of the projected bounding box, or drag the model to move the plane. Choose **Add connectors**
   and click to project connector centers onto the plane. Each click
   uses the current radius, insertion depth and dowel setting. A fixed pin stays on the lower
-  piece. A loose dowel prints separately and has a socket in each piece. Socket clearance
+  piece. A tilted cut places the upper cut face down. Fixed pins stay upright. A loose dowel prints separately and has a socket in each piece. Socket clearance
   is 0.15 mm radially. Check the resulting placement and arrange the plate if needed.
 - The **Support painting**, **Seam painting**, **Fuzzy skin painting** and **Color painting**
   tools preview their assignments on the part. The brush splits
@@ -754,6 +768,13 @@ one undo step. Escape or clicking the active tool again cancels the pending edit
   Reopen the tool to inspect the saved facets. Slice the plate to check the resulting paths.
 - **Text / SVG emboss** adds raised text or SVG artwork on the plane of a clicked face. Engrave adds
   a negative volume. Text uses the bundled HarmonyOS Sans font. SVG input is limited to 256 KiB.
+  Enable **Follow curved surface** to project the artwork along the clicked face normal.
+- **Assembly** can align bounding boxes or mate picked faces. Choose a fixed part and enable
+  **Mate picked faces**. Click the contact point on the moving part, choose **Pick fixed face**
+  and click its counterpart. Apply rotates the moving face to oppose the fixed one and adds
+  the chosen gap. This resets variable layer heights.
+- **Texture displacement** previews the actual displaced mesh after you pause editing.
+  Disable **Live preview** on slow connections. Apply bakes the whole-part texture.
 - **Mesh operations** can simplify to a target triangle count or repair a part. Union, Difference and
   Intersection use another volume in the same object and consume that volume on success.
 - **Brim ears** projects clicks to the bed. Set the radius before placing each ear.

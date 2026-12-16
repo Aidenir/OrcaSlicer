@@ -19,4 +19,4 @@ add_library(orca_web_presets STATIC
     ../ported/PresetUpdater.cpp
     )
 target_include_directories(orca_web_presets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(orca_web_presets PUBLIC orca_web_events libslic3r)
+target_link_libraries(orca_web_presets PUBLIC orca_web_events libslic3r PRIVATE OpenSSL::Crypto)

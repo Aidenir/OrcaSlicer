@@ -1,3 +1,4 @@
+import { BedAssets } from './BedAssets';
 import { WindowTitle } from '../ui/WindowTitle';
 import { useEffect, useRef, useState } from 'react';
 
@@ -50,6 +51,7 @@ export function PrinterSettingsDialog({
         {printer && <PresetActions type={type} state={printer} />}
         <ModeSwitch value={mode} onChange={setMode} />
       </div>
+      {open && type === 'printer' && <BedAssets />}
       <div className="settings-dialog-body">
         {open && <SettingsTabs type={type} mode={mode} label={title} />}
       </div>

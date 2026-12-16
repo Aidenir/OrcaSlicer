@@ -14,10 +14,12 @@ type Command = operations['controlPrinter']['requestBody']['content']['applicati
 type Action = Command['action'];
 type Device = Devices[number];
 
-function Camera({ id }: { id: string }) {
+// The preview picture carries the Bambu Lab logo, so only Bambu printers get it.
+function Camera({ id, bambu }: { id: string; bambu: boolean }) {
   const { t } = useT();
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [hasFrame, setHasFrame] = useState(false);
   const image = useRef<HTMLImageElement>(null);
   useEffect(() => {
     if (!playing) return;
@@ -64,21 +66,40 @@ function Camera({ id }: { id: string }) {
     <section className="live-camera">
       <h2>{t('Camera')}</h2>
       {playing ? (
-        <img className="camera-frame" ref={image} alt={t('Connecting to camera…')} />
+        <>
+          {!hasFrame && <div className="camera-empty">{t('Connecting to camera…')}</div>}
+          {/* Hidden until the first frame: an image without one shows as broken. */}
+          <img
+            className="camera-frame"
+            ref={image}
+            alt={t('Camera')}
+            hidden={!hasFrame}
+            onLoad={() => setHasFrame(true)}
+          />
+        </>
       ) : (
         <button
-          className="camera-preview"
+          className={bambu ? 'camera-preview bambu' : 'camera-preview'}
           aria-label={t('View live video')}
           onClick={() => {
             setFailed(false);
+            setHasFrame(false);
             setPlaying(true);
           }}
-        />
+        >
+          {!bambu && (
+            <>
+              <Icon name="monitor_play" size={64} />
+              {t('View live video')}
+            </>
+          )}
+        </button>
       )}
       <div className="camera-bar">
         <button
           onClick={() => {
             setFailed(false);
+            setHasFrame(false);
             setPlaying(!playing);
           }}
         >
@@ -172,7 +193,8 @@ export function DeviceControls({
   return (
     <div className="live-device">
       <div id="printer-status">
-        {controls.camera && (isCloud(id) ? online && <CloudCamera id={id} /> : <Camera id={id} />)}
+        {controls.camera &&
+          (isCloud(id) ? online && <CloudCamera id={id} /> : <Camera id={id} bambu={!cc && !moon} />)}
         {children}
       </div>
       <div id="printer-controls">

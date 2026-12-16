@@ -3,7 +3,10 @@ import { FilamentCatalog } from './FilamentCatalog';
 import { PlateMenu } from './PlateMenu';
 import { useEffect, useState, useMemo } from 'react';
 
+import { useQuery } from '@tanstack/react-query';
+import { api, unwrap } from '../api/client';
 import { usePresets, useFilamentCount } from '../api/presets';
+import { devicesKey } from '../device/state';
 import { openProject, useProject } from '../api/projects';
 import { useT } from '../i18n/store';
 import { PreviewArea } from '../preview/PreviewArea';
@@ -32,6 +35,12 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const { t } = useT();
   const presets = usePresets();
   const [assign, setAssign] = useState<number>();
+  const devices = useQuery({
+    queryKey: devicesKey,
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/bambu/devices', { signal })),
+  });
+  // The same printer the filament window starts on: the first one that reports trays.
+  const trays = devices.data?.find((d) => d.state.slots?.length || d.state.canvas?.length);
   const [catalog, setCatalog] = useState(false);
   const [filamentSettings, setFilamentSettings] = useState(false);
   const [setup, setSetup] = useState(false);
@@ -130,7 +139,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
               title={t('Filament assignments')}
               onClick={() => setAssign(0)}
             >
-              AMS
+              {trays?.state.canvas ? 'Canvas' : 'AMS'}
             </button>
             <button
               type="button"

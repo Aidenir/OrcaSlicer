@@ -80,7 +80,7 @@ export function ProfileExport() {
         <>
           <p>
             {format === 'orca_printer'
-              ? t('Choose one saved printer and any matching filament or process presets.')
+              ? t('Choose saved printers and any matching filament or process presets.')
               : format === 'orca_filament'
                 ? t('Select profiles for the same filament and printer vendor.')
                 : t('Select saved user presets to download.')}
@@ -102,7 +102,7 @@ export function ProfileExport() {
                     .filter((p) => p.kind === kind && p.name.toLowerCase().includes(search.toLowerCase()))
                     .map((p) => {
                       const key = p.kind + '/' + p.name;
-                      const single = format === 'json' || (format === 'orca_printer' && kind === 'printer');
+                      const single = format === 'json';
                       return (
                         <label key={key}>
                           <input
@@ -111,7 +111,6 @@ export function ProfileExport() {
                             checked={chosen.has(key)}
                             onChange={(e) => {
                               const next = format === 'json' ? new Set<string>() : new Set(chosen);
-                              if (single && printer) next.delete('printer/' + printer.name);
                               if (e.target.checked) next.add(key);
                               else next.delete(key);
                               setChosen(next);
@@ -129,9 +128,12 @@ export function ProfileExport() {
             (p) =>
               p.parent && rows.some((q) => q.kind === p.kind && q.name === p.parent && !selected.includes(q)),
           ) && <p>{t('A parent profile is not included. Install it on the destination first.')}</p>}
-          {printer && selected.some((p) => p.compatible.length && !p.compatible.includes(printer.name)) && (
-            <p>{t('Check compatibility with the selected printer.')}</p>
-          )}
+          {printer &&
+            selected.some(
+              (p) =>
+                p.compatible.length &&
+                !selected.some((q) => q.kind === 'printer' && p.compatible.includes(q.name)),
+            ) && <p>{t('Check printer compatibility for the selected profiles.')}</p>}
           {error && <p role="alert">{error}</p>}
           <button
             type="button"

@@ -87,7 +87,11 @@ export function PrinterSetup({
         setError(
           t('Could not identify the printer. Check the IP address or enter the model and serial number.'),
         );
-      } else if (e instanceof ApiError && e.code === 'duplicate_printer')
+      } else if (e instanceof ApiError && e.code === 'connection_failed' && centauri)
+        setError(
+          t('Could not reach the printer. Check the IP address and access code, and that LAN mode is on.'),
+        );
+      else if (e instanceof ApiError && e.code === 'duplicate_printer')
         setError(t('This printer is already saved.'));
       else if (e instanceof ApiError && e.code === 'install_failed')
         setError(t('Plugin installation failed. Retry or choose Direct LAN.'));
@@ -181,7 +185,7 @@ export function PrinterSetup({
               dialog.current?.showModal();
             }}
           >
-            <span aria-hidden="true">＋</span>
+            <span aria-hidden="true">+</span>
           </button>
         )}
       </div>

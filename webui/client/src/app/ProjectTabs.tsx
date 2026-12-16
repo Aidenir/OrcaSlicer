@@ -89,7 +89,7 @@ export function ProjectTabs() {
         title={t('New project')}
         onClick={() => action.mutate({ kind: 'new' })}
       >
-        ＋
+        +
       </button>
       <button disabled={busy} onClick={() => action.mutate({ kind: 'rename' })}>
         {t('Rename project')}

@@ -942,6 +942,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/presets/bed-assets/{asset}:
+    parameters:
+      - name: asset
+        in: path
+        required: true
+        description: File extension for upload or digest and extension for download.
+        schema: {type: string}
+    post:
+      operationId: uploadBedAsset
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: Content-addressed bed asset
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name]
+                properties:
+                  name: {type: string}
+        "422":
+          description: Unsupported asset
+    get:
+      operationId: getBedAsset
+      responses:
+        "200":
+          description: The original bed image or model
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "404":
+          description: Unknown asset
+
   /api/v1/presets/bundle:
     get:
       operationId: exportPresets
@@ -1534,6 +1571,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/texture-preview:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: texturePreview
+      summary: Displace a scratch copy of a part and return its mesh in local coordinates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdvancedEditOp" }
+      responses:
+        "200":
+          description: Mesh in OMSH format
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "409":
+          description: Project changed
+        "422":
+          description: Invalid displacement
   /api/v1/projects/{id}/objects/{object}/faces:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -2814,6 +2872,8 @@ components:
               description: The bed types (curr_bed_type values) the printer model supports.
               type: array
               items: { type: string }
+            custom_model: {type: string}
+            custom_texture: {type: string}
             types_selectable:
               description: Whether a plate can choose its bed type (a Bambu printer, or support_multi_bed_types).
               type: boolean
@@ -3004,6 +3064,11 @@ components:
           items: {type: integer, minimum: 0, maximum: 255}
         height: { type: number }
         axis: { type: integer, minimum: 0, maximum: 2 }
+        surface: {type: boolean}
+        fixed_face: {type: integer, minimum: 0}
+        fixed_point: {type: array, items: {type: number}}
+        tilt: {type: number, minimum: -90, maximum: 90}
+        azimuth: {type: number, minimum: -180, maximum: 180}
         pins:
           type: array
           items:
