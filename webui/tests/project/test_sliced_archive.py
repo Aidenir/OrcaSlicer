@@ -316,6 +316,48 @@ class SlicedArchive(unittest.TestCase):
         state = update(self.api(path)["generation"], {petg: False})
         self.assertNotIn(petg, [p["name"] for p in state["presets"]])
 
+    def test_p2s_skip_objects(self):
+        from PIL import Image
+
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        project = "projects/" + self.api("projects", {})["id"]
+        for width in (12, 16):
+            self.api(project + "/ops", dict(op="plate.edit", action="primitive", shape="Cube",
+                     size=[width, 12, 4], plate=0, revision=self.api(project)["revision"]))
+        self.api(project + "/ops", dict(op="plate.arrange", plate=0))
+        plate = project + "/plates/1"
+        result = self.run_job(plate + "/slice")
+        url = plate + "/sliced/" + result["slice_id"]
+        self.run_job(url)
+        with zipfile.ZipFile(io.BytesIO(self.api(url))) as archive:
+            gcode = archive.read("Metadata/plate_1.gcode")
+            labels = re.search(rb"(?m)^; model label id: ([0-9,]+)", gcode)
+            self.assertIsNotNone(labels)
+            ids = {int(i) for i in labels[1].split(b",")}
+            self.assertEqual(len(ids), 2)
+            self.assertIn(b"\nM624 ", gcode)
+            self.assertIn(b"\nM625", gcode)
+            xml = ET.fromstring(archive.read("Metadata/slice_info.config"))
+            self.assertEqual({int(obj.get("identify_id")) for obj in xml.findall("plate/object")}, ids)
+            model = ET.fromstring(archive.read("Metadata/model_settings.config"))
+            paths = {m.get("key"): m.get("value") for m in model.findall("plate/metadata")}
+            self.assertEqual(paths["top_file"], "Metadata/top_1.png")
+            self.assertEqual(paths["pick_file"], "Metadata/pick_1.png")
+            top = Image.open(io.BytesIO(archive.read(paths["top_file"])))
+            pick = Image.open(io.BytesIO(archive.read(paths["pick_file"])))
+            self.assertEqual(top.size, (512, 512))
+            self.assertEqual(pick.size, top.size)
+            self.assertEqual(pick.getchannel("A").tobytes(), top.getchannel("A").tobytes())
+            self.assertEqual(pick.getpixel((0, 0)), (0, 0, 0, 0))
+            # The P2S bed covers 256 mm. PNG rows start at the back of the plate.
+            selected = set()
+            for item in json.loads(archive.read("Metadata/plate_1.json"))["bbox_objects"]:
+                x0, y0, x1, y1 = item["bbox"]
+                r, g, b, a = pick.getpixel((int(x0 + x1), 511 - int(y0 + y1)))
+                self.assertEqual(a, 255)
+                selected.add(r | g << 8 | b << 16)
+            self.assertEqual(selected, ids)
+
     def test_p2s(self):
         self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
         project = "projects/" + self.api("projects", {"name": "Offline"})["id"]
@@ -346,6 +388,9 @@ class SlicedArchive(unittest.TestCase):
                 self.assertEqual(archive.read(prefix + ".gcode.md5").decode().lower(), checksum)
                 for suffix in (".png", "_small.png"):
                     self.assertTrue(archive.read(prefix + suffix).startswith(b"\x89PNG\r\n\x1a\n"))
+                for kind in ("top", "pick"):
+                    self.assertIn(f"Metadata/{kind}_{index}.png", archive.namelist())
+                    self.assertNotIn(f"Metadata/{kind}_{3 - index}.png", archive.namelist())
                 bounds = json.loads(archive.read(prefix + ".json"))
                 self.assertEqual(len(bounds["bbox_objects"]), 1)
                 self.assertEqual(bounds["filament_ids"], [0])

@@ -471,11 +471,16 @@ thumbnail sizes and formats. Without an upload the server renders the sliced arc
 from the part meshes and their assigned colors.
 Painted regions and filament changes are not represented in this thumbnail.
 
+For Bambu Lab plates with object labels, the server also renders a 512 × 512 top
+view and a matching selection map for Skip Object. Each visible instance encodes
+its G-code label ID in the map's RGB channels, least significant byte first.
+Previously transferred files need a new export and upload to include these images.
+
 The first export starts an `export_3mf` job. Further exports of the same slice reuse the file.
 Changing the model, plate codes or preset invalidates the corresponding download. Export
 does not send a command to a printer.
 
-To exercise the API after building `orca-server`, run
+To exercise the API after building `orca-server`, install Pillow for the image checks and run
 `python3 webui/tests/project/test_sliced_archive.py` from the repository root. Set
 `ORCA_SERVER_BIN` for a non-default build location. The test starts an isolated loopback
 server, selects the bundled P2S profile and checks two plates. No printer or plugin is needed.

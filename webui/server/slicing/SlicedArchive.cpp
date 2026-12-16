@@ -1,5 +1,8 @@
 #include "SlicedArchive.hpp"
 #include "events/JobRegistry.hpp"
+#include "project/PlateLayout.hpp"
+#include "libslic3r/Config.hpp"
+#include "libslic3r/GCode/ThumbnailData.hpp"
 #include "libslic3r/Color.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/GCode/GCodeStatistics.hpp"
@@ -9,7 +12,10 @@
 #include "libslic3r/Utils.hpp"
 
 #include <boost/nowide/fstream.hpp>
+#include <algorithm>
+#include <cmath>
 #include <iomanip>
+#include <vector>
 #include <limits>
 #include <sstream>
 
@@ -66,30 +72,42 @@ std::shared_ptr<ArchiveMetadata> archive_metadata(Print& print, GCodeProcessorRe
 namespace {
 
 // A headless orthographic preview. ThumbnailData uses bottom-up RGBA, like the desktop framebuffer.
-void render_plate(ThumbnailData& image, const Model& model, const std::vector<std::string>& colors, JobContext& ctx, int side)
+void render_plate(ThumbnailData& image, const Model& model, const DynamicPrintConfig& config, JobContext& ctx, int side,
+                  ThumbnailData* pick = nullptr)
 {
     image.set(side, side);
     std::vector<float> depth(side * side, -std::numeric_limits<float>::infinity());
-    const Vec3d eye = Vec3d(1, -2, 1.6).normalized();
-    const Vec3d right = Vec3d::UnitZ().cross(eye).normalized();
-    Matrix3d view;
-    view.row(0) = right.transpose();
-    view.row(1) = eye.cross(right).transpose();
-    view.row(2) = eye.transpose();
+    const auto& colors = config.option<ConfigOptionStrings>("filament_colour")->values;
+    Matrix3d view = Matrix3d::Identity();
     Eigen::AlignedBox3d bounds;
-    for (const auto* object : model.objects)
-        for (const auto* instance : object->instances)
-            if (instance->is_printable())
-                for (const auto* volume : object->volumes) {
-                    if (!volume->is_model_part())
-                        continue;
-                    const auto transform = instance->get_matrix() * volume->get_matrix();
-                    for (const auto& vertex : volume->mesh().its.vertices)
-                        bounds.extend(view * (transform * vertex.cast<double>()));
-                }
+    if (pick) {
+        // Desktop Top_Plate frames the whole bed. Both images share the same depth test.
+        const auto bed = plate_layout(config, 1).box;
+        bounds.extend(Vec3d(bed.min.x(), bed.min.y(), 0));
+        bounds.extend(Vec3d(bed.max.x(), bed.max.y(), 0));
+        pick->set(side, side);
+        std::fill(pick->pixels.begin(), pick->pixels.end(), 0);
+        std::fill(image.pixels.begin(), image.pixels.end(), 0);
+    } else {
+        const Vec3d eye = Vec3d(1, -2, 1.6).normalized();
+        const Vec3d right = Vec3d::UnitZ().cross(eye).normalized();
+        view.row(0) = right.transpose();
+        view.row(1) = eye.cross(right).transpose();
+        view.row(2) = eye.transpose();
+        for (const auto* object : model.objects)
+            for (const auto* instance : object->instances)
+                if (instance->is_printable())
+                    for (const auto* volume : object->volumes) {
+                        if (!volume->is_model_part())
+                            continue;
+                        const auto transform = instance->get_matrix() * volume->get_matrix();
+                        for (const auto& vertex : volume->mesh().its.vertices)
+                            bounds.extend(view * (transform * vertex.cast<double>()));
+                    }
+    }
     if (bounds.isEmpty() || !bounds.sizes().allFinite() || bounds.sizes().head<2>().maxCoeff() <= 0)
         throw std::runtime_error("No printable geometry for the thumbnail.");
-    const double scale = 0.9 * side / bounds.sizes().head<2>().maxCoeff();
+    const double scale = (pick ? 1.0 : 0.9) * side / bounds.sizes().head<2>().maxCoeff();
     const Vec3d light = Vec3d(-0.4, 0.6, 0.7).normalized();
     for (const auto* object : model.objects)
         for (const auto* instance : object->instances) {
@@ -134,6 +152,14 @@ void render_plate(ThumbnailData& image, const Model& model, const std::vector<st
                             for (int channel = 0; channel < 3; ++channel)
                                 rgba[channel] = static_cast<unsigned char>(shade * color.data()[channel] * 255);
                             rgba[3] = 255;
+                            if (pick) {
+                                // GLCanvas3D encodes the instance identify_id in RGB, low byte first.
+                                const auto id = instance->id().id;
+                                auto* code = pick->pixels.data() + 4 * pixel;
+                                for (int channel = 0; channel < 3; ++channel)
+                                    code[channel] = static_cast<unsigned char>(id >> (8 * channel));
+                                code[3] = 255;
+                            }
                         }
                 }
             }
@@ -146,7 +172,7 @@ void render_plate(ThumbnailData& image, const Model& model, const std::vector<st
 std::string review_thumbnail(const Model& model, const DynamicPrintConfig& config, JobContext& ctx)
 {
     ThumbnailData preview;
-    render_plate(preview, model, config.option<ConfigOptionStrings>("filament_colour")->values, ctx, 144);
+    render_plate(preview, model, config, ctx, 144);
     auto png = GCodeThumbnails::compress_thumbnail(preview, GCodeThumbnailsFormat::PNG);
     if (!png || !png->data || !png->size)
         return {};
@@ -175,7 +201,8 @@ void write_sliced_archive(const std::string& path, const std::string& gcode, int
     const auto& colors = config.option<ConfigOptionStrings>("filament_colour")->values;
     const auto* ids = config.option<ConfigOptionStrings>("filament_ids");
     nlohmann::json catalog;
-    if (config.opt_string("printer_model").rfind("Bambu Lab", 0) == 0) {
+    const bool bambu = config.opt_string("printer_model").rfind("Bambu Lab", 0) == 0;
+    if (bambu) {
         boost::nowide::ifstream file(resources_dir() + "/printers/bambu_filament_ids.json");
         if (file)
             catalog = nlohmann::json::parse(file, nullptr, false);
@@ -193,8 +220,19 @@ void write_sliced_archive(const std::string& path, const std::string& gcode, int
     }
     ctx.progress(15, "Rendering plate thumbnail");
     if (!data.plate_thumbnail.is_valid())
-        render_plate(data.plate_thumbnail, model, colors, ctx, 512);
+        render_plate(data.plate_thumbnail, model, config, ctx, 512);
     StoreParams params;
+    ThumbnailData top, pick, unused;
+    if (bambu && data.is_label_object_enabled) {
+        render_plate(top, model, config, ctx, 512, &pick);
+        // As in PartPlateList, these markers make the writer include the plate-relative paths.
+        data.top_file = "valid_top";
+        data.pick_file = "valid_pick";
+        params.top_thumbnail_data.resize(plate, &unused);
+        params.pick_thumbnail_data.resize(plate, &unused);
+        params.top_thumbnail_data.push_back(&top);
+        params.pick_thumbnail_data.push_back(&pick);
+    }
     params.model = &model;
     params.config = &config;
     params.path = path;
