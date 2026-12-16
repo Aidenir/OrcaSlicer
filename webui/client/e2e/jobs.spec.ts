@@ -53,6 +53,10 @@ test('shows a job the server reports, and cancels it', async ({ page }) => {
     '40',
   );
 
+  // An active job must stay cancellable when the footer disappears on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  await expect(bar).toBeInViewport({ ratio: 1 });
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(() => cancelled).toBe(true);
   emit({ seq: 3, type: 'job.finished', data: job('cancelled', 40, 'Generating perimeters') });

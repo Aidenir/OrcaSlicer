@@ -1,4 +1,5 @@
 import { usePrepareSelection } from '../prepare/selection';
+import { UndoRedo } from '../app/UndoRedo';
 import { useCompact } from '../app/useCompact';
 import { CameraButtons } from '../scene/CameraButtons';
 import { useIsMutating } from '@tanstack/react-query';
@@ -356,6 +357,7 @@ export function PreviewArea({
           {t('Could not load all object shells.')}
         </div>
       )}
+      {compact && <UndoRedo />}
       {compact && view && <CameraButtons rig={view.rig} />}
       <div className="canvas-left">
         <button

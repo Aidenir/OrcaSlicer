@@ -1,3 +1,4 @@
+import { UndoRedo } from '../app/UndoRedo';
 import { useCompact } from '../app/useCompact';
 import { CameraButtons } from '../scene/CameraButtons';
 import { keys } from '../scene/shortcuts.gen';
@@ -640,6 +641,7 @@ export function PlateArea({
         onTransform={onTransform}
       />
       {view && <ViewCube rig={view.rig} />}
+      {compact && <UndoRedo />}
       {compact && view && <CameraButtons rig={view.rig} key={shownGizmo ?? editing?.name ?? 'orbit'} />}
       <div className="canvas-left">
         <button
@@ -691,6 +693,7 @@ export function PlateArea({
         />
         <Tool
           icon="menu_open"
+          primary
           caption={t('Open')}
           label={t('Open Project')}
           disabled={busy || !!editing}
@@ -698,11 +701,13 @@ export function PlateArea({
         />
         <Tool
           icon="menu_save"
+          caption={t('Save')}
           label={t('Save Project')}
           disabled={busy || !objects.length || !!editing}
           onClick={() => project.data && projectFile.mutate(project.data)}
         />
         <Tool
+          primary
           caption={t('Add')}
           icon={dark ? 'toolbar_open_dark' : 'toolbar_open'}
           label={t('Add')}
@@ -717,6 +722,7 @@ export function PlateArea({
         />
         <Tool
           icon={dark ? 'toolbar_orient_dark' : 'toolbar_orient'}
+          caption={t('Orient')}
           label={t('Auto orient all/selected objects')}
           disabled={busy || id === undefined || objects.length === 0}
           onClick={() =>
@@ -725,6 +731,7 @@ export function PlateArea({
         />
         <Tool
           icon={dark ? 'toolbar_arrange_dark' : 'toolbar_arrange'}
+          caption={t('Arrange')}
           label={t('Arrange all objects')}
           disabled={busy || id === undefined || objects.length === 0}
           onClick={() => run({ op: 'plate.arrange' })}
@@ -732,12 +739,14 @@ export function PlateArea({
         <span className="canvas-tool-separator" aria-hidden="true" />
         <Tool
           icon={dark ? 'instance_add_dark' : 'instance_add'}
+          caption={t('Add instance')}
           label={`${t('Add instance')} [+]`}
           disabled={busy || !canAddInstance}
           onClick={() => setInstances(selected[0]!, single!.instances.length + 1)}
         />
         <Tool
           icon={dark ? 'instance_remove_dark' : 'instance_remove'}
+          caption={t('Remove instance')}
           label={`${t('Remove instance')} [-]`}
           disabled={busy || !canRemoveInstance}
           onClick={() => setInstances(selected[0]!, single!.instances.length - 1)}
@@ -780,7 +789,7 @@ export function PlateArea({
         {EDIT_TOOLS.map((item) => (
           <Tool
             key={item.name}
-            caption={item.tool === 'Cut' ? t('Cut') : undefined}
+            caption={item.tool === 'Paint' ? t(item.caption) : t(item.tool)}
             icon={(dark && item.tool !== 'Texture' ? item.icon + '_dark' : item.icon) as IconName}
             label={t(item.name)}
             pressed={editing === item}
@@ -791,6 +800,7 @@ export function PlateArea({
         <span className="canvas-tool-separator" aria-hidden="true" />
         <Tool
           icon="delete"
+          caption={t('Delete')}
           label={t('Delete the selected object')}
           disabled={busy || selected.length === 0}
           onClick={() => remove(selected)}
@@ -956,6 +966,7 @@ const GIZMO_KEYS: Record<string, Gizmo> = Object.fromEntries(GIZMOS.map((g) => [
 function Tool({
   icon,
   caption,
+  primary,
   label,
   disabled,
   pressed,
@@ -963,6 +974,7 @@ function Tool({
 }: {
   icon: IconName;
   caption?: string;
+  primary?: boolean;
   label: string;
   disabled?: boolean;
   /** For a button that turns a tool on and off: whether it is on. */
@@ -973,6 +985,7 @@ function Tool({
     <button
       type="button"
       className="canvas-tool"
+      data-primary={primary}
       title={label}
       aria-label={label}
       disabled={disabled}
@@ -980,7 +993,7 @@ function Tool({
       onClick={onClick}
     >
       <Icon name={icon} size={24} />
-      {caption && <span className="mobile-caption">{caption}</span>}
+      <span className="mobile-caption">{caption ?? label}</span>
     </button>
   );
 }

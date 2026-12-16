@@ -37,7 +37,8 @@ function SubMenu({ children }: { children: React.ReactNode }) {
     const box = ref.current?.getBoundingClientRect();
     if (!box) return;
     if (box.right > window.innerWidth) setLeft(true);
-    if (box.bottom > window.innerHeight) setUp(Math.min(box.bottom - window.innerHeight + 4, box.top));
+    if (box.bottom > window.innerHeight)
+      setUp(Math.min(box.bottom - window.innerHeight + 4, box.top) / (ref.current?.currentCSSZoom || 1));
   }, []);
   return (
     <div
@@ -128,8 +129,14 @@ function MenuList({
               disabled={entry.disabled}
               aria-haspopup={sub ? 'menu' : undefined}
               aria-expanded={sub ? open === index : undefined}
-              onClick={() => {
-                if (sub) return setOpen(open === index ? undefined : index);
+              onClick={(event) => {
+                if (sub) {
+                  // Mouse hover already opens the submenu. Its following click
+                  // must keep it open, while another touch toggles it closed.
+                  const tap =
+                    event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === 'touch';
+                  return setOpen(tap && open === index ? undefined : index);
+                }
                 onClose();
                 entry.onSelect?.();
               }}
@@ -214,9 +221,11 @@ export function ContextMenu({
   useLayoutEffect(() => {
     const box = root.current?.getBoundingClientRect();
     if (!box) return;
+    // Pointer positions and DOM rectangles are in viewport pixels, even in a scaled phone shell.
+    const scale = root.current?.currentCSSZoom || 1;
     setAt({
-      x: Math.max(0, Math.min(x, window.innerWidth - box.width)),
-      y: Math.max(0, Math.min(y, window.innerHeight - box.height)),
+      x: Math.max(0, Math.min(x, window.innerWidth - box.width)) / scale,
+      y: Math.max(0, Math.min(y, window.innerHeight - box.height)) / scale,
     });
   }, [x, y]);
 

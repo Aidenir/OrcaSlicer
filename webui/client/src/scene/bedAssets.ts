@@ -8,6 +8,15 @@ const root = import.meta.env.BASE_URL + 'beds/';
 const models = new Map<string, Promise<THREE.BufferGeometry>>();
 const images = new Map<string, Promise<THREE.Texture>>();
 
+// The grid needs a small depth bias on the printable surface. Apply the same
+// slope factor to the STL beneath it, or tilting the camera can push the
+// surface behind the model. Extra depth units keep the model behind at a distance.
+export const bedSurfaceOffset = {
+  polygonOffset: true,
+  polygonOffsetFactor: 1,
+  polygonOffsetUnits: 1,
+};
+
 // PartPlateList::init_bed_type_info, in millimetres on the 256 mm plate.
 const decals: Record<string, [string, number, number, number, number]> = {
   hot_plate: ['pei', 7.5, 50, 12.5, 190],
@@ -44,25 +53,12 @@ export function decorateBed(
         g.computeBoundingBox();
         const bounds = g.boundingBox!;
         const origin = bounds.getCenter(new THREE.Vector3());
-        // The printable surface uses one slope offset to stay behind its grid.
-        // Keep the STL behind both layers even at oblique angles, where that
-        // offset can exceed the physical gap between the two surfaces.
+        const offset = { ...bedSurfaceOffset, polygonOffsetUnits: bedSurfaceOffset.polygonOffsetUnits + 2 };
         const mesh = new THREE.Mesh(
           g,
           art
-            ? new THREE.MeshBasicMaterial({
-                color: surface,
-                polygonOffset: true,
-                polygonOffsetFactor: 2,
-                polygonOffsetUnits: 4,
-              })
-            : new THREE.MeshStandardMaterial({
-                color: 0x555859,
-                roughness: 0.9,
-                polygonOffset: true,
-                polygonOffsetFactor: 2,
-                polygonOffsetUnits: 4,
-              }),
+            ? new THREE.MeshBasicMaterial({ color: surface, ...offset })
+            : new THREE.MeshStandardMaterial({ color: 0x555859, roughness: 0.9, ...offset }),
         );
         mesh.position.set(center.x - origin.x, center.y - origin.y, -bounds.max.z - 0.1);
         mesh.userData.plate = group.userData.plate;

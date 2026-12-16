@@ -1,6 +1,3 @@
-.shell:has(.projects) {
-  padding-bottom: 0;
-}
 .shell:has(.projects) .plate-actions {
   display: none;
 }

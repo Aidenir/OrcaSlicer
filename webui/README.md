@@ -488,9 +488,26 @@ before changing browser, device or server address.
 
 Open `/prepare` to work on the server project. The touch layout activates up to
 760 CSS pixels wide on any screen and up to 1180 pixels when a coarse pointer
-such as a touchscreen is available. In landscape on a phone, swipe vertically
+such as a touchscreen is available. Tall portrait touchscreens that report a
+tablet width (for example, a 980px browser layout on a phone) scale the controls
+to fit a 390px layout. In landscape on a phone, swipe vertically
 through the toolbar at the left. The active tool's numeric panel sits to the right.
 In portrait, the numeric controls sit below the model.
+
+Tap the OrcaSlicer **Menu** at the top left to change language or theme,
+read notifications or check autosave status. In Prepare, swipe through the
+labeled tools beside the menu. **Undo** and **Redo** sit on the canvas in
+Prepare and Preview. Autosave runs in the background. A save failure or
+an active job with a **Cancel** button appears above the bottom controls.
+
+The bottom row contains Home, Prepare, Preview, Device and Project.
+In Prepare and Preview, swipe up on the **Settings** handle above the tabs
+or tap it to open the form. Pull the handle down or tap **Done** to close it.
+The two teal icons on the canvas open action sheets. Tap the stacked layers
+(**Slice**) to choose **Slice plate** or **Slice all**. The arrow leaving the
+tray (**Export**) offers file downloads and print review. In Prepare these
+icons sit beside Pan. When editing in a short, narrow landscape view, they
+move below the plate thumbnails to keep the gizmos accessible.
 
 Use **Open** for a 3MF project or **Add** for a model. Select the plate from the
 thumbnails. Tap a model to bring Move, Rotate, Scale, Lay flat and Cut to the front
@@ -499,7 +516,8 @@ snaps the turn from the start of each drag to 15° by default. Choose Free, 5°,
 30°, 45° or 90°. The absolute and relative fields accept precise angles.
 
 Drag empty space to orbit. Pan and zoom with two fingers or use the four-arrow button
-to pan one-handed. Reset view fits the plates. Prepare and Preview share the camera and draw the printable surface and grid above the vendor bed model.
+to pan one-handed. **Reset view** fits the plates and looks down from a higher
+angle on narrow portrait screens. Prepare and Preview share the camera. Both draw the printable surface and grid above the vendor bed model.
 
 **Settings** opens on Process in Prepare. Switch to Filament or Printer and back
 without losing your process search. In Preview, Settings opens on Summary with
@@ -511,9 +529,8 @@ validation remain available. Infill runs from 0 to 40% with one extra stop for
 the Simple, Advanced and Expert modes work as on desktop.
 
 **Slice plate** opens the real toolpath preview. Expand the legend to inspect colors
-and use the sliders for layers and moves. The bottom-right menu switches between
-export and print actions. Select **Print plate** and tap the main button to review
-the destination and warnings. Submission requires a separate confirmation and a
+and use the sliders for layers and moves. Tap **Export** and choose **Print plate**
+to review the destination and warnings. Submission requires a separate confirmation and a
 configured destination. A queued file or storage upload does not confirm a printer
 started.
 
@@ -624,6 +641,7 @@ presets before slicing, particularly if the bed dimensions differ.
 
 Use the cube or **View** list at the bottom right for axis views. Switch between perspective
 and orthographic projection there. The canvas uses bundled vendor bed assets where available.
+The grid and printable surface stay above the bed model as you orbit the camera.
 Hover over a model to highlight it. Drag on the bed to move it, or use M for axis handles,
 R for rotation, S for scaling and F to lay a face on the bed. The status bar's **Notifications**
 panel shows recent jobs, warnings and errors.

@@ -595,14 +595,33 @@ test.describe('Tablet preview', () => {
     const server = await fakePreviewServer(page);
     await page.goto('/prepare');
     // Wait for the slice metadata before mounting Preview, as after a finished job.
+    await page.getByRole('button', { name: 'Export', exact: true }).tap();
     await expect(page.getByRole('button', { name: 'Export G-code file' })).toBeEnabled();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
     await page.getByRole('link', { name: 'Preview' }).tap();
     const canvas = await toolpathCanvas(page);
     await expect(canvas).toHaveAttribute('data-vertices', '31367');
     await page.getByRole('button', { name: 'Settings', exact: true }).tap();
     await expect(page.getByRole('region', { name: 'Sliced Info' })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('.mobile-settings').tap();
+    await page.locator('.settings-grip').tap();
+    await expect(page.locator('.sidebar')).toBeHidden();
+    for (const [width, height] of [
+      [390, 844],
+      [568, 320],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const actions = (await page.locator('.plate-actions').boundingBox())!;
+      const legend = (await page.locator('.preview-legend').boundingBox())!;
+      const history = (await page.locator('.preview-area .topbar-undo-redo').boundingBox())!;
+      const add = (await page.locator('.layer-code-button').boundingBox())!;
+      expect(history.x + history.width).toBeLessThan(actions.x);
+      expect(history.y + history.height <= legend.y || history.x + history.width <= legend.x).toBe(true);
+      expect(actions.y + actions.height <= legend.y || legend.x + legend.width <= actions.x).toBe(true);
+      expect(actions.x + actions.width <= add.x || actions.y + actions.height <= add.y).toBe(true);
+      expect(legend.x + legend.width <= add.x || legend.y + legend.height <= add.y).toBe(true);
+      expect((await page.locator('.layer-groove').boundingBox())!.height).toBeGreaterThan(24);
+    }
     await expect(canvas).toHaveAttribute('data-vertices', '31367');
     expect(server.state.toolpathRequests).toBe(1);
     expect(server.state.sliceRequests).toBe(0);

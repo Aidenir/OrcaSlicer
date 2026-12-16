@@ -401,7 +401,10 @@ test("right-clicking an object opens the desktop's object menu", async ({ page }
   await expect(menu.getByRole('menuitem', { name: 'Center' })).toBeDisabled();
   await expect(menu.getByRole('menuitem', { name: 'Drop' })).toBeDisabled();
 
-  await menu.getByRole('menuitem', { name: 'Transform' }).click();
+  const item = menu.getByRole('menuitem', { name: 'Transform' });
+  await item.hover();
+  await expect(item).toHaveAttribute('aria-expanded', 'true');
+  await item.click();
   const transform = page.getByRole('menu', { name: 'Transform' });
   await expect(transform).toContainText('Mirror:');
   await transform.getByRole('menuitem', { name: 'Along Y Axis' }).click();
@@ -1783,6 +1786,132 @@ test('Save Project uploads the rendered plate before downloading editable 3MF', 
 test.describe('Phone workspace', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 
+  test('labels the tools, moves history onto the plate and puts settings above the tabs', async ({
+    page,
+  }) => {
+    const { project } = await fakeServer(page);
+    project.undo = 'Move';
+    await page.goto('/prepare');
+    const header = page.getByRole('banner');
+    const plate = page.locator('.plate-area');
+    await expect(page.getByRole('contentinfo')).toHaveCount(0);
+    await expect(page.getByRole('switch')).toHaveCount(0);
+    await expect(header.getByRole('link')).toHaveCount(5);
+    await expect(header.locator('button')).toHaveCount(0);
+    expect((await header.boundingBox())!.y).toBeGreaterThan(780);
+    const actions = page.locator('.plate-actions');
+    const slice = actions.getByRole('button', { name: 'Slice' });
+    await expect(slice.locator('svg')).toHaveCount(1);
+    await expect(actions.getByRole('button', { name: 'Export' }).locator('svg')).toHaveCount(1);
+    await expect(actions.getByRole('button')).toHaveText(['', '']);
+    await expect(page.locator('.canvas-toolbar')).toBeVisible();
+    expect((await page.locator('.canvas-toolbar').boundingBox())!.y).toBe(0);
+    const tools = page.locator('.canvas-tool');
+    const captions = await tools.locator('.mobile-caption').allTextContents();
+    expect(captions).toHaveLength(await tools.count());
+    expect(captions).toEqual(
+      expect.arrayContaining(['Save', 'Add plate', 'Orient', 'Arrange', 'Cut', 'Delete']),
+    );
+    expect(captions.every((caption) => caption.trim())).toBe(true);
+    await expect(tools.getByText('Arrange', { exact: true })).toBeInViewport({ ratio: 1 });
+    const orca = page.getByRole('button', { name: 'OrcaSlicer' });
+    expect((await orca.boundingBox())!.y).toBeLessThan(8);
+    await slice.tap();
+    const sheet = page.getByRole('dialog', { name: 'Slice' });
+    await expect(sheet).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await expect(plate.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await plate.getByRole('button', { name: 'Undo' }).tap();
+    await expect(plate.getByRole('button', { name: 'Redo' })).toBeEnabled();
+    await plate.getByRole('button', { name: 'Redo' }).tap();
+    await orca.tap();
+    const menu = page.getByRole('dialog', { name: 'OrcaSlicer' });
+    await menu.getByRole('switch').tap();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await menu.locator('summary').tap();
+    await expect(menu.getByText('No notifications')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    for (const [width, height] of [
+      [320, 568],
+      [844, 390],
+      [768, 1024],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      if (width === 320) {
+        await expect(tools.getByText('Orient', { exact: true })).toBeInViewport({ ratio: 1 });
+      }
+      for (const control of ['.topbar-logo', '.topbar-undo-redo', '.plate-actions', '.settings-grip']) {
+        await expect(page.locator(control)).toBeInViewport({ ratio: 1 });
+      }
+      const tabs = (await header.boundingBox())!;
+      expect(tabs.y + tabs.height).toBeCloseTo(height);
+      const pan = (await page.getByRole('button', { name: 'Pan camera' }).boundingBox())!;
+      const icons = (await actions.boundingBox())!;
+      expect(icons.y).toBeCloseTo(pan.y);
+      expect(icons.x + icons.width).toBeLessThan(pan.x);
+      expect(icons.x).toBeGreaterThan((await page.locator('.plate-view').boundingBox())!.x);
+      const history = (await plate.locator('.topbar-undo-redo').boundingBox())!;
+      expect(history.x + history.width).toBeLessThan(icons.x);
+      expect(history.y).toBeCloseTo(pan.y);
+      const grip = (await page.locator('.settings-grip').boundingBox())!;
+      expect(grip.y + grip.height).toBeCloseTo(tabs.y);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await page.getByRole('button', { name: 'Delete the selected object' }).scrollIntoViewIfNeeded();
+    await expect(orca).toBeInViewport({ ratio: 1 });
+  });
+
+  test('pulls settings up and down without dragging the plate or toggling twice', async ({ page }) => {
+    const server = await fakeServer(page);
+    await fakeSettings(page, fakeConfigs());
+    await page.goto('/prepare');
+    const grip = page.getByRole('button', { name: 'Settings', exact: true });
+    const slider = page.getByRole('slider', { name: 'Layer height slider', exact: true });
+    const touch = await page.context().newCDPSession(page);
+    const drag = async (dy: number, cancel = false) => {
+      await grip.tap({ trial: true });
+      const box = (await grip.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let step = 1; step <= 5; step++) {
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y + (dy * step) / 5 }],
+        });
+      }
+      await expect.poll(async () => (await grip.boundingBox())!.y).toBeCloseTo(box.y + dy, 0);
+      await touch.send('Input.dispatchTouchEvent', {
+        type: cancel ? 'touchCancel' : 'touchEnd',
+        touchPoints: [],
+      });
+    };
+    await expect(grip).toBeVisible();
+    await drag(-100, true);
+    await expect(grip).toHaveAttribute('aria-expanded', 'false');
+    await grip.tap();
+    await expect(slider).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(slider).toBeHidden();
+    await drag(-124);
+    await expect(grip).toHaveAttribute('aria-expanded', 'true');
+    await expect(slider).toBeInViewport();
+    await page.getByRole('searchbox').fill('Layer height');
+    await drag(114);
+    await expect(grip).toHaveAttribute('aria-expanded', 'false');
+    await expect(slider).toBeHidden();
+    await page.getByRole('button', { name: 'Slice', exact: true }).tap();
+    await expect(page.getByRole('dialog', { name: 'Slice' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await grip.press('Enter');
+    await expect(page.getByRole('searchbox')).toHaveValue('Layer height');
+    await page.locator('.sheet-done').tap();
+    await expect(slider).toBeHidden();
+    expect(server.ops).toHaveLength(0);
+  });
+
   test('uses the live project and preset APIs from a narrow screen', async ({ page }) => {
     const server = await fakeServer(page);
     const configs = fakeConfigs();
@@ -1792,7 +1921,7 @@ test.describe('Phone workspace', () => {
     const chooser = page.waitForEvent('filechooser');
     await button('Add').tap();
     await (await chooser).setFiles({ name: 'cube.stl', mimeType: 'model/stl', buffer: Buffer.from('solid') });
-    await expect(button('Slice plate')).toBeEnabled();
+    await expect(button('Slice')).toBeEnabled();
     await button('Settings').tap();
     const height = page.getByRole('slider', { name: 'Layer height slider', exact: true });
     await expect(height).toHaveAttribute('max', '0.4');
@@ -1806,18 +1935,19 @@ test.describe('Phone workspace', () => {
     await exact.fill('65%');
     await exact.blur();
     await expect.poll(() => configs.print.values.sparse_infill_density).toBe('65%');
-    await page.locator('.mobile-settings').tap();
+    await page.locator('.sheet-done').tap();
     for (const width of [320, 390, 430]) {
       await page.setViewportSize({ width, height: 720 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-      await expect(button('Slice plate')).toBeInViewport({ ratio: 1 });
-      await expect(button('Export G-code file')).toBeInViewport({ ratio: 1 });
+      await expect(button('Slice')).toBeInViewport({ ratio: 1 });
+      await expect(button('Export')).toBeInViewport({ ratio: 1 });
     }
-    await button('Slice plate').tap();
+    await button('Slice').tap();
+    await button('Slice all').tap();
     await expect.poll(() => server.sliceRequests()).toBe(1);
     await expect(page.locator('.preview-area')).toBeVisible();
-    await page.getByRole('group', { name: 'Print plate' }).getByRole('button', { name: 'Options' }).tap();
-    await expect(page.getByRole('menuitemradio', { name: 'Print plate', exact: true })).toBeInViewport({
+    await button('Export').tap();
+    await expect(page.getByRole('button', { name: 'Print plate', exact: true })).toBeInViewport({
       ratio: 1,
     });
   });
@@ -1930,6 +2060,7 @@ test.describe('Phone workspace', () => {
     await expect(page.getByRole('searchbox')).toHaveValue('Layer height');
     await slider.press('End');
     await expect.poll(() => configs.print.values.layer_height).toBe('0.28');
+    await page.getByRole('button', { name: 'Slice', exact: true }).tap();
     await page.getByRole('button', { name: 'Slice plate', exact: true }).tap();
     await expect(page.locator('.sidebar')).toBeHidden();
     await expect.poll(() => server.sliceRequests()).toBe(1);
@@ -1988,6 +2119,10 @@ test('recovery keeps the last good autosave across reload and restores into a ne
   const copy = { ...project, id: '2', objects: [...project.objects] };
   await dropFiles(page, '.plate-area', [{ name: 'second.stl', text: 'model' }]);
   await expect(page.locator('.save-status')).toHaveText('Save failed');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const failure = page.getByRole('alert').getByRole('button', { name: 'Save failed' });
+  await expect(failure).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.route('**/api/v1/projects', (route) =>
     route.fulfill({ json: route.request().method() === 'POST' ? copy : { projects: [] } }),
   );
@@ -2934,4 +3069,109 @@ test('Elegoo signs in once and serves the same account to ordinary browsers', as
   } finally {
     await regular.close();
   }
+});
+
+test('Bambu plate stays uniform above the vendor mesh as the camera tilts', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await fakeServer(page, {
+    ...PRESETS,
+    printer: { ...PRESETS.printer, model: { vendor: 'BBL', id: 'P2S', name: 'Bambu Lab P2S', cover: false } },
+    bed: {
+      ...PRESETS.bed,
+      area: [
+        [0, 0],
+        [256, 0],
+        [256, 256],
+        [0, 256],
+      ],
+      height: 256,
+    },
+  });
+  const model = page.waitForResponse('**/beds/BBL/bbl-3dp-X1.stl');
+  await page.goto('/');
+  const response = await model;
+  expect(response.ok()).toBe(true);
+  expect(await response.finished()).toBeNull();
+  const canvas = page.locator('.plate-canvas');
+  await canvas.waitFor();
+  const box = (await canvas.boundingBox())!;
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 6, y + box.height * 0.07, { steps: 5 });
+  await page.mouse.up();
+  await canvas.screenshot({ path: 'test-results/bambu.png' });
+  // Only surface (red 65) and grid (76) belong in the centre. The lit STL
+  // is brighter and used to break through in camera-dependent bands.
+  const check = () =>
+    canvas.evaluate((el: HTMLCanvasElement) => {
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      const size = Math.floor(Math.min(el.width, el.height) * 0.32);
+      ctx.canvas.width = ctx.canvas.height = size;
+      ctx.drawImage(el, (size - el.width) / 2, (size - el.height) / 2);
+      const pixels = ctx.getImageData(0, 0, size, size).data;
+      let bright = 0;
+      for (let i = 0; i < pixels.length; i += 4) if (pixels[i]! > 80) bright++;
+      return bright / (size * size);
+    });
+  expect(await check()).toBeLessThan(0.001);
+  await page.getByRole('button', { name: 'Orthographic' }).click();
+  expect(await check()).toBeLessThan(0.001);
+});
+
+test.describe('Wide mobile viewport', () => {
+  test.use({
+    viewport: { width: 390, height: 812 },
+    colorScheme: 'dark',
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 2,
+  });
+  test('keeps phone-sized controls when the browser reports a tablet width', async ({ page }) => {
+    // Simulate a browser ignoring width=device-width on a 390px phone.
+    await page.route('**/prepare', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        body: (await response.text()).replace(/<meta name="viewport"[^>]*>/, ''),
+      });
+    });
+    const server = await fakeServer(page);
+    server.project.objects.push(object('cube.stl', 125, 125, 0));
+    await page.goto('/prepare');
+    const plate = page.locator('.plate-view');
+    await expect(plate).toHaveAttribute('data-objects', '1');
+    const reset = page.getByRole('button', { name: 'Reset view' });
+    await reset.tap();
+    const tabs = (await page.getByRole('banner').boundingBox())!;
+    expect(tabs.y + tabs.height).toBeCloseTo(await page.evaluate(() => innerHeight), 0);
+    await page.screenshot({ path: 'test-results/wide-phone.png' });
+    await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).tap();
+    const menu = page.getByRole('dialog', { name: 'OrcaSlicer' });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    const language = menu.getByRole('combobox');
+    await expect(language).toHaveAccessibleName('Language');
+    await expect(language).toBeEnabled();
+    await language.selectOption({ label: 'Deutsch' });
+    await expect(page.getByRole('link', { name: 'Vorbereiten' })).toBeVisible();
+    await language.selectOption({ label: 'English' });
+    await expect(page.getByRole('link', { name: 'Prepare' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    const settings = page.getByRole('button', { name: 'Settings', exact: true });
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    expect((await settings.boundingBox())!.height).toBeGreaterThan(94);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(980);
+    await settings.tap();
+    await expect(page.getByRole('slider', { name: 'Layer height slider', exact: true })).toBeInViewport();
+    await page.locator('.settings-grip').tap();
+    await expect
+      .poll(async () => {
+        if (!(await plate.getAttribute('data-selected'))) await plate.tap();
+        return plate.getAttribute('data-selected');
+      })
+      .toBe('0');
+    await page.getByRole('button', { name: /^Rotate \[/ }).tap();
+    await expect(page.getByRole('button', { name: '30°', exact: true })).toBeInViewport({ ratio: 1 });
+  });
 });

@@ -1,14 +1,17 @@
+import { DarkModeToggle } from './TopBar';
+import { useCompact } from './useCompact';
 import { useSaveState, useDrafts } from '../api/recovery';
 import { useCurrentProject } from '../api/projects';
 import { navigate } from './routes';
 import { cancelJob, latestRunning, useJobs } from '../api/jobs';
 import { useHealth } from '../api/queries';
-import { useT } from '../i18n/store';
+import { useI18n, useT } from '../i18n/store';
 
 /** The connection to orca-server, which build it is, and the job it is working on. */
 export function StatusBar() {
   const { t } = useT();
   const health = useHealth();
+  const compact = useCompact();
   const id = useCurrentProject((s) => s.id);
   const saved = useSaveState((s) => (id ? s[id] : undefined));
   const drafts = useDrafts();
@@ -22,60 +25,96 @@ export function StatusBar() {
       ? (['offline', t('Offline')] as const)
       : (['online', t('Online')] as const);
 
+  const connection = (
+    <span className="statusbar-connection" data-state={state} role="status">
+      <span className="statusbar-dot" aria-hidden="true" />
+      <span>{text}</span>
+    </span>
+  );
+  const activity = job && (
+    <span className="statusbar-job">
+      <progress max={100} value={job.percent} aria-label={job.message} />
+      <span className="statusbar-job-message">{job.message}</span>
+      <span className="statusbar-job-percent">{job.percent}%</span>
+      <button
+        type="button"
+        className="statusbar-job-cancel"
+        onClick={() => {
+          cancelJob(job.id).catch(() => {
+            // Finished meanwhile: job.finished says so.
+          });
+        }}
+      >
+        {t('Cancel')}
+      </button>
+    </span>
+  );
+  const save = label && (
+    <button
+      className={'save-status' + (saved === 'Save failed' ? ' failed' : '')}
+      onClick={(e) => {
+        e.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+        navigate('home');
+      }}
+    >
+      {t(label)}
+    </button>
+  );
+  const notifications = (
+    <details className="job-notifications">
+      <summary aria-label={t('Notifications') + ' (' + Object.keys(jobs).length + ')'}>
+        {t('Notifications')} ({Object.keys(jobs).length})
+      </summary>
+      <section aria-label={t('Notifications')}>
+        {Object.keys(jobs).length === 0 && <p>{t('No notifications')}</p>}
+        {Object.values(jobs)
+          .sort((a, b) => b.created - a.created)
+          .map((item) => (
+            <article key={item.id}>
+              <strong>
+                {item.kind} · {t(item.state)}
+              </strong>
+              <time>{new Date(item.created).toLocaleTimeString()}</time>
+              <div>{item.error || item.message}</div>
+              {item.warnings.map((w, i) => (
+                <div key={i}>{String(w.message ?? w.text ?? JSON.stringify(w))}</div>
+              ))}
+            </article>
+          ))}
+      </section>
+    </details>
+  );
+
+  if (compact) {
+    return (
+      <>
+        <div id="orca-menu" className="orca-menu" popover="auto" role="dialog" aria-label="OrcaSlicer">
+          <div className="orca-menu-heading">
+            <strong>OrcaSlicer</strong>
+            {connection}
+          </div>
+          <Preferences />
+          {notifications}
+          {save}
+        </div>
+        {job ? (
+          <div className="mobile-activity">{activity}</div>
+        ) : (
+          saved === 'Save failed' && (
+            <div className="mobile-activity" role="alert">
+              {save}
+            </div>
+          )
+        )}
+      </>
+    );
+  }
   return (
     <footer className="statusbar">
-      <span className="statusbar-connection" data-state={state} role="status">
-        <span className="statusbar-dot" aria-hidden="true" />
-        {text}
-      </span>
-      {job && (
-        <span className="statusbar-job">
-          <progress max={100} value={job.percent} aria-label={job.message} />
-          <span className="statusbar-job-message">{job.message}</span>
-          <span className="statusbar-job-percent">{job.percent}%</span>
-          <button
-            type="button"
-            className="statusbar-job-cancel"
-            onClick={() => {
-              cancelJob(job.id).catch(() => {
-                // Finished meanwhile: job.finished says so.
-              });
-            }}
-          >
-            {t('Cancel')}
-          </button>
-        </span>
-      )}
-      {!job && label && (
-        <button
-          className={'save-status' + (saved === 'Save failed' ? ' failed' : '')}
-          onClick={() => navigate('home')}
-        >
-          {t(label)}
-        </button>
-      )}
-      <details className="job-notifications">
-        <summary>
-          {t('Notifications')} ({Object.keys(jobs).length})
-        </summary>
-        <section aria-label={t('Notifications')}>
-          {Object.keys(jobs).length === 0 && <p>{t('No notifications')}</p>}
-          {Object.values(jobs)
-            .sort((a, b) => b.created - a.created)
-            .map((item) => (
-              <article key={item.id}>
-                <strong>
-                  {item.kind} · {t(item.state)}
-                </strong>
-                <time>{new Date(item.created).toLocaleTimeString()}</time>
-                <div>{item.error || item.message}</div>
-                {item.warnings.map((w, i) => (
-                  <div key={i}>{String(w.message ?? w.text ?? JSON.stringify(w))}</div>
-                ))}
-              </article>
-            ))}
-        </section>
-      </details>
+      {connection}
+      {activity}
+      {!job && save}
+      {notifications}
       {health.data && (
         <span className="statusbar-version">
           {health.data.app} {health.data.version}
@@ -83,5 +122,34 @@ export function StatusBar() {
         </span>
       )}
     </footer>
+  );
+}
+
+function Preferences() {
+  const { t } = useT();
+  const languages = useI18n((state) => state.languages);
+  const language = useI18n((state) => state.language);
+  const setLanguage = useI18n((state) => state.setLanguage);
+  return (
+    <>
+      <label>
+        {t('Language')}
+        <select
+          value={language}
+          disabled={!languages.length}
+          onChange={(e) => void setLanguage(e.target.value)}
+        >
+          {languages.map((l) => (
+            <option key={l.code} value={l.code}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t('Enable dark Mode')}
+        <DarkModeToggle />
+      </label>
+    </>
   );
 }

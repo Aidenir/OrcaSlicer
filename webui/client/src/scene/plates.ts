@@ -1,4 +1,4 @@
-import { decorateBed } from './bedAssets';
+import { bedSurfaceOffset, decorateBed } from './bedAssets';
 import * as THREE from 'three';
 
 import type { Project } from '../api/projects';
@@ -179,9 +179,7 @@ export function buildPlates(
       new THREE.ShapeGeometry(shape),
       new THREE.MeshBasicMaterial({
         color: selected ? colors.plate : colors.otherPlate,
-        polygonOffset: true,
-        polygonOffsetFactor: 1,
-        polygonOffsetUnits: 1,
+        ...bedSurfaceOffset,
       }),
     );
     surface.userData.ownGeometry = true;

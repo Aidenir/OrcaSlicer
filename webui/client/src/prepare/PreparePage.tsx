@@ -16,6 +16,7 @@ import { PrinterCard } from './PrinterCard';
 import { PrinterDialog } from './PrinterDialog';
 import { PrinterSettingsDialog } from './PrinterSettingsDialog';
 import { ProcessPanel } from './ProcessPanel';
+import { SettingsSidebar } from './SettingsSidebar';
 import { SetupWizard } from './SetupWizard';
 import { SlicedInfo } from './SlicedInfo';
 import { usePresetSwitch } from './usePresetSwitch';
@@ -78,31 +79,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
 
   return (
     <div className="prepare" data-sidebar={sidebar ? undefined : 'collapsed'}>
-      {compact && (
-        <>
-          <button
-            className="mobile-settings"
-            type="button"
-            onClick={() => setSheet(!sheet)}
-            aria-expanded={sheet}
-          >
-            {sheet ? t('Close') : t('Settings')}
-          </button>
-          {sheet && (
-            <button
-              className="sheet-backdrop"
-              aria-label={t('Close settings')}
-              onClick={() => setSheet(false)}
-            />
-          )}
-        </>
-      )}
-      <aside
-        className="sidebar"
-        aria-label={compact ? t('Settings') : t('Printer')}
-        hidden={!sidebar}
-        data-section={compact ? section : undefined}
-      >
+      <SettingsSidebar compact={compact} open={sidebar} setOpen={setSidebar} section={section}>
         {compact && (
           <nav className="sheet-pages" aria-label={t('Settings')}>
             {[...(preview ? ['Summary'] : []), 'Process', 'Filament', 'Printer'].map((name) => (
@@ -251,7 +228,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
         {select.error && <p className="sidebar-error">{select.error.message}</p>}
 
         <SlicedInfo showEmpty={compact && section === 'Summary'} />
-      </aside>
+      </SettingsSidebar>
 
       {state && <PlateMenu bed={bed!} preview={preview} />}
       <div className="viewport-column">

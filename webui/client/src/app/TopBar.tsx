@@ -16,6 +16,7 @@ import {
 import { keys } from '../scene/shortcuts.gen';
 import { MODEL_FILES } from '../prepare/addVolumeMenu';
 import { useState, useRef, type MouseEvent } from 'react';
+import { useCompact } from './useCompact';
 
 import { useI18n, useT } from '../i18n/store';
 import { SliceButtons } from '../prepare/SliceButton';
@@ -233,7 +234,7 @@ function AppMenu() {
   );
 }
 
-function DarkModeToggle() {
+export function DarkModeToggle() {
   const { t } = useT();
   const dark = useDarkMode();
   const setDark = useThemePreference((s) => s.setDark);
@@ -267,7 +268,9 @@ function DarkModeToggle() {
 }
 
 export function TopBar() {
+  const { t } = useT();
   const current = useTab();
+  const compact = useCompact();
   const label = useTabLabel();
 
   const follow = (tab: TabId) => (e: MouseEvent<HTMLAnchorElement>) => {
@@ -278,31 +281,48 @@ export function TopBar() {
   };
 
   return (
-    <header className="topbar">
-      <AppMenu />
-      <UndoRedo />
-      <nav className="topbar-tabs">
-        {TABS.map((tab) => (
-          <a
-            key={tab}
-            href={tabPath(tab)}
-            className="topbar-tab"
-            aria-label={label(tab)}
-            data-tab={tab}
-            aria-current={tab === current ? 'page' : undefined}
-            onClick={follow(tab)}
+    <div className="topbar-row">
+      {compact && (
+        <>
+          <button
+            type="button"
+            className="topbar-logo"
+            aria-label="OrcaSlicer"
+            aria-haspopup="dialog"
+            popoverTarget="orca-menu"
           >
-            <Icon name={TAB_ICONS[tab]} size={20} />
-            {label(tab)}
-          </a>
-        ))}
-      </nav>
+            <Icon name="OrcaSlicer" size={24} />
+            <span className="mobile-caption">{t('Menu')}</span>
+          </button>
+          {current !== 'prepare' && current !== 'preview' && <strong>{label(current)}</strong>}
+        </>
+      )}
+      <header className="topbar">
+        {!compact && <AppMenu />}
+        {!compact && <UndoRedo />}
+        <nav className="topbar-tabs">
+          {TABS.map((tab) => (
+            <a
+              key={tab}
+              href={tabPath(tab)}
+              className="topbar-tab"
+              aria-label={label(tab)}
+              data-tab={tab}
+              aria-current={tab === current ? 'page' : undefined}
+              onClick={follow(tab)}
+            >
+              <Icon name={TAB_ICONS[tab]} size={20} />
+              <span>{label(tab)}</span>
+            </a>
+          ))}
+        </nav>
+      </header>
       <div className="topbar-tools">
         <div className="plate-actions">
           <SliceButtons />
         </div>
-        <DarkModeToggle />
+        {!compact && <DarkModeToggle />}
       </div>
-    </header>
+    </div>
   );
 }
