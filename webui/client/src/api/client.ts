@@ -5,6 +5,23 @@ import type { paths } from './schema.gen';
 /** Typed client of orca-server's REST API, generated from webui/protocol/openapi.yaml. */
 export const api = createClient<paths>({ baseUrl: import.meta.env.BASE_URL.replace(/\/$/, '') });
 
+// A browser tab selects its own preset workspace, independently of other windows.
+let projectId: string | undefined;
+export function setApiProject(id?: string) {
+  projectId = id;
+}
+api.use({
+  onRequest({ request, schemaPath }) {
+    if (
+      projectId &&
+      (schemaPath.startsWith('/api/v1/presets') ||
+        schemaPath.startsWith('/api/v1/printers/') ||
+        schemaPath === '/api/v1/projects')
+    )
+      request.headers.set('X-Orca-Project', projectId);
+  },
+});
+
 /** A failed API call: the HTTP status and, when the server sent one, its error code and body. */
 export class ApiError extends Error {
   readonly status: number;

@@ -27,7 +27,7 @@ export function usePresets() {
 }
 
 /** The preset state changed: the edited settings may belong to other presets now. */
-function presetsChanged(state: PresetState) {
+export function presetsChanged(state: PresetState) {
   queryClient.setQueryData(PRESETS_KEY, state);
   void queryClient.invalidateQueries({ queryKey: ['preset-config'] });
   void queryClient.invalidateQueries({ queryKey: ['local-settings'] });
@@ -186,21 +186,33 @@ export function groupPresets(presets: readonly PresetSummary[]) {
 
 export function usePresetArchive() {
   return useMutation({
-    mutationFn: async (file?: File) => {
-      if (file) {
-        const counts = await unwrap(
-          api.POST('/api/v1/presets/bundle', {
-            headers: { 'Content-Type': 'application/octet-stream' },
-            body: file.name,
-            bodySerializer: () => file,
-          }),
-        );
-        await Promise.all(
-          [PRESETS_KEY, ['preset-config'], CATALOG_KEY].map((queryKey) =>
-            queryClient.invalidateQueries({ queryKey }),
-          ),
-        );
-        return counts;
+    mutationFn: async (files?: File[]) => {
+      if (files) {
+        const totals = { imported: 0, skipped: 0 };
+        try {
+          for (const file of files) {
+            try {
+              const counts = await unwrap(
+                api.POST('/api/v1/presets/bundle', {
+                  headers: { 'Content-Type': 'application/octet-stream' },
+                  body: file.name,
+                  bodySerializer: () => file,
+                }),
+              );
+              totals.imported += counts.imported;
+              totals.skipped += counts.skipped;
+            } catch (error) {
+              throw new Error(file.name + ' — ' + (error as Error).message, { cause: error });
+            }
+          }
+          return totals;
+        } finally {
+          await Promise.all(
+            [PRESETS_KEY, ['preset-config'], CATALOG_KEY, ['saved-profile-export']].map((queryKey) =>
+              queryClient.invalidateQueries({ queryKey }),
+            ),
+          );
+        }
       }
       const blob = await unwrap(api.GET('/api/v1/presets/bundle', { parseAs: 'blob' }));
       const link = document.createElement('a');

@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 
-import { CUBE_TOOLPATHS, colouredShare, fakePreviewServer, gcodeLine, toolpathCanvas } from './fakePreview';
+import {
+  PRESETS,
+  CUBE_TOOLPATHS,
+  colouredShare,
+  fakePreviewServer,
+  gcodeLine,
+  toolpathCanvas,
+} from './fakePreview';
 
 test.use({ locale: 'en-US' });
 
@@ -600,4 +607,198 @@ test.describe('Tablet preview', () => {
     expect(server.state.toolpathRequests).toBe(1);
     expect(server.state.sliceRequests).toBe(0);
   });
+});
+
+for (const path of ['/', '/preview']) {
+  test(
+    'vendor bed stays behind the printable surface in ' + (path === '/' ? 'Prepare' : 'Preview'),
+    async ({ page }) => {
+      await fakePreviewServer(page);
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.route('**/api/v1/presets', (r) =>
+        r.fulfill({
+          json: {
+            ...PRESETS,
+            printer: {
+              ...PRESETS.printer,
+              model: { ...PRESETS.printer.model, vendor: 'BBL', name: 'Bambu Lab P2S' },
+            },
+            bed: {
+              ...PRESETS.bed,
+              area: [
+                [0, 0],
+                [256, 0],
+                [256, 256],
+                [0, 256],
+              ],
+            },
+          },
+        }),
+      );
+      await page.route('**/api/v1/projects/1/project.3mf', (r) => r.fulfill({ body: 'PK\x03\x04fixture' }));
+      const left = page.waitForResponse('**/icons/bbl_bed_pei_left.svg');
+      const front = page.waitForResponse('**/icons/bbl_bed_pei_bottom_n.svg');
+      const loaded = page.waitForResponse('**/beds/BBL/bbl-3dp-X1.stl');
+      await page.goto(path);
+      if (path === '/preview') await toolpathCanvas(page);
+      await (await loaded).finished();
+      expect((await left).ok() && (await front).ok()).toBe(true);
+      const host = page.locator('.plate-view, .toolpath-view').first();
+      await host.locator('.plate-canvas').waitFor();
+      // Let the STL loader attach the model and both renderers finish their queued frame.
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      );
+      // The centre includes the cube and grid lines. The dark surface should still
+      // occupy most of it, even with the vendor STL directly beneath it.
+      const surfaceShare = () =>
+        host.evaluate(async (el) => {
+          const image = new Image();
+          image.src = (el as HTMLElement & { snapshot(): string }).snapshot();
+          await image.decode();
+          const w = Math.floor(image.width * 0.24),
+            h = Math.floor(image.height * 0.24);
+          const ctx = new OffscreenCanvas(w, h).getContext('2d')!;
+          ctx.drawImage(image, -Math.floor((image.width - w) / 2), -Math.floor((image.height - h) / 2));
+          const pixels = ctx.getImageData(0, 0, w, h).data;
+          let count = 0;
+          for (let i = 0; i < pixels.length; i += 4)
+            if (pixels[i] === 56 && pixels[i + 1] === 55 && pixels[i + 2] === 61) count++;
+          return count / (w * h);
+        });
+      await expect.poll(surfaceShare).toBeGreaterThan(0.7);
+      const name = path === '/' ? 'prepare' : 'preview';
+      await page.screenshot({ path: 'test-results/bed-' + name + '.png' });
+      const box = (await host.locator('.plate-canvas').boundingBox())!;
+      const x = box.x + box.width * 0.3,
+        y = box.y + box.height * 0.58;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 55, y + 28, { steps: 4 });
+      await page.mouse.up();
+      await page.mouse.wheel(0, -220);
+      await page.screenshot({ path: 'test-results/angled-' + name + '.png' });
+      await expect.poll(surfaceShare).toBeGreaterThan(0.65);
+    },
+  );
+}
+
+test('opens the desktop plate menu in Preview and adds a standalone cylinder', async ({ page }) => {
+  const { project } = await fakePreviewServer(page);
+  let body: unknown;
+  await page.route('**/projects/1/ops', (route) => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ json: project });
+  });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  await page.locator('.toolpath-view .plate-canvas').click({ button: 'right', position: { x: 240, y: 220 } });
+  const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+  await expect(item('Reload All')).toBeVisible();
+  await item('Add Primitive').hover();
+  await page.screenshot({ path: 'test-results/plate-menu.png' });
+  await item('Cylinder').click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect
+    .poll(() => body)
+    .toMatchObject({
+      op: 'plate.edit',
+      action: 'primitive',
+      shape: 'Cylinder',
+      plate: 0,
+      revision: project.revision,
+      size: [expect.any(Number), expect.any(Number)],
+    });
+  await expect(page.locator('.plate-view')).toBeVisible();
+});
+
+test('syncs two AMS colours into separate filament slots before applying', async ({ page }) => {
+  await fakePreviewServer(page);
+  const filament = {
+    ...PRESETS.filament,
+    presets: PRESETS.filament.presets.map((p) => ({ ...p, material: 'PLA' })),
+  };
+  await page.route('**/api/v1/presets', (r) => r.fulfill({ json: { ...PRESETS, filament } }));
+  await page.route('**/api/v1/bambu/devices', (r) =>
+    r.fulfill({
+      json: [
+        {
+          id: 'p',
+          name: 'Test',
+          state: {
+            connection: 'online',
+            slots: ['#AA2200', '#1166FF'].map((color, slot) => ({
+              slot,
+              color,
+              type: 'PLA',
+              remaining: slot === 1 ? 0 : 70,
+            })),
+          },
+        },
+      ],
+    }),
+  );
+  let body: unknown;
+  await page.route('**/api/v1/presets/filaments/assign', (r) => {
+    body = r.request().postDataJSON();
+    return r.fulfill({ json: PRESETS });
+  });
+  await page.goto('/preview');
+  await page.getByTitle('Filament assignments', { exact: true }).click();
+  await page.getByRole('button', { name: 'Sync all' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Filament assignments' });
+  await expect(dialog.locator('input[type=color]')).toHaveCount(2);
+  await page.screenshot({ path: 'test-results/ams-sync.png' });
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => body).toMatchObject({ slots: [{ color: '#AA2200' }, { color: '#1166FF' }] });
+});
+
+test('empty Preview plate offers primitives and handy models', async ({ page }) => {
+  await fakePreviewServer(page, { objects: false, sliced: false });
+  await page.goto('/preview');
+  const canvas = page.locator('.toolpath-view .plate-canvas');
+  await canvas.click({ button: 'right', position: { x: 240, y: 220 } });
+  const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+  await expect(item('Delete All')).toBeDisabled();
+  await expect(item('Add Primitive')).toBeEnabled();
+  await item('Add Handy models').hover();
+  await expect(item('3DBenchy')).toBeVisible();
+});
+
+test('adds a built-in filament without changing the selected slot', async ({ page }) => {
+  await fakePreviewServer(page);
+  const pla = PRESETS.filament.presets[0]!;
+  const petg = { ...pla, name: 'Generic PETG @System', label: 'Generic PETG', material: 'PETG' };
+  await page.route('**/api/v1/presets/filaments/catalog', (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({
+        json: {
+          generation: 7,
+          presets: [
+            { ...pla, material: 'PLA', enabled: true },
+            { ...petg, enabled: false },
+          ],
+        },
+      });
+    expect(route.request().postDataJSON()).toEqual({ generation: 7, changes: { [petg.name]: true } });
+    return route.fulfill({ json: { ...PRESETS, filament: { ...PRESETS.filament, presets: [pla, petg] } } });
+  });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/preview');
+  const combo = page.getByRole('combobox', { name: 'Filament 1', exact: true });
+  await combo.click();
+  await page.getByRole('option', { name: /Add\/Remove filament/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add/Remove filament' });
+  await expect(dialog.getByRole('checkbox', { name: /PLA/ })).toBeDisabled();
+  await dialog.getByLabel('Material', { exact: true }).selectOption('PETG');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(1);
+  await dialog.getByRole('checkbox', { name: /PETG/ }).check();
+  await page.screenshot({ path: 'test-results/filament-catalog.png' });
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(combo).toContainText('PLA');
+  await combo.click();
+  await expect(page.getByRole('option', { name: 'Generic PETG' })).toBeVisible();
 });

@@ -244,3 +244,33 @@ TEST_CASE("LAN preflight checks the latest spool and nozzle without issuing comm
     service.connection("offline");
     CHECK_THROWS_AS(service.check_mapping(plan, body), std::invalid_argument);
 }
+
+TEST_CASE("AMS maps a detected PLA tray at zero percent but rejects PETG and removed trays", "[bambu]")
+{
+    EventBus events;
+    BambuService service(events, ORCA_TEST_RESOURCES);
+    service.configure_lan("N7", "P2S", "");
+    auto report = json::parse(R"({"print":{"command":"push_status","ams":{"tray_exist_bits":"9","ams":[
+        {"id":"0","tray":[{"id":"0","tray_type":"PETG"},{"id":"1","tray_type":"PLA","remain":80},
+        {"id":"3","tray_type":"PLA","tray_color":"FFFFFFFF","remain":0}]}
+    ]}}})");
+    REQUIRE(service.receive_report(report));
+    const auto plan = json::parse(R"({"model_id":"N7","items":[{"plate":0,"materials":[{"filament":0,"type":"PLA"}]}]})");
+    const auto slots = service.snapshot().at("state").at("slots");
+    REQUIRE(slots.size() == 2);
+    CHECK(slots[1].at("remaining") == 0);
+    json body = {{"device", "lan"}, {"slots", slots}, {"mapping", {{"0", 3}}}};
+    CHECK(service.check_mapping(plan, body).at("plates")[0].at("ams_mapping") == json::array({3}));
+    body["mapping"]["0"] = 0;
+    CHECK_THROWS(service.check_mapping(plan, body));
+    body["mapping"]["0"] = 3;
+    report["print"]["ams"] = {{"tray_exist_bits", "1"}};
+    REQUIRE(service.receive_report(report));
+    CHECK_THROWS(service.check_mapping(plan, body));
+    body["slots"] = service.snapshot().at("state").at("slots");
+    CHECK(body["slots"].size() == 1);
+    CHECK_THROWS(service.check_mapping(plan, body));
+    report["print"]["ams"]["tray_exist_bits"] = "9";
+    REQUIRE(service.receive_report(report));
+    CHECK(service.snapshot().at("state").at("slots").size() == 1);
+}

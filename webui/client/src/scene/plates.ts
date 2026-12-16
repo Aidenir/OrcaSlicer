@@ -24,11 +24,11 @@ export const SCENE_COLORS = {
     outline: 0x8a8a8a,
   },
   dark: {
-    background: 0x54545a,
-    plate: 0x414148,
-    grid: 0x4c4c55,
-    otherPlate: 0x626269,
-    otherGrid: 0x6e6e76,
+    background: 0x535259,
+    plate: 0x38373d,
+    grid: 0x505057,
+    otherPlate: 0x38383f,
+    otherGrid: 0x505057,
     outline: 0x3a3a40,
   },
 };
@@ -200,6 +200,13 @@ export function buildPlates(
     );
     lines.userData.ownGeometry = true;
     group.add(lines);
+    if (selected) {
+      const axes = new THREE.AxesHelper(25 * factor);
+      axes.position.set(minX, minY, 0.04);
+      axes.setColors(new THREE.Color(0xe44c62), new THREE.Color(0x86c945), new THREE.Color(0x3784ef));
+      axes.userData.ownGeometry = true;
+      group.add(axes);
+    }
 
     // PartPlate::calc_vertex_for_number(): "01" beside the front right corner
     const size = ICON_SIZE * factor;
@@ -284,6 +291,8 @@ export function buildPlates(
         group,
         new THREE.Box2(new THREE.Vector2(minX, minY), new THREE.Vector2(maxX, maxY)),
         render,
+        plate.bed_type ?? 'hot_plate',
+        selected ? colors.plate : colors.otherPlate,
       );
   }
 

@@ -79,3 +79,13 @@
   /* The least size of a control you click or tap; the touch layouts raise it (ROADMAP.md §7). */
   --orca-target: 32px;
 }
+
+/* Desktop dark mode uses a quieter selected tab than the light theme. */
+[data-theme='dark'] {
+  --orca-topbar-bg: #2d2d2f;
+  --orca-topbar-tab-selected: var(--orca-accent);
+  --orca-topbar-tab-hover: #383c40;
+  --orca-panel-bg: #37363d;
+  --orca-panel-bg-end: #37363b;
+  --orca-sidebar-bg: var(--orca-window-bg);
+}

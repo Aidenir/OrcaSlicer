@@ -1,3 +1,5 @@
+import { CentauriFiles } from './CentauriFiles';
+import { PrinterFiles } from './PrinterFiles';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, unwrap } from '../api/client';
@@ -7,7 +9,10 @@ import { shortTime } from '../prepare/time';
 import { Icon } from '../ui/Icon';
 import { StorageBrowser } from './StorageBrowser';
 import { devicesKey, type Devices } from './state';
+import { DeviceControls } from './DeviceControls';
+import { PrinterSetup } from './PrinterSetup';
 import './device.css';
+import './controls.css';
 
 type Action = operations['controlBambuReplay']['requestBody']['content']['application/json']['action'];
 
@@ -55,6 +60,37 @@ function Notifications({ device }: { device: Devices[number] }) {
   );
 }
 
+function PrinterAlerts({ device, showEmpty = false }: { device: Devices[number]; showEmpty?: boolean }) {
+  const { t } = useT();
+  const { state } = device;
+  if (!state.print_error && !state.hms?.length)
+    return showEmpty ? (
+      <section>
+        <h2>{t('Assistant(HMS)')}</h2>
+        <p>
+          {state.connection && state.connection !== 'online'
+            ? t('Waiting for printer reports')
+            : t('No printer alerts reported.')}
+        </p>
+      </section>
+    ) : null;
+  return (
+    <section id="printer-alerts" role="alert">
+      <h2>{t('Printer alerts')}</h2>
+      {!!state.print_error && (
+        <p>
+          {t('Print error')} · {state.print_error.toString(16).padStart(8, '0').toUpperCase()}
+        </p>
+      )}
+      {state.hms?.map((alert, index) => (
+        <p key={index}>
+          <code>{alert.code}</code> {alert.message}
+        </p>
+      ))}
+    </section>
+  );
+}
+
 function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => void }) {
   const { t } = useT();
   const { state, revision, model_id: model, simulated } = device;
@@ -98,7 +134,6 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
     offline: t('Offline'),
     refused: t('Connection refused'),
   };
-  const units = [...new Set(state.slots?.map((slot) => Math.floor(slot.slot / 4)))];
   return (
     <>
       {state.connection === 'refused' && (
@@ -120,118 +155,149 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
           {t('Firmware')} · {state.firmware}
         </span>
       )}
-      <section className="device-overview">
-        {!missing && (
-          <img
-            className="device-model"
-            src={'/api/v1/bambu/models/' + encodeURIComponent(model) + '/image'}
-            alt=""
-            onError={() => setMissing(true)}
-          />
-        )}
-        <div>
-          <div className="device-heading">
-            <h2>
-              {state.connection && state.connection !== 'online'
-                ? connectionLabels[state.connection]
-                : (labels[status] ?? (status || t('Waiting for status')))}
-            </h2>
-            <strong>{state.percent === undefined ? '—' : state.percent + '%'}</strong>
-          </div>
-          <progress value={state.percent ?? 0} max={100} aria-label={t('Print progress')} />
-          <div className="device-heading">
-            <span>
-              {t('Layer')} {state.layer_num ?? '—'} / {state.total_layer_num ?? '—'}
-            </span>
-            <span>
-              {t('Remaining time')} ·{' '}
-              {state.remaining_seconds === undefined ? '—' : shortTime(state.remaining_seconds)}
-            </span>
-          </div>
-          {simulated && (
-            <div className="device-actions">
-              {actions.map((action) => (
-                <button
-                  type="button"
-                  className={'preset-dialog-button' + (action === 'stop' ? '' : ' preset-dialog-primary')}
-                  key={action}
-                  disabled={control.isPending}
-                  onClick={() => control.mutate(action)}
-                >
-                  {actionLabels[action]}
-                </button>
-              ))}
-            </div>
+      <section className="progress-panel">
+        {state.uploads
+          ?.filter((row) => row.thumbnail && row.name === state.uploaded_name)
+          .map((row) => (
+            <img
+              key={row.slice}
+              width={90}
+              height={90}
+              alt={t('Plate') + ' ' + (row.plate + 1)}
+              onError={(e) => {
+                e.currentTarget.hidden = true;
+              }}
+              src={
+                import.meta.env.BASE_URL +
+                'api/v1/projects/' +
+                encodeURIComponent(row.project) +
+                '/plates/' +
+                (row.plate + 1) +
+                '/sliced/' +
+                encodeURIComponent(row.slice) +
+                '/thumbnail'
+              }
+            />
+          ))}
+        {device.controls && <h2>{t('Printing progress')}</h2>}
+        <div className="device-overview">
+          {!missing && device.transport !== 'moonraker' && device.transport !== 'centauri' && (
+            <img
+              className="device-model"
+              src={'/api/v1/bambu/models/' + encodeURIComponent(model) + '/image'}
+              alt=""
+              onError={() => setMissing(true)}
+            />
           )}
-          {control.error && <p role="alert">{control.error.message}</p>}
+          <div>
+            <div className="device-heading">
+              <h2>
+                {state.connection && state.connection !== 'online'
+                  ? connectionLabels[state.connection]
+                  : (labels[status] ?? (status || t('Waiting for status')))}
+              </h2>
+              <strong>{state.percent === undefined ? '—' : state.percent + '%'}</strong>
+            </div>
+            <progress value={state.percent ?? 0} max={100} aria-label={t('Print progress')} />
+            <div className="device-heading">
+              <span>
+                {t('Layer')} {state.layer_num ?? '—'} / {state.total_layer_num ?? '—'}
+              </span>
+              <span>
+                {t('Remaining time')} ·{' '}
+                {state.remaining_seconds === undefined ? '—' : shortTime(state.remaining_seconds)}
+              </span>
+            </div>
+            {simulated && (
+              <div className="device-actions">
+                {actions.map((action) => (
+                  <button
+                    type="button"
+                    className={'preset-dialog-button' + (action === 'stop' ? '' : ' preset-dialog-primary')}
+                    key={action}
+                    disabled={control.isPending}
+                    onClick={() => control.mutate(action)}
+                  >
+                    {actionLabels[action]}
+                  </button>
+                ))}
+              </div>
+            )}
+            {control.error && <p role="alert">{control.error.message}</p>}
+          </div>
         </div>
       </section>
-      {(!!state.print_error || !!state.hms?.length) && (
-        <section role="alert">
-          <h2>{t('Printer alerts')}</h2>
-          {!!state.print_error && (
-            <p>
-              {t('Print error')} · {state.print_error.toString(16).padStart(8, '0').toUpperCase()}
-            </p>
-          )}
-          {state.hms?.map((alert, index) => (
-            <p key={index}>
-              <code>{alert.code}</code> {alert.message}
-            </p>
-          ))}
+      <PrinterAlerts device={device} />
+      {!device.controls && (
+        <section>
+          <h2>{t('Temperature')}</h2>
+          <div className="device-sensors">
+            {sensors.map(([name, icon, actual, target]) => (
+              <div key={icon}>
+                <Icon name={icon} size={32} />
+                <div>
+                  {name}
+                  {icon === 'monitor_nozzle_temp' && state.nozzle_diameter
+                    ? ' · ' + state.nozzle_diameter + ' mm'
+                    : ''}
+                  <strong>
+                    {actual ?? '—'}
+                    {target !== undefined && <small> / {target}</small>} °C
+                  </strong>
+                </div>
+              </div>
+            ))}
+          </div>
         </section>
       )}
-      <section>
-        <h2>{t('Temperature')}</h2>
-        <div className="device-sensors">
-          {sensors.map(([name, icon, actual, target]) => (
-            <div key={icon}>
-              <Icon name={icon} size={32} />
-              <div>
-                {name}
-                {icon === 'monitor_nozzle_temp' && state.nozzle_diameter
-                  ? ' · ' + state.nozzle_diameter + ' mm'
-                  : ''}
-                <strong>
-                  {actual ?? '—'}
-                  {target !== undefined && <small> / {target}</small>} °C
-                </strong>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-      <section>
-        <h2>{t('Filament')}</h2>
-        {!units.length && <p>{t('No loaded AMS slots reported.')}</p>}
-        {units.map((unit) => (
-          <div key={unit}>
-            <h3>AMS {unit + 1}</h3>
-            <div className="device-trays">
-              {[0, 1, 2, 3].map((offset) => {
-                const slot = state.slots?.find((s) => s.slot === unit * 4 + offset);
-                return (
-                  <div key={offset}>
-                    <span className="device-spool" style={{ backgroundColor: slot?.color }} />
-                    <div>
-                      {t('Slot')} {offset + 1}
-                      <strong>{slot?.type ?? '—'}</strong>
-                    </div>
-                    {slot?.remaining !== undefined && <span>{slot.remaining}%</span>}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </section>
-      <Notifications device={device} />
+      {!device.controls && device.transport !== 'moonraker' && device.transport !== 'centauri' && (
+        <Filament device={device} />
+      )}
     </>
+  );
+}
+
+function Filament({ device }: { device: Devices[number] }) {
+  const { t } = useT();
+  const { state } = device;
+  const units = [...new Set(state.slots?.map((slot) => Math.floor(slot.slot / 4)))];
+  return (
+    <section>
+      <h2>{t('Filament')}</h2>
+      {!units.length && <p>{t('No loaded AMS slots reported.')}</p>}
+      {units.map((unit) => (
+        <div key={unit}>
+          <h3>AMS {unit + 1}</h3>
+          <div className="device-trays">
+            {[0, 1, 2, 3].map((offset) => {
+              const slot = state.slots?.find((s) => s.slot === unit * 4 + offset);
+              return (
+                <div key={offset}>
+                  <span className="device-spool" style={{ backgroundColor: slot?.color }} />
+                  <div>
+                    {t('Slot')} {offset + 1}
+                    <strong>{slot?.type ?? '—'}</strong>
+                  </div>
+                  {slot?.remaining !== undefined && <span>{slot.remaining}%</span>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
 
 export function DevicePage() {
   const { t } = useT();
+  const destinations = {
+    status: t('Status'),
+    storage: t('Storage'),
+    update: t('Update'),
+    hms: t('Assistant(HMS)'),
+  };
+  const [view, setView] = useState<keyof typeof destinations>('status');
   const [selected, setSelected] = useState<string>();
   const devices = useQuery({
     queryKey: devicesKey,
@@ -244,39 +310,52 @@ export function DevicePage() {
     queryFn: ({ signal }) => unwrap(api.GET('/api/v1/bambu/plugin', { signal })),
     retry: false,
   });
+  const pluginSeries = plugins.data?.find((p) => p.files.length)?.series;
   const device = devices.data?.find((row) => row.id === selected) ?? devices.data?.[0];
   return (
-    <div className="device-page">
+    <div className={device?.controls ? 'device-page managed' : 'device-page'}>
       <div className="device-layout">
         <aside>
-          <h2>{t('Printers')}</h2>
-          <div className="device-picker">
-            {devices.data?.map((row) => (
+          <PrinterSetup
+            devices={devices.data ?? []}
+            select={(id) => {
+              setSelected(id);
+              setView('status');
+            }}
+            device={device}
+            refresh={(id) => {
+              setSelected(id);
+              setView('status');
+              void devices.refetch();
+              void plugins.refetch();
+            }}
+          />
+          <nav className="device-nav" aria-label={t('Device')}>
+            {(Object.keys(destinations) as (keyof typeof destinations)[]).map((key) => (
               <button
-                type="button"
-                key={row.id}
-                aria-pressed={device?.id === row.id}
-                onClick={() => setSelected(row.id)}
+                key={key}
+                aria-label={destinations[key]}
+                aria-current={view === key ? 'page' : undefined}
+                onClick={() => setView(key)}
               >
-                <Icon name="monitor_printer" size={26} />
-                <span>
-                  {row.name ?? row.model_id}
-                  <small>
-                    {row.simulated ? t('Simulation') : t('LAN')} · {row.model_id}
-                  </small>
-                </span>
+                {destinations[key]}
               </button>
             ))}
-          </div>
-          <details>
-            <summary>{t('Network plugin')}</summary>
+          </nav>
+          <details className="plugin-info">
+            <summary>
+              {t('Network plug-in')}{' '}
+              {pluginSeries ? 'v' + pluginSeries : plugins.data ? t('Not installed') : '—'}
+            </summary>
             {plugins.error && <p>{plugins.error.message}</p>}
             {plugins.data?.map((p) => (
               <p key={p.series}>
                 {p.series} · {p.files.length ? p.files.join(', ') : t('No files found')}
               </p>
             ))}
-            <small>{t('File inventory only. Loading and compatibility are unverified.')}</small>
+            <small>
+              {t('These files are on the server. Select the plug-in when adding a printer to use it.')}
+            </small>
           </details>
         </aside>
         <div className="device-body">
@@ -289,24 +368,71 @@ export function DevicePage() {
               </button>
             </p>
           )}
-          {devices.data && !device && (
+          {view === 'storage' ? (
+            device?.transport === 'centauri' && device.controls ? (
+              <CentauriFiles device={device} key={device.id} />
+            ) : device?.controls && (device.transport === 'direct' || device.transport === 'plugin') ? (
+              <PrinterFiles uploads={device.state.uploads} key={'files-' + device.id} id={device.id} />
+            ) : (
+              <StorageBrowser />
+            )
+          ) : !device && view !== 'status' ? (
+            <section>{t('No printer')}</section>
+          ) : null}
+          {device && view === 'update' && (
+            <section>
+              <h2>{t('Update')}</h2>
+              <p>{device.name ?? device.model_id}</p>
+              <p>
+                {t('Firmware')} · {device.state.firmware ?? t('Not reported')}
+              </p>
+              <p>{t('Use the printer screen to check for firmware updates.')}</p>
+            </section>
+          )}
+          {device && view === 'hms' && <PrinterAlerts device={device} showEmpty />}
+          {view === 'status' && devices.data && !device && (
             <section className="device-empty">
               <Icon name="monitor_none_printer" size={96} />
               <h2>{t('No printer status available')}</h2>
-              <p>{t('Use --bambu-monitor for LAN status or --bambu-replay for a simulation.')}</p>
+              <p>
+                {t(
+                  'Use Bind with Access Code to monitor a LAN printer. If the option is missing, enable --bambu-printers on the server.',
+                )}
+              </p>
               <p>{t('Storage-only connections do not report printer status.')}</p>
             </section>
           )}
-          {device && (
+          {view === 'status' && device && (
             <>
               <div className="device-heading">
                 <h1>{device.name ?? device.model_id}</h1>
-                <strong>{device.simulated ? t('Simulation') : t('LAN') + ' · ' + t('Read only')}</strong>
+                <strong>
+                  {device.simulated
+                    ? t('Simulation')
+                    : device.transport === 'moonraker'
+                      ? 'Klipper / Moonraker'
+                      : device.transport === 'centauri'
+                        ? 'Elegoo Centauri Carbon 2'
+                        : device.controls
+                          ? t('LAN')
+                          : t('LAN') + ' · ' + t('Read only')}
+                </strong>
               </div>
-              <Monitor key={device.id} device={device} refresh={() => void devices.refetch()} />
+              {device.controls ? (
+                <DeviceControls
+                  key={device.id}
+                  device={device}
+                  refresh={() => void devices.refetch()}
+                  filament={<Filament device={device} />}
+                >
+                  <Monitor device={device} refresh={() => void devices.refetch()} />
+                </DeviceControls>
+              ) : (
+                <Monitor key={device.id} device={device} refresh={() => void devices.refetch()} />
+              )}
             </>
           )}
-          <StorageBrowser />
+          {device && <Notifications key={'notifications-' + device.id} device={device} />}
         </div>
       </div>
     </div>

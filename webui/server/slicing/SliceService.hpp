@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -16,6 +17,7 @@ namespace Slic3r { namespace Web {
 class BambuStorage;
 class HttpServer;
 class JobRegistry;
+class JobContext;
 class PresetService;
 class ProjectService;
 
@@ -39,6 +41,10 @@ public:
     std::optional<std::string> start(const std::string& project, int plate, std::string& error);
 
     // A cached, per-slice .gcode.3mf, written on demand as an export job.
+    using Submit = std::function<void(const std::string&, JobContext&)>;
+    std::string submit_gcode(const std::string& project, const nlohmann::json& plan, const std::string& name, Submit submit);
+    std::string submit_archive(const std::string& project, int plate, const std::string& slice,
+                               std::shared_ptr<const BambuStorage> target, Submit submit);
     std::string export_archive(const std::string& project, int plate, const std::string& slice);
 
     // The latest result of a plate: {"state": "none"} or the job's result with "stale" set when the
@@ -63,7 +69,7 @@ public:
 private:
     std::shared_ptr<const Result> find(const std::string& project, int plate) const;
 
-    std::string archive_job(const std::string& project, int plate, const std::string& slice, bool upload);
+    std::string archive_job(const std::string& project, int plate, const std::string& slice, std::shared_ptr<const BambuStorage> target, Submit submit = {});
     std::shared_ptr<const BambuStorage> m_storage;
     ProjectService& m_projects;
     PresetService&  m_presets;

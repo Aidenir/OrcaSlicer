@@ -1,3 +1,10 @@
+#include "libslic3r/TextureDisplacement.hpp"
+#include <miniz/miniz.h>
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <vector>
+#include "ObjectOps.hpp"
 #include "ProjectOps.hpp"
 #include "libslic3r/Emboss.hpp"
 #include "libslic3r/NSVGUtils.hpp"
@@ -143,6 +150,68 @@ void replace_mesh(ModelObject& obj, ModelVolume& part, TriangleMesh mesh)
     obj.ensure_on_bed();
 }
 
+// Use the desktop displacement pipeline with one triplanar layer. The browser
+// supplies a bounded grayscale raster, never a path for the server to open.
+void displace(ModelObject& obj, ModelVolume& part, const json& args)
+{
+    require(!part.emboss_shape && part.texture_displacement_layers.empty() && !part.has_texture_uv(),
+            "Choose a plain part without existing texture layers or UVs.");
+    const auto& pixels = args.at("pixels");
+    const int width = index_of(args.at("width"), 513);
+    const int height = index_of(args.at("height"), 513);
+    require(width && height && pixels.is_array() && pixels.size() == size_t(width * height), "Invalid height map.");
+    std::vector<unsigned char> raster;
+    raster.reserve(pixels.size());
+    for (const auto& value : pixels)
+        raster.push_back(static_cast<unsigned char>(index_of(value, 256)));
+    size_t bytes = 0;
+    std::unique_ptr<void, decltype(&mz_free)> png(tdefl_write_image_to_png_file_in_memory_ex(
+        raster.data(), width, height, 1, &bytes, MZ_DEFAULT_COMPRESSION, 0), mz_free);
+    require(png && bytes, "Cannot encode the texture.");
+    const auto* data = static_cast<unsigned char*>(png.get());
+    TextureDisplacementLayer layer;
+    layer.slot = 0;
+    layer.image_data = std::make_shared<std::vector<unsigned char>>(data, data + bytes);
+    layer.depth_mm = float(number(args.at("depth"), 0.01, 5));
+    layer.tiling_scale = float(number(args.at("size"), 0.5, 500));
+    layer.rotation_deg = float(number(args.at("rotation"), -360, 360));
+    layer.invert = args.value("invert", false);
+    const auto& mesh = part.mesh();
+    const Transform3d world = obj.instances.front()->get_matrix() * part.get_matrix();
+    const auto span = mesh.transformed_bounding_box(world).size().eval();
+    require(mesh.facets_count() <= 500000 && span.maxCoeff() <= 1000, "Simplify or scale down the part first.");
+    TriangleSelector selector(mesh);
+    for (size_t f = 0; f < mesh.facets_count(); ++f)
+        selector.set_facet(int(f), EnforcerBlockerType::ENFORCER);
+    TextureDisplacementFacetsData facets{};
+    facets[0] = selector.serialize();
+    TextureDisplacementOptions options;
+    options.v2_max_triangles_k = 300;
+    options.v2_refine_mm = float(std::max(span.maxCoeff() / 160., number(args.at("resolution"), 0.1, 5)));
+    auto baked = build_texture_displacement(mesh.its, {layer}, facets, options, {}, nullptr, world);
+    replace_mesh(obj, part, TriangleMesh(std::move(baked)));
+}
+
+// Place the selected part against a second part in the first instance's
+// coordinate frame. Keep the two volumes independent for subsequent edits.
+void assemble(ModelObject& obj, ModelVolume& part, const json& args)
+{
+    const auto& fixed = *obj.volumes[index_of(args.at("other"), obj.volumes.size())];
+    require(&fixed != &part && fixed.is_model_part() && !obj.is_cut(), "Choose two separate model parts.");
+    const int axis = index_of(args.at("axis"), 3);
+    const double gap = number(args.at("gap"), 0, 1000);
+    const auto& instance = obj.instances.front()->get_matrix();
+    const auto a = part.mesh().transformed_bounding_box(instance * part.get_matrix());
+    const auto b = fixed.mesh().transformed_bounding_box(instance * fixed.get_matrix());
+    Vec3d shift = b.center() - a.center();
+    if (args.value("side", 1) != 0)
+        shift[axis] = args.at("side") == 1 ? b.max[axis] + gap - a.min[axis] : b.min[axis] - gap - a.max[axis];
+    part.set_offset(part.get_offset() + instance.linear().inverse() * shift);
+    obj.invalidate_bounding_box();
+    obj.layer_height_profile.clear();
+    obj.ensure_on_bed();
+}
+
 void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
 {
     require(!part.emboss_shape && !obj.is_cut(), "Cut a plain model part.");
@@ -212,6 +281,11 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
 }
 } // namespace
 
+void replace_part_mesh(ModelObject& obj, ModelVolume& part, TriangleMesh mesh)
+{
+    replace_mesh(obj, part, std::move(mesh));
+}
+
 json painting(const ModelVolume& part)
 {
     json result = json::object();
@@ -235,7 +309,11 @@ OpResult advanced_edit(const AdvancedEdit& edit, Model& model, const DynamicPrin
         auto& part    = *obj.volumes[i];
         require(part.is_model_part() && !obj.instances.empty(), "Select a model part.");
         auto action = a.at("action").get<std::string>();
-        if (action == "paint") {
+        if (action == "assemble")
+            assemble(obj, part, a);
+        else if (action == "displace")
+            displace(obj, part, a);
+        else if (action == "paint") {
             auto channel = a.at("channel").get<std::string>();
             require(channels.count(channel), "Unknown paint channel.");
             auto& annotation = part.*channels.at(channel);

@@ -70,6 +70,8 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `--listen host:port` | `127.0.0.1:8080`. The server has no login yet (M9-1), so listen on other addresses only on a network you trust. |
 | `--datadir dir` | `OrcaSlicer-web` in the per-user config directory (`~/.config` on Linux, `%APPDATA%` on Windows). It has the desktop's datadir layout, so it can also point at the desktop's datadir, but not while the desktop app is running. |
 | `--resources dir` | `resources` beside the binary's directory, else the source tree's. |
+| `--bambu-controls` | Enables `--bambu-printers` plus camera, device commands and print submission for saved printers. Off by default. |
+| `--bambu-printers` | Allow trusted users to save and remove read-only Bambu LAN monitors and install the optional network plugin. Off by default. |
 | `--bambu-monitor file` | Read-only LAN reports for one Bambu printer using MQTT over TLS. Disabled by default. |
 | `--bambu-storage file` | Private JSON configuration for a single Bambu LAN FTPS destination. Disabled by default. |
 | `--bambu-replay file` | Read a local JSON fixture to simulate Bambu status reports. Off by default. |
@@ -94,6 +96,237 @@ after decoding a report. It does not exercise the LAN transport, plugin or print
   library filenames in the data directory's `plugins/` folder. This check does not download,
   verify or load a library.
 
+### Add printers from Device
+
+Start the server with `--bambu-printers`. For example, on a machine where only local users need access,
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 -v orca-web-data:/data orca-web --bambu-printers
+```
+
+The API has no login. Restrict access to trusted operators and use HTTPS for remote access.
+Anyone who can reach the enabled API can add or remove printers and authorize a vendor plugin
+download. Use a private, persistent data volume. Access codes are stored in plaintext under
+`lan-printers/<id>/printer.json` with owner-only permissions on Linux. They are never returned by the API.
+
+1. Open **Device** and select **+** (Add printer) beside the printer name. Enter the private IPv4 address and eight-character
+   access code from the printer. The optional name distinguishes printers of the same model.
+2. **Direct LAN** uses MQTT over TLS with the bundled printer CA. The server identifies the
+   printer from its verified certificate when the issuer specifies a supported model.
+   **Manual Setup** lets you supply the model and serial. The monitor still verifies the serial.
+3. On Linux x86-64, select **Bambu Network Plug-in** to use Bambu's LAN client instead.
+   The plugin is absent from the source and images. Only **Install and connect** after consent
+   requests a download from Bambu Lab. The server installs the networking library under
+   `plugins/` in its data directory and runs a separate worker per plugin printer. It does
+   not install camera libraries. An installed plugin can be reused by additional printers.
+4. Open the printer picker to switch printers. **Remove printer** in that menu stops that connection and
+   deletes its saved configuration. Remove and add the printer again to change its access code.
+   Saved printers resume when the server restarts with the flag enabled.
+
+**Status** shows the selected printer’s reports. **Storage** opens the server’s separately
+configured storage destination. **Update** shows the reported firmware version.
+**Assistant(HMS)** lists current printer alerts. The network plug-in entry shows the
+detected series and expands to list files on the server.
+
+### Control saved printers
+
+Use `--bambu-controls` in place of `--bambu-printers` only on a trusted network.
+**Anyone who can reach the server can view cameras, move or heat a printer and start or stop jobs.**
+There is no login. Leave the server in monitoring mode when you only need status and AMS checks.
+
+Open **Device** and select a printer. On desktop, printing progress is below the camera.
+Temperature, fan, light, movement and AMS controls are on the right. Expand **Fan** to adjust
+individual fans. Available controls depend on the printer profile, reports and current job.
+Confirm the homing reminder once for all three axes. It resets when you switch printers,
+leave the Device page, or the printer stops being ready for manual movement.
+Command errors appear below the controls. Successful requests leave the layout unchanged.
+Select the camera preview or **Open camera** to start viewing. **Close camera** stops polling.
+Camera viewing uses a direct LAN connection even for plugin printers. Linux server images include
+`python3-av` and `python3-pil` for the on-demand camera worker. It verifies the printer certificate,
+returns JPEG frames and disconnects after eight seconds without requests.
+
+To print, slice one plate and open **Print plate**. In **Send print job**, review the
+sliced preview, time, weight, printer and bed type. The refresh button updates the
+printer list. Select a filament tile to change its AMS slot. A1 is the first slot in the
+first AMS. If the slice already uses the right material, select the tray here without
+syncing or slicing again. A detected tray remains selectable at an estimated 0%.
+Check that the spool has enough filament before starting. The upper swatch shows the sliced color and the lower swatch shows the spool.
+Choose **Check mapping**, then **Start print** and confirm. The printer must be idle and report
+a matching nozzle for a single-nozzle slice. Orca uploads the 3MF over FTPS and rechecks the
+printer before requesting a start. Check **Device** for the printer's actual job status.
+For a single material, choose **Use external spool** and verify the loaded material yourself.
+The dialog shows the bed type from the slice. Check it against the installed plate.
+Review bed leveling, flow calibration, vibration calibration and timelapse before starting.
+Printer firmware determines which options it honors.
+
+Use **Upload only** to keep a plate on the printer. For several sliced plates, open
+**Print all**, choose a managed printer, select the plates and click **Upload selected plates**.
+Each transfer checks the reviewed slice. A failure stops the batch and leaves completed files
+on the printer. Keep this dialog open until the batch finishes. Clear the bed and start each
+plate separately. A configured print queue has its own start policy.
+
+Under **Device** → **Storage**, managed Bambu printers support downloading files up to
+256 MB, playing compatible MP4 timelapses and deleting listed files after confirmation while
+idle. **Reprint** opens a fresh review and uploads the original slice again. It requires a
+matching recent upload and the original slice still in server memory. Changing projects,
+reslicing, restarting or disconnecting can make this unavailable. The server tracks up to 32
+uploads per connection. The progress card can show the thumbnail when the printer reports
+the matching upload name.
+
+Speed controls appear during printing. On Bambu and Klipper printers the manual extrusion
+buttons request 10 mm of filament movement while idle with the nozzle at 180 °C or above.
+Use those buttons only with a suitable temperature for the loaded filament.
+
+### Assign materials and colours
+
+In Prepare or Preview, open any filament dropdown and choose **Add/Remove filament**.
+Search the built-in presets compatible with the active printer and process, or filter by
+vendor and material. Check the presets you want in the picker and click **Apply**.
+This saves the list on the server for everyone using it. Existing slot assignments stay
+unchanged. To hide a preset marked **In use**, first select a replacement for each slot using it.
+
+Open **AMS** in the Filament section of Prepare or Preview. Choose a saved printer and
+select a destination filament before copying a tray, or use **Sync all** to copy loaded trays
+in order. Extra filament slots are retained so existing assignments keep their numbers.
+Choose compatible presets for unmatched materials, check the swatches and click **Apply**.
+Assign objects from their context menu or paint individual faces, then slice again.
+
+In **Device**, select a reported slot and expand **Edit tray filament** to update the printer.
+A printer reporting remote drying support and dryer settings also shows drying controls.
+Start uses the settings displayed for that unit and requires an idle printer. Verify every
+spool in the unit can use that temperature and duration.
+
+### Connect an Elegoo Centauri Carbon 2
+
+Enable LAN mode, web access and an access code on the printer. In **Device**, open **+**,
+select **Elegoo Centauri Carbon 2 (LAN)** as the connection method and enter its local IPv4 address
+and LAN access code. No Elegoo account or Bambu plugin is required. The server connects over
+plaintext HTTP and MQTT, so use a trusted network. The device registry and server flags are
+shared with Bambu printers.
+
+Installing the first CC2 nozzle variant enables the model's bundled material list. For an
+existing installation, enable the desired ECC2 materials in the filament catalog. Check the
+selected preset in Prepare before slicing. In **Print plate**, choose the matching printer,
+verify the nozzle, choose the actual textured or smooth plate and review leveling and timelapse.
+The first number of each Canvas assignment is the unit, the second is its tray. Each tool
+needs a separate tray with the sliced material type. Check any color differences. For a
+single material without reported trays, explicitly confirm the external spool.
+
+**Upload only** transfers G-code to the printer. **Start print** asks for confirmation,
+uploads the reviewed slice and requests fresh machine and Canvas reports before sending the
+start command. If the inventory no longer matches, the uploaded file can remain on the
+printer. Check the physical printer for actual tray selection and print status.
+
+**Device** shows temperatures, fan speeds, active and loaded Canvas trays, and print
+progress. Open the MJPEG camera on demand. Controls include pause, resume, stop, speed,
+heating, fans, light, homing, jogging, leveling, vibration calibration and automatic refill.
+Select a Canvas tray to load, unload or update its material. **Storage** lists internal
+and USB files, supports confirmed G-code deletion while idle and shows print history.
+These controls use the CC2 LAN protocol. Firmware support and the physical behavior of
+tray mapping still need verification on a printer.
+
+### Elegoo Cloud preview
+
+With printer management enabled (`--bambu-printers` or `--bambu-controls`), open
+**Device → + (Add printer) → Connection method → Elegoo Cloud** in any browser. Orca uses one Elegoo account for the entire
+installation. Every browser with access to Orca can read the printer list, browse
+filenames or disconnect that account. Only expose the server on a trusted network.
+
+For initial sign-in or an expired session, use the helper on your computer. Elegoo's
+[slicer sign-in flow](https://github.com/0xpraet0rian/orca-elegoo-cc2-cloud/blob/main/docs/PROTOCOL.md)
+requires a desktop browser interface. From this checkout with Node 22.12 or later,
+run these commands using your own trusted HTTPS server URL or HTTP on localhost.
+
+```sh
+cd webui/client
+npm ci
+npx playwright install chromium
+npm run elegoo -- https://your-orca-server.example/
+```
+
+In the window that opens, select **+ (Add printer) → Elegoo Cloud → Sign in with Elegoo**. Enter your
+credentials only in the separate Elegoo window. Closing that window cancels sign-in.
+The helper sends the resulting session directly to your chosen Orca server. Once your
+printer list loads you can close the helper. In an ordinary browser, open **Device →
++ (Add printer) → Elegoo Cloud**, choose a printer paired through Matrix and select **Browse files**.
+
+Orca validates the session against Matrix and saves access and refresh tokens in
+`elegoo/session.json` under the server data directory. This file is unencrypted.
+Orca restricts it to the owner on POSIX. Protect the data directory and backups.
+Orca attempts to refresh an expired token on demand when a refresh token is available.
+**Disconnect** removes the saved session across browsers without revoking other
+Elegoo clients. Previously loaded printer and file names can remain in job history.
+
+The preview covers read-only account operations. Live sign-in, social login, firmware
+compatibility and simultaneous Matrix operation remain unverified. Cloud control,
+camera and print submission are unavailable.
+
+### Connect Klipper through Moonraker
+
+In **Device**, choose **+** and **Klipper / Moonraker**. Enter the private IPv4 address and
+HTTP port (usually 7125). Supply an API key if Moonraker requires it. Use a trusted network
+because HTTP transmits credentials without encryption. The server checks the connection
+before saving. Saved printers reconnect automatically. No Bambu plugin is involved.
+
+Select a compatible Klipper profile in Prepare. Check the machine geometry, nozzle and material
+before choosing the printer in **Print plate**. Moonraker does not match your slicer profile
+automatically. **Upload only** stores G-code in the gcodes directory. **Start print** requires
+confirmation and an idle printer. Device polls the printer and offers temperature, part fan,
+homing, jog, extrusion, speed, pause, resume and stop controls. Actual limits and available
+commands depend on the Klipper configuration. Testing used a simulated Moonraker service.
+
+In Prepare and Preview, project tabs start at the viewport edge. Collapse the sidebar to give the tabs and plate the full width.
+
+### Dialog windows
+
+Drag the title bar to move a large dialog. Double-click it to maximize or restore the
+window. The down arrow collapses the dialog to its title bar while keeping edits in place.
+Restore or close it to continue working. The workspace stays dimmed and inactive while
+a dialog is open. Small confirmation prompts retain their compact layout.
+
+### Exchange printer and filament profiles
+
+Open the Orca logo menu and choose **File → Import Configs** or open **User presets** in
+the sidebar. Select one or more JSON, ZIP, OrcaSlicer (`.orca_printer`, `.orca_filament`, `.orca_bundle`)
+or Bambu Studio (`.bbscfg`, `.bbsflmt`) files. Existing presets are kept. Files are processed in order. If a file
+fails, earlier imports remain saved. Install parent profiles first.
+
+Save edited presets before choosing **File → Export Preset Bundle**. Search and select
+one printer with optional filament and process presets, or choose a filament bundle and
+check the printer vendor. Use JSON for one preset or ZIP for a mixed selection.
+**Export presets** on the Import tab downloads all saved user presets. System presets,
+custom bed artwork and printer connection credentials are excluded.
+
+### Desktop menus and shortcuts
+
+The Orca logo opens File, Edit, View, Language and Help. In Prepare use Ctrl/Cmd+I to import models
+and Ctrl/Cmd+A to select all. A arranges, Q orients, V toggles printable and D toggles auto drop.
+Select a part and press C to cut, L to paint supports, P for seams, H for fuzzy skin, N for
+color, T for embossing, E for brim ears, U to measure or B for mesh operations. Escape closes
+the active tool. Text fields keep their editing shortcuts.
+
+Use Ctrl/Cmd+C, X and V to copy, cut and paste objects across project tabs in the same
+browser tab. **File → Import ZIP Archive** accepts up to 100 meshes and 256 MB of model
+data. **Help → Troubleshoot Center** shows diagnostics.
+
+Use Y for Assembly to align two parts of one object by their bounding boxes.
+Texture displacement applies one height map to a whole part and bakes the result into
+its mesh. Undo restores the previous geometry.
+
+### Edit plates in Preview
+
+Right-click the active build plate in Prepare or Preview. **Add Primitive** creates a standalone
+object even when the plate is empty. **Add Handy models** loads examples from the desktop
+collection. Model edits return to Prepare and invalidate the affected slice.
+For **Reload All**, select files matching the part names again. For **Replace all with 3D files**,
+choose one file per model part and check the proposed order before confirming. Each successful
+file replacement is a separate undo step.
+
+On supported 256 mm Bambu beds, Prepare and Preview display the selected bed type's
+desktop markings. Use plate settings to change the surface. **Export all sliced file**
+downloads a ZIP with a sliced 3MF for each plate. **Send** and **Send all** open
+upload-only review without starting a print.
+
 ### Monitor a LAN printer
 
 Use `--bambu-monitor /private/printer.json` with the same private file format as
@@ -113,7 +346,7 @@ change and a server restart. On 90 seconds of silence the server reconnects.
 
 Run `python3 webui/tests/project/test_lan_monitor.py` against the built server
 with the OpenSSL CLI available. The tests use a temporary loopback MQTT broker,
-a test certificate and synthetic reports. Physical LAN firmware behavior is unverified.
+a test certificate and synthetic reports. A physical P2S in LAN mode reported temperatures, print progress and a nozzle diameter over direct MQTT. The vendor plugin path still needs physical verification.
 
 ### Monitor a simulation
 
@@ -127,7 +360,7 @@ The synthetic `webui/tests/server/fixtures/bambu/p1p.json` exercises a failure a
 an HMS message. A fixture may specify a three-character `hms_catalog` for descriptions
 from the bundled English catalog. Unknown messages retain their hexadecimal codes.
 These examples are synthetic and do not establish device or firmware compatibility.
-The network plugin panel lists local files only.
+The network plugin inventory lists local files. Installation is offered during printer setup.
 
 ### Check AMS assignments
 
@@ -187,14 +420,14 @@ Slice one plate with a matching printer model. Open **Print plate**, choose **Pr
 and press **Send to printer**. The server generates the reviewed G-code 3MF and uploads it
 under a unique name. No start command is sent. The dialog shows progress, cancellation
 and the final filename. Closing the dialog leaves the job running. An interrupted transfer
-may leave a .part file on the printer. **Print all** does not offer storage upload.
+may leave a .part file on the printer. The standalone storage destination accepts one plate at a time.
 
 In **Device**, choose **Print files** to list .3mf and .gcode files in the storage
 root, or **Timelapses** for .mp4 and .avi names inside the timelapse folder. The
 printer must support FTPS directory listings (NLST). No listing is requested until
 you select a folder. **Refresh** reads it again and the filter searches the loaded
 names locally. Filenames are visible in job results to other connected clients.
-The browser lists names only. Playback, deletion and reprinting are unavailable.
+This standalone storage browser lists names only. Managed printer actions require a saved printer with controls enabled.
 
 The offline archive test uses Python and the OpenSSL CLI to run a temporary loopback FTPS
 receiver and compare the uploaded archive with the downloaded export. Physical printer
@@ -266,7 +499,7 @@ snaps the turn from the start of each drag to 15° by default. Choose Free, 5°,
 30°, 45° or 90°. The absolute and relative fields accept precise angles.
 
 Drag empty space to orbit. Pan and zoom with two fingers or use the four-arrow button
-to pan one-handed. Reset view fits the plates. Prepare and Preview share the camera.
+to pan one-handed. Reset view fits the plates. Prepare and Preview share the camera and draw the printable surface and grid above the vendor bed model.
 
 **Settings** opens on Process in Prepare. Switch to Filament or Printer and back
 without losing your process search. In Preview, Settings opens on Summary with
@@ -287,9 +520,8 @@ started.
 ### Device on touchscreens
 
 Open `/device` for progress, temperatures, printer alerts and reported AMS slots.
-When multiple printers are available, swipe the printer list to switch between
-them. The LAN monitor is read-only. Pause, resume and stop operate on simulation
-data only. Browser notifications require a supported secure context and consent.
+Tap the printer name to switch printers. Saved printers support camera and controls with `--bambu-controls`.
+The standalone LAN monitor is read-only. Browser notifications require a supported secure context and consent.
 
 ## Phone prototypes
 
@@ -357,11 +589,22 @@ are simulated. The prototype never uploads a file, requests a slice or contacts 
 
 ## Preparing and saving projects
 
-**Home** and **Project** list the projects in server memory. Continue one, switch to another
-or start a **New project**. A server restart clears that list. Use **Recovery copies** to
-restore an editable 3MF into a new project without replacing the open one. Check the active
-presets before slicing. Recovery does not resume a print, restore undo history or apply the
-archive's global presets.
+In **Prepare** and **Preview**, use **＋** on the project bar for a new tab. Select a tab to
+switch projects. Each keeps its own model, active plate, printer, process edits, filament
+slots and colours. New projects inherit the current selections. Use **Rename project** or
+double-click the tab title. **×** saves and closes a tab in this browser window. Reopen
+it from **Home** or **Project**, where the latest server saves appear first. **Delete**
+removes the server project for everyone after confirmation.
+
+The server checks for changes every two seconds and saves them under `projects/` in its
+data directory. **Save to server** writes immediately. Keep that directory on a persistent
+volume. **Saved** on the tab bar means the server has a copy. After a restart the server
+reopens saved projects, including unsaved edits to presets. Undo stacks, active jobs and
+cached slices are session-only. Open tabs and the active project are local to the browser
+window. Clients opening the same project share edits, and the installed preset library is shared.
+
+Use **Recovery copies** to restore an editable browser copy into a new project with the
+current printer and presets. Restoring does not resume a print or restore undo history.
 
 After a nonempty project loads or changes, the client waits about two seconds for edits
 to settle and requests a 3MF. **Autosaved** means the browser finished storing it in

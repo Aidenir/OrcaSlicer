@@ -25,11 +25,11 @@ const slots: Slot[] = [
   { slot: 5, type: 'PETG' },
 ];
 
-it('reserves exact colors before choosing the closest loaded spool of the same type', () => {
-  expect(suggest(plan, slots)).toEqual({ 0: 4, 2: 0, 3: 5 });
+it('matches loaded spools by type and color even when the remaining estimate is zero', () => {
+  expect(suggest(plan, slots)).toEqual({ 0: 1, 2: 0, 3: 5 });
 });
 it('leaves incompatible materials unmapped and preserves sparse filament indices', () => {
-  expect(suggest(plan, slots.slice(0, 2))).toEqual({ 2: 0 });
+  expect(suggest(plan, slots.slice(0, 1))).toEqual({ 2: 0 });
 });
 it('allows the same spool on different plates when neither needs both filaments', () => {
   const separate = {

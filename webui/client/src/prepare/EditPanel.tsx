@@ -104,6 +104,17 @@ function Workspace({
   const [engrave, setEngrave] = useState(false);
   const [mode, setMode] = useState<'simplify' | 'repair' | 'union' | 'subtract' | 'intersect'>('simplify');
   const [target, setTarget] = useState(4);
+  const [side, setSide] = useState<-1 | 0 | 1>(1);
+  const [gap, setGap] = useState(0);
+  const [rotation, setRotation] = useState(0);
+  const [resolution, setResolution] = useState(0.5);
+  const [texture, setTexture] = useState<{
+    width: number;
+    height: number;
+    pixels: number[];
+    preview: string;
+  }>();
+  const [reading, setReading] = useState(false);
   const [other, setOther] = useState(volume === 0 ? 1 : 0);
   const pick = useEffectEvent((hit: Hit, select: (radius: number, fill: boolean) => number[]) => {
     const { x, y } = hit.point;
@@ -468,6 +479,137 @@ function Workspace({
             {t('Engrave')}
             <input type="checkbox" checked={engrave} onChange={(e) => setEngrave(e.target.checked)} />
           </label>
+        </>
+      );
+      break;
+    case 'Assembly': {
+      const options = model.volumes
+        .map((part, i) => ({ part, i }))
+        .filter(({ part, i }) => i !== volume && part.type === 'part');
+      const fixed = options.find((o) => o.i === other) ?? options[0];
+      valid = !!fixed;
+      edit = { ...base, action: 'assemble', other: fixed?.i, side, axis, gap };
+      panel = fixed ? (
+        <>
+          <p>{t('Move the selected part relative to a fixed part. Both parts remain editable.')}</p>
+          <label>
+            {t('Fixed part')}
+            <select value={fixed.i} onChange={(e) => setOther(Number(e.target.value))}>
+              {options.map(({ part, i }) => (
+                <option key={i} value={i}>
+                  {part.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t('Alignment')}
+            <select value={side} onChange={(e) => setSide(Number(e.target.value) as -1 | 0 | 1)}>
+              <option value={1}>{t('Positive side')}</option>
+              <option value={-1}>{t('Negative side')}</option>
+              <option value={0}>{t('Center to center')}</option>
+            </select>
+          </label>
+          {side !== 0 && (
+            <>
+              <label>
+                {t('Axis')}
+                <select value={axis} onChange={(e) => setAxis(Number(e.target.value))}>
+                  {['X', 'Y', 'Z'].map((label, i) => (
+                    <option key={i} value={i}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {field('Gap (mm)', gap, setGap, 0, 1000)}
+            </>
+          )}
+          <p>{t('Alignment uses the bounding boxes. Applying it resets variable layer heights.')}</p>
+        </>
+      ) : (
+        <p>{t('Add a second part to this object to use Assembly.')}</p>
+      );
+      break;
+    }
+    case 'Texture':
+      valid = !!texture && !reading;
+      edit = {
+        ...base,
+        action: 'displace',
+        width: texture?.width,
+        height: texture?.height,
+        pixels: texture?.pixels,
+        size,
+        depth: relief,
+        rotation,
+        invert: engrave,
+        resolution,
+      };
+      panel = (
+        <>
+          <p>{t('Apply a repeating height map to the entire part. Brighter pixels raise the surface.')}</p>
+          <label>
+            {t('Height map')}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={reading}
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                setReading(true);
+                setTexture(undefined);
+                setFailure('');
+                try {
+                  const image = await createImageBitmap(file);
+                  try {
+                    const scale = Math.min(1, 512 / Math.max(image.width, image.height));
+                    const canvas = document.createElement('canvas');
+                    const width = (canvas.width = Math.max(1, Math.round(image.width * scale)));
+                    const height = (canvas.height = Math.max(1, Math.round(image.height * scale)));
+                    const context = canvas.getContext('2d')!;
+                    context.fillStyle = 'black';
+                    context.fillRect(0, 0, width, height);
+                    context.drawImage(image, 0, 0, width, height);
+                    const rgba = context.getImageData(0, 0, width, height);
+                    const pixels = [];
+                    for (let i = 0; i < rgba.data.length; i += 4) {
+                      const value = Math.round(
+                        0.2126 * rgba.data[i]! + 0.7152 * rgba.data[i + 1]! + 0.0722 * rgba.data[i + 2]!,
+                      );
+                      pixels.push(value);
+                      rgba.data[i] = rgba.data[i + 1] = rgba.data[i + 2] = value;
+                    }
+                    context.putImageData(rgba, 0, 0);
+                    setTexture({ width, height, pixels, preview: canvas.toDataURL() });
+                  } finally {
+                    image.close();
+                  }
+                } catch {
+                  setFailure(t('Cannot read this image.'));
+                } finally {
+                  setReading(false);
+                }
+              }}
+            />
+          </label>
+          {texture && (
+            <img
+              src={texture.preview}
+              style={{ maxHeight: 100, maxWidth: '100%', filter: engrave ? 'invert(1)' : undefined }}
+              alt={t('Height map')}
+            />
+          )}
+          {field('Depth (mm)', relief, setRelief, 0.01, 5, 0.01)}
+          {field('Tile size (mm)', size, setSize, 0.5, 500)}
+          {field('Rotation (°)', rotation, setRotation, -360, 360, 1)}
+          {field('Refinement (mm)', resolution, setResolution, 0.1, 5)}
+          <label>
+            {t('Invert')}
+            <input type="checkbox" checked={engrave} onChange={(e) => setEngrave(e.target.checked)} />
+          </label>
+          <p>{t('Apply bakes the texture into the mesh. Undo restores the original part.')}</p>
         </>
       );
       break;

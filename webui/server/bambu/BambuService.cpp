@@ -1,8 +1,10 @@
+#include "Centauri.hpp"
 #include "BambuService.hpp"
 #include "events/EventBus.hpp"
 
 #include <fstream>
 #include <map>
+#include <memory>
 #include <set>
 #include <stdexcept>
 
@@ -13,6 +15,22 @@ using nlohmann::json;
 BambuService::BambuService(EventBus& events, const std::filesystem::path& resources)
     : m_events(events), m_resources(resources), m_models(bambu_models(resources))
 {}
+
+std::shared_ptr<BambuService> BambuService::add_printer(const std::string& id, const std::string& transport)
+{
+    auto printer = std::make_shared<BambuService>(m_events, m_resources);
+    printer->m_id = id;
+    printer->m_transport = transport;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_printers.emplace(id, printer);
+    return printer;
+}
+
+void BambuService::remove_printer(const std::string& id)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_printers.erase(id);
+}
 
 void BambuService::add_routes(HttpServer& server)
 {
@@ -50,7 +68,15 @@ void BambuService::add_routes(HttpServer& server)
     });
     server.route("GET", "/api/v1/bambu/devices", [this](const HttpRequest&) {
         std::lock_guard<std::mutex> lock(m_mutex);
-        return HttpResponse::json(200, (m_device.is_null() ? json::array() : json::array({m_device})).dump());
+        auto devices = json::array();
+        if (!m_device.is_null())
+            devices.push_back(m_device);
+        for (const auto& [id, printer] : m_printers) {
+            std::lock_guard<std::mutex> guard(printer->m_mutex);
+            if (!printer->m_device.is_null())
+                devices.push_back(printer->m_device);
+        }
+        return HttpResponse::json(200, devices.dump());
     });
 }
 
@@ -68,7 +94,7 @@ static json print_options(const json& profile)
     };
     const int flow = !print.value("support_flow_calibration", false) ? 0 :
                      print.value("support_auto_flow_calibration", false) ? 2 : 1;
-    return {{"bed_leveling", modes(print.value("support_bed_leveling", 0))},
+    return {{"vibration", true}, {"bed_leveling", modes(print.value("support_bed_leveling", 0))},
             {"flow_calibration", modes(flow)}, {"timelapse", print.value("support_timelapse", false)}};
 }
 
@@ -100,24 +126,29 @@ static json rehearsal_params(const json& supported, const json& options)
 json BambuService::check_mapping(const json& plan, const json& request)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    auto printer = m_printers.find(request.at("device").get<std::string>());
+    if (printer != m_printers.end())
+        return printer->second->check_mapping(plan, request);
     if (m_device.is_null() || request.at("device") != m_device.at("id") ||
         plan.at("model_id") != m_device.at("model_id"))
         throw std::invalid_argument("Select the matching printer profile and slice again.");
     const auto& state = m_device.at("state");
     if (!m_device.at("simulated").get<bool>() && state.value("connection", "") != "online")
         throw std::invalid_argument("Wait for a current printer report before checking the AMS.");
-    if (!state.contains("slots") || state.at("slots") != request.at("slots"))
+    const bool external = request.value("external", false);
+    if (!external && (!state.contains("slots") || state.at("slots") != request.at("slots")))
         throw std::invalid_argument("The AMS inventory changed. Review the slots again.");
     const auto& mapping = request.at("mapping");
     if (!mapping.is_object() || plan.at("items").empty())
         throw std::invalid_argument("No filament mapping to check.");
 
     std::map<int, std::string> loaded;
-    for (const auto& slot : state.at("slots"))
-        if (slot.value("remaining", 100) != 0)
-            loaded.emplace(slot.at("slot").get<int>(), slot.at("type").get<std::string>());
+    for (const auto& slot : state.value("slots", json::array()))
+        loaded.emplace(slot.at("slot").get<int>(), slot.at("type").get<std::string>());
 
     auto params = rehearsal_params(m_device.at("print_options"), request.value("options", json::object()));
+    if (request.value("options", json::object()).value("vibration", false))
+        params["task_vibration_cali"] = true;
     auto plates = json::array();
     for (const auto& item : plan.at("items")) {
         if (item.contains("issue") || !item.contains("materials") || item.at("materials").empty())
@@ -125,10 +156,14 @@ json BambuService::check_mapping(const json& plan, const json& request)
         if (state.contains("nozzle_diameter") && item.contains("nozzle_diameters") &&
             item.at("nozzle_diameters").size() == 1 && item.at("nozzle_diameters")[0] != state.at("nozzle_diameter"))
             throw std::invalid_argument("Nozzle diameter differs from the sliced profile. Check the nozzle and slice again.");
+        if (external && item.at("materials").size() != 1)
+            throw std::invalid_argument("External spool printing requires one material.");
+        params["task_use_ams"] = !external;
         std::set<int> used;
         std::vector<int> slots;
         for (const auto& material : item.at("materials")) {
             const auto filament = material.at("filament").get<size_t>();
+            if (external) break;
             const auto key = std::to_string(filament);
             if (!mapping.contains(key) || !mapping.at(key).is_number_integer() ||
                 mapping.at(key) < 0 || mapping.at(key) > 1015)
@@ -191,8 +226,9 @@ void BambuService::load_replay(const std::filesystem::path& file)
         throw std::invalid_argument("Expected a known model_id and a non-empty reports array.");
     const auto messages = hms_messages(m_resources, fixture.value("hms_catalog", std::string()));
     json frames = json::array();
+    AmsInventory inventory;
     for (const auto& report : fixture.at("reports")) {
-        auto patch = bambu_status_patch(report);
+        auto patch = bambu_status_patch(report, &inventory);
         if (patch.empty())
             throw std::invalid_argument("Expected print.push_status with recognized fields.");
         describe_alerts(patch, messages);
@@ -211,12 +247,47 @@ void BambuService::load_replay(const std::filesystem::path& file)
 void BambuService::configure_lan(const std::string& model, const std::string& name, const std::string& catalog)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (((m_transport == "centauri" && model == centauri_model) || (m_transport == "moonraker" && model == "moonraker")) && m_device.is_null()) {
+        m_device = {{"id", m_id}, {"simulated", false}, {"model_id", model}, {"name", name}, {"transport", m_transport},
+                    {"state", {{"connection", "connecting"}}}, {"revision", 0}};
+        return;
+    }
     if (!m_models.contains(model) || !m_device.is_null())
         throw std::invalid_argument("Expected one known LAN printer.");
     m_messages = hms_messages(m_resources, catalog);
-    m_device = {{"id", "lan"}, {"simulated", false}, {"model_id", model}, {"name", name},
+    m_device = {{"id", m_id}, {"simulated", false}, {"model_id", model}, {"name", name},
                 {"print_options", print_options(m_models.at(model))},
                 {"state", {{"connection", "connecting"}}}, {"revision", 0}};
+    if (!m_transport.empty())
+        m_device["transport"] = m_transport;
+}
+
+json BambuService::snapshot()
+{
+    std::lock_guard lock(m_mutex);
+    return m_device;
+}
+
+void BambuService::enable_controls(bool camera)
+{
+    std::lock_guard lock(m_mutex);
+    if (m_transport == "centauri" || m_transport == "moonraker") {
+        const bool cc = m_transport == "centauri";
+        m_device["controls"] = {{"camera", cc && camera}, {"bed", 110}, {"nozzle", cc ? 300 : 260},
+            {"aux", cc}, {"exhaust", cc}, {"core_xy", true}, {"chamber", cc ? 60 : 0}};
+        m_device["can_submit"] = true;
+        return;
+    }
+    const auto& profile = m_models.at(m_device.at("model_id").get<std::string>()).at("00.00.00.00");
+    const auto& print = profile.at("print");
+    auto limit = [&](const char* key) {
+        const auto range = print.value(key, json::array());
+        return range.is_array() && range.size() == 2 && range[1].is_number() ? range[1].get<int>() : 0;
+    };
+    m_device["controls"] = {{"camera", camera && print.contains("ipcam")}, {"bed", limit("bed_temp_range")},
+        {"nozzle", limit("nozzle_temp_range")}, {"aux", print.value("support_aux_fan", false)},
+        {"exhaust", print.value("support_chamber_fan", false)}, {"core_xy", profile.value("printer_arch", "") == "core_xy"},
+        {"chamber", print.value("support_chamber_temp_edit", false) ? limit("support_chamber_temp_edit_range") : 0}};
 }
 
 void BambuService::connection(const std::string& status)
@@ -228,14 +299,46 @@ void BambuService::connection(const std::string& status)
 
 bool BambuService::receive_report(const json& report)
 {
-    auto patch = bambu_status_patch(report);
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto patch = bambu_status_patch(report, &m_ams);
+    if (m_transport == "centauri" && report.contains("telemetry"))
+        patch.update(report.at("telemetry"));
     if (patch.empty())
         return false;
-    std::lock_guard<std::mutex> lock(m_mutex);
     describe_alerts(patch, m_messages);
     patch["connection"] = "online";
     publish(patch);
     return true;
+}
+
+// Retain only references to server slices, never printer credentials or file contents.
+void BambuService::remember(const std::string& project, const json& plan, const std::string& name)
+{
+    std::lock_guard lock(m_mutex);
+    auto uploads = m_device.at("state").value("uploads", json::array());
+    if (uploads.size() >= 32) uploads.erase(uploads.begin());
+    const auto& item = plan.at("items").at(0);
+    uploads.push_back({{"project", project}, {"plate", plan.at("plate")}, {"name", name},
+                       {"slice", item.at("slice_id")}, {"thumbnail", item.value("has_thumbnail", false)}});
+    publish({{"uploads", uploads}});
+}
+
+void BambuService::canvas(const json& info)
+{
+    auto trays = json::array();
+    for (const auto& unit : info.at("canvas_list")) {
+        if (unit.value("connected", 0) != 1) continue;
+        for (const auto& tray : unit.at("tray_list")) {
+            const int status = tray.value("status", 0);
+            const int id = unit.at("canvas_id").get<int>(), slot = tray.at("tray_id").get<int>();
+            if ((status != 1 && status != 2) || id < 0 || id >= 8 || slot < 0 || slot >= 4 || trays.size() >= 32) continue;
+            trays.push_back({{"unit", id}, {"tray", slot}, {"loaded", status == 2},
+                {"active", id == info.value("active_canvas_id", -1) && slot == info.value("active_tray_id", -1)},
+                {"type", tray.value("filament_type", "").substr(0, 40)}, {"color", tray.value("filament_color", "").substr(0, 10)}});
+        }
+    }
+    std::lock_guard lock(m_mutex);
+    publish({{"canvas", trays}, {"auto_refill", info.value("auto_refill", false)}});
 }
 
 bool BambuService::advance()
@@ -257,8 +360,10 @@ void BambuService::publish(const json& patch, bool replace)
             diff[field.key()] = field.value();
     if (diff.empty() && !replace)
         return;
-    if (replace)
+    if (replace) {
+        m_ams = {};
         state.clear();
+    }
     state.update(diff);
     const auto revision = m_device.at("revision").get<size_t>() + 1;
     m_device["revision"] = revision;

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -143,7 +144,25 @@ public:
     // POST /api/v1/presets/{type}/delete, GET /api/v1/printers/cover/{vendor}/{model}.
     void add_routes(HttpServer& server);
 
+    // Projects share the installed library, but each has its own selected and edited presets.
+    void track(const std::string& id, const std::string& source = {}, nlohmann::json saved = nullptr);
+    void forget(const std::string& id);
+    nlohmann::json workspace(const std::string& id) const;
+    uint64_t generation(const std::string& id) const;
+    DynamicPrintConfig project_config(const std::string& id, std::string* printer_type = nullptr);
+    nlohmann::json project_state(const std::string& id);
+
 private:
+    bool used_elsewhere(const std::string& type, const std::string& name) const;
+    nlohmann::json capture() const;
+    void activate(const std::string& id);
+    void restore(const nlohmann::json& data);
+    struct Workspace {
+        nlohmann::json data;
+        uint64_t version = 0;
+    };
+    std::map<std::string, Workspace> m_workspaces;
+    std::string m_active;
     bool           reload(std::string& error);
     void           save_selections();
     const PresetBundle& catalog_bundle() const;
@@ -155,7 +174,7 @@ private:
     EventBus*                             m_events;
     size_t m_filament_slot = 0;
     std::atomic<uint64_t>                 m_generation{0};
-    mutable std::mutex                    m_mutex;
+    mutable std::recursive_mutex          m_mutex;
     std::unique_ptr<AppConfig>            m_app_config;
     std::unique_ptr<PresetBundle>         m_bundle;
     mutable std::unique_ptr<PresetBundle> m_catalog; // the vendor profiles of the resources, loaded when first asked for

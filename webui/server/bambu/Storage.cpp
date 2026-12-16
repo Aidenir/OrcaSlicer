@@ -32,7 +32,7 @@ BambuLanConfig::BambuLanConfig(const std::filesystem::path& file)
     const auto port = config.value("port", nlohmann::json(990));
     if (!port.is_number_integer() || port < 1 || port > 65535 || m_name.empty() || m_name.size() > 80 ||
         m_serial.empty() || m_serial.size() > 63 || m_serial.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") != std::string::npos ||
-        m_code.empty() || m_code.find_first_of("\r\n\0", 0, 3) != std::string::npos)
+        (m_code.empty() && m_model != "moonraker") || m_code.find_first_of("\r\n\0", 0, 3) != std::string::npos)
         throw std::invalid_argument("Invalid storage configuration.");
     m_port = port.get<int>();
     const auto mqtt_port = config.value("mqtt_port", nlohmann::json(8883));
@@ -147,6 +147,37 @@ static size_t read_listing(char* data, size_t size, size_t count, void* opaque) 
     } catch (...) {
         return 0;
     }
+}
+
+std::string BambuStorage::file(bool timelapse, const std::string& name, bool remove, JobContext& ctx) const
+{
+    const auto files = list(timelapse, ctx);
+    if (!std::binary_search(files.begin(), files.end(), name))
+        throw std::invalid_argument("File no longer available.");
+    std::string folder = timelapse ? "timelapse/" : "";
+    if (remove) {
+        std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> commands(
+            curl_slist_append(nullptr, ("DELE " + folder + name).c_str()), curl_slist_free_all);
+        if (!commands) throw std::bad_alloc();
+        transfer("", ctx, [&](auto set) {
+            set(CURLOPT_NOBODY, 1L);
+            set(CURLOPT_QUOTE, commands.get());
+        });
+        return {};
+    }
+    std::string data;
+    std::unique_ptr<char, decltype(&curl_free)> escaped(curl_easy_escape(nullptr, name.c_str(), 0), curl_free);
+    if (!escaped) throw std::bad_alloc();
+    transfer(folder + escaped.get(), ctx, [&](auto set) {
+        set(CURLOPT_WRITEDATA, &data);
+        set(CURLOPT_WRITEFUNCTION, +[](char* ptr, size_t size, size_t count, void* output) -> size_t {
+            auto& out = *static_cast<std::string*>(output);
+            if (out.size() + size * count > 256u * 1024 * 1024) return 0;
+            try { out.append(ptr, size * count); } catch (...) { return 0; }
+            return size * count;
+        });
+    });
+    return data;
 }
 
 std::vector<std::string> BambuStorage::list(bool timelapse, JobContext& ctx) const

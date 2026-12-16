@@ -478,6 +478,11 @@ static void apply_object_instance_transfrom_to_all_volumes(ModelObject* model_ob
 }
 
 // ObjectList::load_generic_subobject(), for a part or modifier of the object.
+TriangleMesh primitive_mesh(const std::string& shape, const std::vector<double>& size)
+{
+    return create_mesh(shape, size, BoundingBoxf3{});
+}
+
 ModelVolume* add_primitive(ModelObject& model_object, size_t instance_idx, ModelVolumeType type, const std::string& type_name,
                            const std::vector<double>& size, const std::string& name)
 {

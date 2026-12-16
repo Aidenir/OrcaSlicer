@@ -245,6 +245,8 @@ enum class OpResult {
     Ask,       // the op needs an answer to the question in `error` first; nothing changed
 };
 
+OpResult paste_objects(const Model& clipboard, Model& model, int plates, int plate, const DynamicPrintConfig& config,
+                       std::string& error);
 OpResult advanced_edit(const AdvancedEdit&, Model&, const DynamicPrintConfig&, int filaments, std::string&);
 nlohmann::json painting(const ModelVolume&);
 

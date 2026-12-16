@@ -20,7 +20,9 @@ def make_tls_context(directory):
 
 
 class FakeStorage:
-    def __init__(self, directory):
+    def __init__(self, directory, connections=3):
+        self.connections = connections
+        self.deleted = []
         self.tls, ca = make_tls_context(directory)
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.listener.settimeout(45)
@@ -36,7 +38,7 @@ class FakeStorage:
     def run(self):
         try:
             with self.listener:
-                for _ in range(3):
+                for _ in range(self.connections):
                     sock, _ = self.listener.accept()
                     sock.settimeout(10)
                     with self.tls.wrap_socket(sock, server_side=True) as control, control.makefile("rb") as stream:
@@ -77,6 +79,18 @@ class FakeStorage:
                         channel.sendall(("\r\n".join(names) + "\r\n").encode())
                         channel.unwrap().close()
                     reply("226 Complete")
+                elif cmd == "SIZE demo.gcode" and authenticated:
+                    reply("213 4")
+                elif cmd == "RETR demo.gcode" and authenticated and private:
+                    reply("150 Transfer")
+                    sock, _ = data.accept()
+                    with self.tls.wrap_socket(sock, server_side=True) as channel:
+                        channel.sendall(b"G28\n")
+                        channel.unwrap().close()
+                    reply("226 Complete")
+                elif cmd == "DELE demo.gcode" and authenticated and private:
+                    self.deleted.append(cmd[5:])
+                    reply("250 Deleted")
                 elif cmd.startswith("STOR ") and authenticated and private and cmd.endswith(".part"):
                     temp = cmd[5:]
                     reply("150 Transfer")

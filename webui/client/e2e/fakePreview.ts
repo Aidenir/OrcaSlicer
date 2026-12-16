@@ -13,7 +13,7 @@ export const CUBE_TOOLPATHS = gunzipSync(
 
 const preset = (name: string) => ({ name, label: name, vendor: 'Custom Printer', kind: 'system' });
 
-const PRESETS = {
+export const PRESETS = {
   printer: { ...KLIPPER_CARD, selected: 'MyKlipper 0.4 nozzle', presets: [preset('MyKlipper 0.4 nozzle')] },
   print: {
     dirty: false,

@@ -1,3 +1,6 @@
+import { ProjectTabs } from '../app/ProjectTabs';
+import { FilamentCatalog } from './FilamentCatalog';
+import { PlateMenu } from './PlateMenu';
 import { useEffect, useState, useMemo } from 'react';
 
 import { usePresets, useFilamentCount } from '../api/presets';
@@ -5,6 +8,7 @@ import { openProject, useProject } from '../api/projects';
 import { useT } from '../i18n/store';
 import { PreviewArea } from '../preview/PreviewArea';
 import { Icon } from '../ui/Icon';
+import { FilamentAssignments } from './FilamentAssignments';
 import { PlateArea } from './PlateArea';
 import { PresetArchiveDialog } from './PresetArchiveDialog';
 import { PresetCombo } from './PresetCombo';
@@ -26,6 +30,8 @@ import './prepare.css';
 export function PreparePage({ preview = false }: { preview?: boolean }) {
   const { t } = useT();
   const presets = usePresets();
+  const [assign, setAssign] = useState<number>();
+  const [catalog, setCatalog] = useState(false);
   const [filamentSettings, setFilamentSettings] = useState(false);
   const [setup, setSetup] = useState(false);
   const [archive, setArchive] = useState(false);
@@ -141,6 +147,15 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
             <span>{t('Filament')}</span>
             <button
               type="button"
+              className="sidebar-title-button sync-ams"
+              disabled={!count || busy}
+              title={t('Filament assignments')}
+              onClick={() => setAssign(0)}
+            >
+              AMS
+            </button>
+            <button
+              type="button"
               className="sidebar-title-button"
               aria-label={t('Add filament')}
               title={t('Add filament')}
@@ -165,6 +180,13 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
               −
             </button>
           </header>
+          {assign !== undefined && state && (
+            <FilamentAssignments
+              filament={state.filament}
+              initial={assign}
+              onClose={() => setAssign(undefined)}
+            />
+          )}
           {resize.error && (
             <p role="alert" className="sidebar-error">
               {resize.error.message}
@@ -172,23 +194,25 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
           )}
           {state?.filament.selected.map((name, slot) => (
             <div className="preset-row" key={slot}>
+              <button
+                type="button"
+                className="filament-swatch"
+                disabled={busy}
+                style={{ background: state.filament.colors[slot] }}
+                aria-label={t('Filament %d colour', slot + 1)}
+                onClick={() => setAssign(slot)}
+              >
+                {slot + 1}
+              </button>
               <PresetCombo
                 label={`${t('Filament')} ${slot + 1}`}
                 className="filament-combo"
+                actions={[{ label: t('Add/Remove filament'), onSelect: () => setCatalog(true) }]}
                 presets={state.filament.presets}
                 selected={name}
                 dirty={name === filament?.selected && state.filament.dirty}
                 disabled={busy}
                 byVendor
-                before={
-                  <span
-                    className="filament-swatch"
-                    style={{ background: state.filament.colors[slot] || 'transparent' }}
-                    aria-hidden="true"
-                  >
-                    {slot + 1}
-                  </span>
-                }
                 onSelect={(next) => select.selectPreset(next, slot)}
               />
               <button
@@ -229,25 +253,35 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
         <SlicedInfo showEmpty={compact && section === 'Summary'} />
       </aside>
 
-      {state && preview ? (
-        <PreviewArea
-          bed={bed!}
-          colors={state.filament.colors}
-          sidebar={sidebar}
-          onToggleSidebar={() => setSidebar((s) => !s)}
+      {state && <PlateMenu bed={bed!} preview={preview} />}
+      <div className="viewport-column">
+        <ProjectTabs />
+        {state && preview ? (
+          <PreviewArea
+            bed={bed!}
+            colors={state.filament.colors}
+            sidebar={sidebar}
+            onToggleSidebar={() => setSidebar((s) => !s)}
+          />
+        ) : state ? (
+          <PlateArea
+            bed={bed!}
+            colors={state.filament.colors}
+            filaments={filamentNames}
+            sidebar={sidebar}
+            onToggleSidebar={() => setSidebar((s) => !s)}
+          />
+        ) : (
+          <div className="plate-area" />
+        )}
+      </div>
+      {catalog && state && (
+        <FilamentCatalog
+          printer={state.printer.selected}
+          selected={state.filament.selected}
+          onClose={() => setCatalog(false)}
         />
-      ) : state ? (
-        <PlateArea
-          bed={bed!}
-          colors={state.filament.colors}
-          filaments={filamentNames}
-          sidebar={sidebar}
-          onToggleSidebar={() => setSidebar((s) => !s)}
-        />
-      ) : (
-        <div className="plate-area" />
       )}
-
       {archive && <PresetArchiveDialog onClose={() => setArchive(false)} />}
       {setup && state && <SetupWizard state={state} onClose={() => setSetup(false)} />}
       <PrinterDialog open={printerDialog} onClose={() => setPrinterDialog(false)} />

@@ -1,5 +1,6 @@
 """Loopback MQTT 3.1.1 over TLS, with the real orca-server and synthetic P2S reports."""
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -8,12 +9,13 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from fake_ftps import make_tls_context
+from fake_ftps import FakeStorage, make_tls_context
 
 ROOT = Path(__file__).resolve().parents[3]
 SERVER = os.environ.get("ORCA_SERVER_BIN", ROOT / "build-webui/webui/server/orca-server")
@@ -43,22 +45,40 @@ def publish(sock, topic, report):
 
 
 class LanMonitor(unittest.TestCase):
-    def start(self, serial="093TESTP2S"):
+    def start(self, serial="093TESTP2S", managed=False, storage=False, moon_port=None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.tls, ca = make_tls_context(tmp.name)
+        if storage:
+            self.storage = FakeStorage(tmp.name, connections=6)
+            self.addCleanup(self.storage.listener.close)
+            self.tls, ca = self.storage.tls, self.storage.config["ca_file"]
+        else:
+            self.tls, ca = make_tls_context(tmp.name)
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(self.listener.close)
         self.listener.settimeout(12)
         cfg = Path(tmp.name) / "monitor.json"
         cfg.touch(mode=0o600)
         cfg.write_text(json.dumps(dict(ip="127.0.0.1", mqtt_port=self.listener.getsockname()[1],
+                                       port=self.storage.config["port"] if storage else 990,
                                        serial=serial, name="Studio P2S", model_id="N7",
                                        access_code="testonly", ca_file=ca)))
+        flags = ["--bambu-monitor", cfg]
+        if managed:
+            # Provision a loopback-only fixture exactly as the registry restores it.
+            folder = Path(tmp.name) / "lan-printers" / "printer-fixture"
+            folder.mkdir(parents=True)
+            record = folder / "printer.json"
+            record.touch(mode=0o600)
+            settings = dict(json.loads(cfg.read_text()), transport="direct", ca_file=str(Path(tmp.name) / ca))
+            if moon_port:
+                settings.update(model_id="moonraker", transport="moonraker", port=moon_port)
+            record.write_text(json.dumps(settings))
+            flags = ["--bambu-controls"]
         log = Path(tmp.name) / "monitor.log"
         with log.open("wb") as stream:
             proc = subprocess.Popen([SERVER, "--resources", ROOT / "resources", "--listen",
-                                     "127.0.0.1:0", "--datadir", tmp.name, "--bambu-monitor", cfg],
+                                     "127.0.0.1:0", "--datadir", tmp.name, *flags],
                                     stdout=stream, stderr=subprocess.STDOUT)
         self.addCleanup(proc.wait, timeout=5)
         self.addCleanup(proc.terminate)
@@ -135,6 +155,100 @@ class LanMonitor(unittest.TestCase):
         control = self.connect()
         publish(control, TOPIC, reports[-1])
         self.assertNotIn("slots", self.wait_for("online", 100)["state"])
+
+    def test_managed_commands_are_bounded_and_revision_checked(self):
+        self.start(managed=True)
+        control = self.connect()
+        publish(control, TOPIC, {"print": {"command": "push_status", "gcode_state": "IDLE",
+                                          "bed_temper": 21, "nozzle_diameter": "0.4"}})
+        device = self.wait_for("online")
+        self.assertEqual(device["controls"]["bed"], 110)
+        self.assertNotIn("testonly", json.dumps(device))
+
+        def command(action, value, revision=device["revision"]):
+            body = json.dumps(dict(action=action, value=value, revision=revision)).encode()
+            request = Request(self.base + "printers/printer-fixture/command", data=body,
+                              headers={"Content-Type": "application/json"})
+            with urlopen(request, timeout=6) as result:
+                return json.load(result)
+
+        for action, value in [("bed", 111), ("nozzle", 301), ("X", 0), ("Y", 11), ("resume", 0),
+                              ("part", -1), ("extrude", 0), ("speed", 2), ("gcode_line", "G28")]:
+            with self.assertRaises(HTTPError) as error:
+                command(action, value)
+            self.assertEqual(error.exception.code, 409, action)
+        with self.assertRaises(HTTPError) as missing_inventory:
+            command("load", 1)
+        self.assertEqual(missing_inventory.exception.code, 400)
+        with self.assertRaises(HTTPError):
+            command("lamp", 1, revision=0)
+        self.assertTrue(command("lamp", 1))
+        header, data = packet(control.makefile("rb"))
+        self.assertEqual(header, b"\x30")
+        length = int.from_bytes(data[:2], "big")
+        self.assertEqual(data[2:2 + length], b"device/093TESTP2S/request")
+        self.assertEqual(json.loads(data[2 + length:])["system"]["led_mode"], "on")
+
+    def test_moonraker_status_and_controls(self):
+        requests = []
+
+        class Klipper(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, result):
+                requests.append((self.path, self.headers.get("X-Api-Key")))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({"result": result}).encode())
+
+            def do_GET(self):
+                self.reply({"status": {"webhooks": {"state": "ready"}, "extruder": {"temperature": 42, "target": 0},
+                                       "print_stats": {"state": "printing"}, "display_status": {"progress": .25}}})
+
+            def do_POST(self):
+                self.reply("ok")
+
+        host = HTTPServer(("127.0.0.1", 0), Klipper)
+        self.addCleanup(host.server_close)
+        threading.Thread(target=host.serve_forever, daemon=True).start()
+        self.addCleanup(host.shutdown)
+        self.start(managed=True, moon_port=host.server_port)
+        device = self.wait_for("online", 25, nozzle_temper=42, gcode_state="RUNNING")
+        self.assertFalse(device["controls"]["camera"])
+        for action in ["lamp", "home", "pause"]:
+            data = json.dumps(dict(action=action, revision=device["revision"], value=1)).encode()
+            request = Request(self.base + "printers/printer-fixture/command", data=data,
+                              headers={"Content-Type": "application/json"})
+            if action != "pause":
+                with self.assertRaises(HTTPError):
+                    urlopen(request, timeout=6)
+            else:
+                with urlopen(request, timeout=6) as result:
+                    self.assertTrue(json.load(result))
+        self.assertEqual([path for path, key in requests if "query" not in path], ["/printer/print/pause"])
+        self.assertTrue(all(key == "testonly" for path, key in requests))
+
+    def test_managed_storage(self):
+        self.start(managed=True, storage=True)
+        control = self.connect()
+        publish(control, TOPIC, {"print": {"command": "push_status", "gcode_state": "IDLE"}})
+        self.wait_for("online")
+
+        def files(action, name="demo.gcode"):
+            body = json.dumps(dict(action=action, timelapse=False, name=name)).encode()
+            request = Request(self.base + "printers/printer-fixture/files", data=body,
+                              headers={"Content-Type": "application/json"})
+            with urlopen(request, timeout=8) as response:
+                return response.read() if action == "download" else json.load(response)
+
+        self.assertIn("demo.gcode", files("list"))
+        with self.assertRaises(HTTPError):
+            files("delete", "../demo.gcode")
+        self.assertEqual(files("download"), b"G28\n")
+        self.assertTrue(files("delete"))
+        self.assertEqual(self.storage.deleted, ["demo.gcode"])
+        self.assertIsNone(self.storage.error)
 
     def test_login_refused(self):
         self.start()

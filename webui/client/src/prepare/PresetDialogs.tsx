@@ -1,3 +1,4 @@
+import { WindowTitle } from '../ui/WindowTitle';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import {
@@ -47,9 +48,13 @@ function Modal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <header className="dialog-header">
-        <h2>{title}</h2>
-      </header>
+      {className === 'unsaved-dialog' ? (
+        <WindowTitle title={title} footerClose onClose={onClose} />
+      ) : (
+        <header className="dialog-header">
+          <h2>{title}</h2>
+        </header>
+      )}
       {open && children}
     </dialog>
   );

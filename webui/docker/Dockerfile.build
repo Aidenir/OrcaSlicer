@@ -48,6 +48,7 @@ WORKDIR /src
 COPY webui webui
 COPY localization/i18n localization/i18n
 COPY resources/images resources/images
+COPY resources/handy_models resources/handy_models
 COPY resources/profiles resources/profiles
 COPY resources/fonts resources/fonts
 COPY src/slic3r/GUI src/slic3r/GUI
@@ -58,9 +59,10 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 COPY --from=server /out/packages.txt /tmp/packages.txt
 RUN apt-get update \
-    && xargs -a /tmp/packages.txt apt-get install -y --no-install-recommends ca-certificates \
+    && xargs -a /tmp/packages.txt apt-get install -y --no-install-recommends ca-certificates python3-av python3-pil \
     && rm -rf /var/lib/apt/lists/* /tmp/packages.txt
 COPY --from=server /out/bin/orca-server /opt/orca/bin/orca-server
+COPY webui/server/bambu/camera.py /opt/orca/bin/camera.py
 COPY --from=client /src/webui/client/dist /opt/orca/bin/www
 COPY resources /opt/orca/resources
 VOLUME /data

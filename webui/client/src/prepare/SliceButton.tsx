@@ -61,8 +61,17 @@ export function SliceButtons() {
   };
   const runPrint = () => {
     if (id === undefined) return;
-    if (printMode === 'print_plate' || printMode === 'print_all') {
-      setReview(printMode === 'print_all' ? null : plate);
+    if (printMode === 'export_all_sliced') {
+      archive.mutate({ id, all: true });
+      return;
+    }
+    if (
+      printMode === 'print_plate' ||
+      printMode === 'print_all' ||
+      printMode === 'send' ||
+      printMode === 'send_all'
+    ) {
+      setReview(printMode === 'print_all' || printMode === 'send_all' ? null : plate);
       return;
     }
     if (printMode === 'export_sliced' && result?.slice_id) {
@@ -102,10 +111,10 @@ export function SliceButtons() {
         options={[
           { value: 'print_plate', label: t('Print plate') },
           { value: 'print_all', label: t('Print all') },
-          { value: 'send', label: t('Send'), disabled: true },
-          { value: 'send_all', label: t('Send all'), disabled: true },
+          { value: 'send', label: t('Send') },
+          { value: 'send_all', label: t('Send all') },
           { value: 'export_sliced', label: t('Export plate sliced file') },
-          { value: 'export_all_sliced', label: t('Export all sliced file'), disabled: true },
+          { value: 'export_all_sliced', label: t('Export all sliced file') },
           { value: 'export_gcode', label: t('Export G-code file') },
         ]}
         mode={printMode}
@@ -114,7 +123,7 @@ export function SliceButtons() {
         label={archive.isPending ? t('Exporting sliced file…') : undefined}
         disabled={
           archive.isPending ||
-          (printMode === 'print_all'
+          (printMode === 'print_all' || printMode === 'send_all' || printMode === 'export_all_sliced'
             ? !plates.length || running
             : !printable || (printMode === 'export_sliced' && !result?.slice_id))
         }
@@ -128,7 +137,12 @@ export function SliceButtons() {
         </div>
       )}
       {review !== undefined && id && (
-        <PrintDialog id={id} plate={review} onClose={() => setReview(undefined)} />
+        <PrintDialog
+          sendOnly={printMode === 'send' || printMode === 'send_all'}
+          id={id}
+          plate={review}
+          onClose={() => setReview(undefined)}
+        />
       )}
     </>
   );

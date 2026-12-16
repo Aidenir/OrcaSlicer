@@ -1,4 +1,21 @@
-import { useState, type MouseEvent } from 'react';
+import { Diagnostics } from './Diagnostics';
+import { usePrepareSelection } from '../prepare/selection';
+import { useObjectClipboard } from '../api/projects';
+import { PresetArchiveDialog } from '../prepare/PresetArchiveDialog';
+
+import { useEffect } from 'react';
+import { useMutation, useIsMutating } from '@tanstack/react-query';
+import {
+  createProject,
+  useProject,
+  useCurrentProject,
+  useProjectFile,
+  useUndoRedo,
+  useImportFiles,
+} from '../api/projects';
+import { keys } from '../scene/shortcuts.gen';
+import { MODEL_FILES } from '../prepare/addVolumeMenu';
+import { useState, useRef, type MouseEvent } from 'react';
 
 import { useI18n, useT } from '../i18n/store';
 import { SliceButtons } from '../prepare/SliceButton';
@@ -22,12 +39,118 @@ const TAB_ICONS: Record<TabId, IconName> = {
 /** The logo opens the app's menu, which holds the language, as the desktop's main menu holds it. */
 function AppMenu() {
   const { t } = useT();
+  const project = useProject().data;
+  const { setId, plate } = useCurrentProject();
+  const file = useProjectFile();
+  const models = useImportFiles();
+  const history = useUndoRedo();
+  const clipboard = useObjectClipboard();
+  const selected = usePrepareSelection((s) => s.objects);
+  const [presets, setPresets] = useState<'import' | 'export'>();
+
+  const [diagnostics, setDiagnostics] = useState(false);
+  const open = useRef<HTMLInputElement>(null);
+  const zip = useRef<HTMLInputElement>(null);
+  const add = useRef<HTMLInputElement>(null);
+  const busy = useIsMutating() > 0;
+  const label = useTabLabel();
+  const current = useTab();
+  const make = useMutation({
+    mutationFn: () => createProject(),
+    onSuccess: (next) => {
+      setId(next.id);
+      navigate('prepare');
+    },
+  });
+  const editing = current === 'prepare' && !!project;
+  const actions = (['cut', 'copy', 'paste'] as const).map((action) => ({
+    label: action === 'cut' ? t('Cut') : action === 'copy' ? t('Copy') : t('Paste'),
+    shortcut: keys[action],
+    disabled: busy || !editing || (action === 'paste' ? !clipboard.ready : !selected.size),
+    onSelect: () => clipboard.run(action),
+  }));
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        !editing ||
+        event.altKey ||
+        event.shiftKey ||
+        !(event.ctrlKey || event.metaKey) ||
+        document.querySelector('dialog[open],.edit-panel') ||
+        (event.target instanceof Element &&
+          event.target.closest('input,textarea,select,[contenteditable],[role=menu]'))
+      )
+        return;
+      const item = actions.find((a) => a.shortcut === 'Ctrl+' + event.key.toUpperCase());
+      if (item && !item.disabled) {
+        event.preventDefault();
+        if (!event.repeat) item.onSelect();
+      }
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  });
+  const error = clipboard.mutation.error ?? file.error ?? models.error ?? history.error ?? make.error;
   const languages = useI18n((s) => s.languages);
   const language = useI18n((s) => s.language);
   const setLanguage = useI18n((s) => s.setLanguage);
   const [at, setAt] = useState<{ x: number; y: number }>();
   return (
     <>
+      {presets && (
+        <PresetArchiveDialog exporting={presets === 'export'} onClose={() => setPresets(undefined)} />
+      )}
+      {diagnostics && <Diagnostics onClose={() => setDiagnostics(false)} />}
+      <input
+        hidden
+        ref={open}
+        type="file"
+        accept=".3mf"
+        onChange={(event) => {
+          const selected = event.target.files?.[0];
+          event.target.value = '';
+          if (selected) file.mutate(selected, { onSuccess: () => navigate('prepare') });
+        }}
+      />
+      <input
+        hidden
+        ref={add}
+        type="file"
+        accept={MODEL_FILES + ',.zip'}
+        multiple
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = '';
+          if (files.length) models.mutate({ files, plate }, { onSuccess: () => navigate('prepare') });
+        }}
+      />
+      <input
+        hidden
+        ref={zip}
+        type="file"
+        accept=".zip"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) models.mutate({ files: [file], plate }, { onSuccess: () => navigate('prepare') });
+        }}
+      />
+      {error && (
+        <button
+          role="alert"
+          onClick={() => {
+            clipboard.mutation.reset();
+
+            file.reset();
+            models.reset();
+            history.reset();
+            make.reset();
+          }}
+        >
+          {error.message} ×
+        </button>
+      )}
       <button
         type="button"
         className="topbar-logo"
@@ -47,6 +170,52 @@ function AppMenu() {
           y={at.y}
           label="OrcaSlicer"
           entries={[
+            {
+              label: t('File'),
+              submenu: [
+                { label: t('New project'), disabled: busy, onSelect: () => make.mutate() },
+                { label: t('Open Project'), disabled: busy, onSelect: () => open.current?.click() },
+                { label: t('Import model'), disabled: busy, onSelect: () => add.current?.click() },
+                {
+                  label: t('Save Project'),
+                  disabled: busy || !project?.objects.length,
+                  onSelect: () => project && file.mutate(project),
+                },
+                { label: t('Import ZIP Archive'), disabled: busy, onSelect: () => zip.current?.click() },
+                { label: t('Import Configs'), disabled: busy, onSelect: () => setPresets('import') },
+                {
+                  label: t('Export Preset Bundle'),
+                  disabled: busy,
+                  onSelect: () => setPresets('export'),
+                },
+                { label: t('Recent projects'), onSelect: () => navigate('project') },
+              ],
+            },
+            {
+              label: t('Edit'),
+              submenu: [
+                ...actions,
+                'separator',
+                ...[false, true].map((redo) => ({
+                  label: redo ? t('Redo') : t('Undo'),
+                  shortcut: redo ? keys.redo : keys.undo,
+                  disabled: busy || !project || (redo ? project.redo : project.undo) == null,
+                  onSelect: () => project && history.mutate({ id: project.id, redo }),
+                })),
+              ],
+            },
+            {
+              label: t('View'),
+              submenu: TABS.map((tab) => ({
+                label: label(tab),
+                checked: current === tab,
+                onSelect: () => navigate(tab),
+              })),
+            },
+            {
+              label: t('Help'),
+              submenu: [{ label: t('Troubleshoot Center'), onSelect: () => setDiagnostics(true) }],
+            },
             {
               label: t('Language'),
               disabled: languages.length === 0,

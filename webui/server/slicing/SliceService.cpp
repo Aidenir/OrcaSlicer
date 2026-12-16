@@ -235,8 +235,8 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         Calib_Params calibration;
         if (!m_projects.plate_model(project, plate, model, revision, error, &model_revision, &overrides, &calibration))
             throw std::runtime_error(error);
-        const uint64_t     generation = m_presets.generation();
-        DynamicPrintConfig config     = m_presets.full_config();
+        const uint64_t     generation = m_presets.generation(project);
+        DynamicPrintConfig config     = m_presets.project_config(project);
         config.apply(overrides);
         configure_calibration(calibration, config);
         complete_config(config);
@@ -349,6 +349,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             {"project", project},
             {"plate", plate},
             {"revision", revision},
+            {"bed_type", bed_type_to_gcode_string(print->config().curr_bed_type.value)},
             {"gcode_name", result->gcode_name},
             {"gcode_size", ec ? 0 : gcode_size},
             {"gcode_lines", result->lines_ends.size()},
@@ -385,10 +386,34 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
 
 std::string SliceService::export_archive(const std::string& project, int plate, const std::string& slice)
 {
-    return archive_job(project, plate, slice, false);
+    return archive_job(project, plate, slice, nullptr);
 }
 
-std::string SliceService::archive_job(const std::string& project, int plate, const std::string& slice, bool upload)
+std::string SliceService::submit_gcode(const std::string& project, const json& plan, const std::string& name, Submit submit)
+{
+    const int plate = plan.at("plate").get<int>();
+    const auto source = find(project, plate);
+    if (!source || plan != print_plan(project, plate) || plan.at("items").size() != 1 ||
+        plan.at("items").at(0).at("slice_id") != source->summary.at("slice_id"))
+        throw std::invalid_argument("Review a current single-plate slice.");
+    return m_jobs.start("print", {{"project", project}, {"plate", plate}},
+        [this, source, submit, project, plate, plan, name](JobContext& ctx) {
+            ctx.throw_if_cancelled();
+            if (plan != print_plan(project, plate))
+                throw std::invalid_argument("The slice has changed.");
+            submit(source->gcode_path, ctx);
+            return json{{"name", name}};
+        });
+}
+
+std::string SliceService::submit_archive(const std::string& project, int plate, const std::string& slice,
+                                         std::shared_ptr<const BambuStorage> target, Submit submit)
+{
+    return archive_job(project, plate, slice, std::move(target), std::move(submit));
+}
+
+std::string SliceService::archive_job(const std::string& project, int plate, const std::string& slice,
+                                      std::shared_ptr<const BambuStorage> target, Submit submit)
 {
     const auto source = find(project, plate);
     auto current = [this, project, plate, slice] {
@@ -397,8 +422,8 @@ std::string SliceService::archive_job(const std::string& project, int plate, con
     };
     if (!source || source->summary.at("slice_id") != slice || !current())
         throw std::invalid_argument("Slice the plate again before exporting.");
-    return m_jobs.start(upload ? "storage_upload" : "export_3mf", {{"project", project}, {"plate", plate}},
-                        [this, project, plate, source, current, upload](JobContext& ctx) {
+    return m_jobs.start(submit ? "print" : target ? "storage_upload" : "export_3mf", {{"project", project}, {"plate", plate}},
+                        [this, project, plate, source, current, target, submit](JobContext& ctx) {
         std::unique_lock lock(m_slice_mutex);
         ctx.throw_if_cancelled();
         if (!source->archive_ready) {
@@ -409,7 +434,7 @@ std::string SliceService::archive_job(const std::string& project, int plate, con
             Calib_Params calibration;
             if (!m_projects.plate_model(project, plate, model, revision, error, nullptr, &overrides, &calibration))
                 throw std::runtime_error(error);
-            auto config = m_presets.export_config(printer);
+            auto config = m_presets.project_config(project, &printer);
             if (!current())
                 throw std::runtime_error("The slice has changed.");
             config.apply(overrides);
@@ -422,8 +447,14 @@ std::string SliceService::archive_job(const std::string& project, int plate, con
         if (!current())
             throw std::runtime_error("The slice has changed.");
         lock.unlock();
-        if (upload) {
-            const auto name = m_storage->upload(source->gcode_path + ".3mf", plate, ctx);
+        if (target) {
+            const auto name = target->upload(source->gcode_path + ".3mf", plate, ctx);
+            if (submit) {
+                ctx.throw_if_cancelled();
+                if (!current())
+                    throw std::runtime_error("The slice changed during the upload. Printing was not started.");
+                submit(name, ctx);
+            }
             return json{{"name", name}, {"slice_id", source->summary.at("slice_id")}};
         }
         return json{{"name", source->gcode_name + ".3mf"}, {"slice_id", source->summary.at("slice_id")}};
@@ -441,7 +472,7 @@ json SliceService::result(const std::string& project, int plate) const
     // of other plates do not matter, as on the desktop.
     out["stale"] = m_projects.model_revision(project) != std::optional<uint64_t>(result->model_revision) ||
                    m_projects.custom_gcodes(project, plate) != std::optional<CustomGCode::Info>(result->custom_gcodes) ||
-                   m_presets.generation() != result->preset_generation;
+                   m_presets.generation(project) != result->preset_generation;
     return out;
 }
 
@@ -502,11 +533,12 @@ json SliceService::print_plan(const std::string& project, const json& plate) con
             item["weight_g"] = summary["filament_weight_g"];
             item["warnings"] = summary["gcode_warnings"];
             item["materials"] = summary["materials"];
+            item["bed_type"] = summary.at("bed_type");
             item["nozzle_diameters"] = summary["nozzle_diameters"];
         }
         items.push_back(std::move(item));
     }
-    const auto printer = m_presets.state().at("printer");
+    const auto printer = m_presets.project_state(project).at("printer");
     const auto& model = printer.at("model");
     json plan = {{"revision", (*scene)["revision"]}, {"plate", plate}, {"printer", printer.at("selected")},
             {"model_id", model.is_object() ? model.value("device_id", "") : ""},
@@ -613,7 +645,7 @@ void SliceService::add_routes(HttpServer& server)
                 !plan.at("items")[0].contains("slice_id"))
                 throw std::invalid_argument("Review one current plate with a matching storage destination.");
             const auto& item = plan.at("items")[0];
-            const auto job = archive_job(id, item.at("plate").get<int>(), item.at("slice_id").get<std::string>(), true);
+            const auto job = archive_job(id, item.at("plate").get<int>(), item.at("slice_id").get<std::string>(), m_storage);
             return HttpResponse::json(202, json{{"job", job}}.dump());
         } catch (const json::exception&) {
             return HttpResponse::error(400, "bad_request", "Expected a reviewed plate.");

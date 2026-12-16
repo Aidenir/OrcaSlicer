@@ -1,5 +1,7 @@
+#include "Centauri.hpp"
 #include "LanMonitor.hpp"
 #include "BambuService.hpp"
+#include "PluginHost.hpp"
 
 #include <async_mqtt/asio_bind/predefined_layer/mqtts.hpp>
 #include <async_mqtt/asio_bind/client.hpp>
@@ -12,8 +14,8 @@ namespace mqtt = async_mqtt;
 namespace asio = boost::asio;
 using namespace std::chrono_literals;
 
-LanMonitor::LanMonitor(const std::filesystem::path& file, BambuService& service)
-    : BambuLanConfig(file), m_service(service)
+LanMonitor::LanMonitor(const std::filesystem::path& file, BambuService& service, const std::string& transport)
+    : BambuLanConfig(file), m_service(service), m_file(file), m_plugin(transport == "plugin")
 {
     m_service.configure_lan(m_model, m_name, m_serial.substr(0, 3));
     m_worker = std::thread([this] { run(); });
@@ -29,11 +31,12 @@ void LanMonitor::run()
 {
     while (!m_stop) {
         try {
-            if (!session())
+            if (!(m_model == "moonraker" ? moonraker_session() : m_model == centauri_model ? centauri_session() : m_plugin ? monitor_plugin(m_file, m_service, m_stop, control) : session()))
                 return; // A rejected login or subscription needs operator intervention.
         } catch (const std::exception&) {
             // Never forward TLS paths, credentials or raw broker diagnostics to the event bus.
         }
+        control.disconnect();
         if (m_stop)
             break;
         m_service.connection("offline");
@@ -104,8 +107,16 @@ bool LanMonitor::session()
             });
         });
     });
-    while (!m_stop && !io.stopped())
-        io.run_for(200ms);
+    while (!m_stop && !io.stopped()) {
+        io.run_for(100ms);
+        if (!io.stopped()) {
+            if (auto request = control.take())
+                client.async_publish("device/" + m_serial + "/request", request->payload,
+                                     mqtt::qos::at_most_once, [request](auto error, auto) {
+                    request->sent.set_value(!error);
+                });
+        }
+    }
     return retry;
 }
 

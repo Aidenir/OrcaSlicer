@@ -28,7 +28,7 @@ body {
 .topbar {
   display: flex;
   align-items: stretch;
-  height: 36px;
+  height: 42px;
   background: var(--orca-topbar-bg);
   color: var(--orca-topbar-text);
 }
@@ -55,6 +55,9 @@ body {
 }
 
 .topbar-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 0 1 680px;
   display: flex;
   align-items: stretch;
   min-width: 0;
@@ -63,11 +66,11 @@ body {
 /* As the desktop's main tabs: 136 px wide, narrower when the window is, the selected one filled with the Orca colour. */
 .topbar-tab {
   display: flex;
-  flex: 0 1 136px;
+  flex: 1 1 136px;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-width: 0;
+  min-width: max-content;
   white-space: nowrap;
   padding: 0 12px;
   color: inherit;
@@ -316,4 +319,16 @@ body {
 }
 .job-notifications time {
   float: right;
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  .topbar-tab {
+    padding: 0 6px;
+    gap: 5px;
+  }
+}
+@media (min-width: 761px) and (max-width: 950px) and (pointer: fine) {
+  .topbar-tab img {
+    display: none;
+  }
 }

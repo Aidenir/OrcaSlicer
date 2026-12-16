@@ -1,5 +1,5 @@
 import { Projects } from './Projects';
-import { useProject } from '../api/projects';
+import { useCurrentProject, useProject } from '../api/projects';
 import { useAutosave } from '../api/recovery';
 import { useServerEvents } from '../api/serverEvents';
 import { DevicePage } from '../device/DevicePage';
@@ -12,7 +12,9 @@ import { useApplyTheme } from './theme';
 
 export function App() {
   useApplyTheme();
-  useAutosave(useProject().data);
+  const id = useCurrentProject((s) => s.id);
+  const project = useProject().data;
+  useAutosave(project);
   useServerEvents();
   const tab = useTab();
   const label = useTabLabel();
@@ -22,7 +24,7 @@ export function App() {
       <main className="page" data-tab={tab} aria-label={label(tab)}>
         {(tab === 'home' || tab === 'project') && <Projects />}
         {tab === 'device' && <DevicePage />}
-        {(tab === 'prepare' || tab === 'preview') && <PreparePage preview={tab === 'preview'} />}
+        {(tab === 'prepare' || tab === 'preview') && <PreparePage key={id} preview={tab === 'preview'} />}
       </main>
       <StatusBar />
     </div>

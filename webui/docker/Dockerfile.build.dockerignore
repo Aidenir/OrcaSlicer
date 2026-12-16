@@ -4,6 +4,7 @@
 /build
 /build-*
 /build_*
+!/build_linux.sh
 /deps/build
 /deps/DL_CACHE
 /webui/client/dist

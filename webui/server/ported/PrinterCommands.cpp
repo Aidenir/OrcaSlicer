@@ -1,0 +1,504 @@
+#include "bambu/Moonraker.hpp"
+// Ported from src/slic3r/Utils/IPrinterAgent.hpp
+// Ported from src/slic3r/Utils/BBLPrinterAgent.cpp
+// Ported from src/slic3r/GUI/DeviceManager.cpp
+// Ported from src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp
+// Ported from src/slic3r/GUI/DeviceCore/DevFan.cpp
+#include "bambu/PrinterRegistry.hpp"
+#include "bambu/BambuService.hpp"
+#include "bambu/Camera.hpp"
+#include "bambu/Centauri.hpp"
+#include "bambu/Control.hpp"
+#include <boost/filesystem/operations.hpp>
+#include "bambu/LanMonitor.hpp"
+#include "bambu/Storage.hpp"
+#include "events/JobRegistry.hpp"
+#include "http/HttpServer.hpp"
+#include "slicing/SliceService.hpp"
+#include "presets/PresetService.hpp"
+
+#include <functional>
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <nlohmann/json.hpp>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace Slic3r { namespace Web {
+
+namespace {
+using nlohmann::json;
+using namespace std::chrono;
+
+void require(bool ok)
+{
+    if (!ok)
+        throw std::invalid_argument("Check the printer state and settings before sending this command.");
+}
+
+std::string sequence()
+{
+    static std::atomic<unsigned> next{10000};
+    return std::to_string(next++);
+}
+
+// The desktop LAN panel assigns G-code tool numbers, not display order.
+json centauri_start(const json& state, const json& plan, const json& options, const std::string& filename)
+{
+    const auto& item = plan.at("items").at(0);
+    const auto& materials = item.at("materials");
+    const auto& nozzles = item.at("nozzle_diameters");
+    require(plan.at("items").size() == 1 && materials.is_array() && !materials.empty() &&
+            nozzles.size() == 1 && (!state.contains("nozzle_diameter") || state.at("nozzle_diameter") == nozzles.at(0)));
+    const std::string bed = options.at("bed");
+    require(bed == "A" || bed == "B");
+    json config = {{"printer_check", options.at("leveling").get<bool>()}, {"delay_video", options.at("timelapse").get<bool>()},
+                   {"print_layout", bed}, {"bedlevel_force", false}};
+    if (options.at("external").get<bool>()) {
+        require(materials.size() == 1 && options.at("mapping").empty() && state.value("canvas", json::array()).empty());
+    } else {
+        const auto& mapping = options.at("mapping");
+        require(mapping.is_array() && mapping.size() == materials.size());
+        std::set<int> used;
+        auto slots = json::array();
+        for (size_t i = 0; i < materials.size(); ++i) {
+            const auto& pick = mapping.at(i);
+            const auto& material = materials.at(i);
+            require(pick.at("tool") == material.at("filament") && pick.at("unit").is_number_integer() &&
+                    pick.at("tray").is_number_integer());
+            const int unit = pick.at("unit"), tray = pick.at("tray");
+            require(pick.at("unit") == unit && pick.at("tray") == tray && unit >= 0 && unit < 8 && tray >= 0 && tray < 4 && used.insert(4 * unit + tray).second);
+            bool match = false;
+            for (const auto& spool : state.at("canvas"))
+                if (spool.at("unit") == unit && spool.at("tray") == tray && spool.at("color") == pick.at("color") &&
+                    spool.at("type") == material.at("type") && !spool.at("type").get_ref<const std::string&>().empty())
+                    match = true;
+            if (!match) throw std::invalid_argument("Check the Canvas material and tray assignments.");
+            slots.push_back({{"t", material.at("filament")}, {"canvas_id", unit}, {"tray_id", tray}});
+        }
+        config["slot_map"] = std::move(slots);
+    }
+    return {{"method", 1020}, {"params", {{"filename", filename}, {"storage_media", "local"}, {"config", config}}}};
+}
+
+json centauri_library(Control& control, const json& body, bool can_delete)
+{
+    const std::string action = body.at("action");
+    const bool history = action == "history";
+    const std::string medium = body.at("medium");
+    require(medium == "local" || medium == "u-disk");
+    json params = json::object();
+    int method = 1036;
+    if (action == "delete") {
+        const std::string name = body.at("name");
+        require(can_delete && name.size() > 6 && name.size() <= 255 && name.substr(name.size()-6) == ".gcode" &&
+                name.find_first_of("/\\\r\n") == std::string::npos && name.find('\0') == std::string::npos);
+        method = 1047;
+        params = {{"storage_media", medium}, {"file_path", json::array({name})}};
+    } else if (!history) {
+        require(action == "list");
+        int offset = body.value("offset", 0);
+        require(offset >= 0 && offset <= 100000);
+        method = 1044;
+        params = {{"storage_media", medium}, {"offset", offset}, {"limit", 50}};
+    }
+    const auto result = json::parse(control.send(json{{"method", method}, {"params", params}}.dump(), action != "delete"));
+    auto rows = json::array();
+    if (action == "delete") return rows;
+    const auto& list = result.at(history ? "history_task_list" : "file_list");
+    require(list.is_array());
+    for (const auto& row : list) {
+        const std::string name = row.value(history ? "task_name" : "filename", "");
+        if (name.empty() || name.size() > 255) continue;
+        json item = {{"name", name}};
+        for (const auto key : {"size", "task_status", "print_time", "layer"})
+            if (row.contains(key) && row.at(key).is_number()) item[key] = row.at(key);
+        rows.push_back(std::move(item));
+    }
+    return rows;
+}
+
+bool idle(const json& state)
+{
+    const auto status = state.value("gcode_state", "");
+    return (status == "IDLE" || status == "FINISH") && state.value("print_error", 0) == 0;
+}
+
+// Only fixed, typed operations are accepted. Never forward G-code or vendor JSON from HTTP.
+json command(const json& device, const json& body, PresetService& presets)
+{
+    const auto& state = device.at("state");
+    const auto& controls = device.at("controls");
+    require(body.at("revision") == device.at("revision") && state.value("connection", "") == "online");
+    const auto status = state.value("gcode_state", "");
+    const auto action = body.at("action").get<std::string>();
+    const bool running = status == "RUNNING" || status == "PREPARE";
+    const bool cc = device.at("transport") == "centauri";
+    const bool moon = device.at("transport") == "moonraker";
+    auto method = [](int number, json params = json::object()) {
+        return json{{"method", number}, {"params", params}};
+    };
+    json msg{{"sequence_id", sequence()}};
+    if (action == "pause" || action == "resume" || action == "stop") {
+        require(action == "resume" ? status == "PAUSE" && !state.value("local_resume_only", false) :
+                running || (action == "stop" && status == "PAUSE"));
+        if (cc) return method(action == "pause" ? 1021 : action == "resume" ? 1023 : 1022);
+        if (moon) return "/printer/print/" + (action == "stop" ? std::string("cancel") : action);
+        msg.update({{"command", action}, {"param", ""}});
+    } else {
+        const auto value = body.value("value", json(nullptr));
+        const bool has_value = value.is_number_integer() && value >= -10 && value <= 500;
+        const int n = has_value ? value.get<int>() : -1;
+        auto gcode = [&](const std::string& line) {
+            msg["command"] = "gcode_line";
+            msg["param"] = line + "\n";
+        };
+        auto script = [](const std::string& code) { return "/printer/gcode/script?script=" + code; };
+        if (action == "speed") {
+            require(running && n >= 1 && n <= 4);
+            if (cc) return method(1031, {{"mode", n - 1}});
+            if (moon) return script("M220%20S" + std::to_string(n == 1 ? 50 : n == 2 ? 100 : n == 3 ? 125 : 150));
+            msg.update({{"command", "print_speed"}, {"param", std::to_string(n)}});
+            return {{"print", msg}};
+        }
+        if (action == "refill") {
+            require(cc && state.contains("auto_refill") && (n == 0 || n == 1));
+            return method(2004, {{"auto_refill", n == 1}});
+        }
+        if (action == "lamp") {
+            require(!moon);
+            if (cc && (n == 0 || n == 1)) return method(1029, {{"power", n}});
+            require(n == 0 || n == 1);
+            msg.update({{"command", "ledctrl"}, {"led_node", "chamber_light"}, {"led_mode", n ? "on" : "off"},
+                        {"led_on_time", 500}, {"led_off_time", 500}, {"loop_times", 0}, {"interval_time", 0}});
+            return {{"system", msg}};
+        }
+        if (action == "dry" || action == "stop_drying") {
+            // DevFilaSystem::CtrlAmsStartDryingHour. Reuse only settings supplied by this AMS.
+            const bool start = action == "dry";
+            require(state.value("remote_dry", false) && has_value);
+            for (const auto& dryer : state.at("dryers")) {
+                if (dryer.at("id") != n)
+                    continue;
+                if (start)
+                    require(idle(state) && dryer.at("blocked") == false && dryer.at("minutes") == 0 &&
+                            dryer.at("temperature") >= 35 && dryer.at("temperature") <= 65 &&
+                            dryer.at("hours") >= 1 && dryer.at("hours") <= 24 && dryer.at("material") != "");
+                msg.update({{"command", "ams_filament_drying"}, {"ams_id", n}, {"mode", start ? 1 : 0},
+                            {"filament", start ? dryer.at("material") : json("")},
+                            {"temp", start ? dryer.at("temperature") : json(0)},
+                            {"duration", start ? dryer.at("hours") : json(0)}, {"humidity", 0},
+                            {"rotate_tray", false}, {"cooling_temp", start ? 50 : 0}, {"close_power_conflict", false}});
+                return {{"print", msg}};
+            }
+            throw std::invalid_argument("No dryer settings reported for this unit.");
+        }
+        if (action == "part" || action == "aux" || action == "exhaust") {
+            require(n >= 0 && n <= 100 && (action == "part" || controls.value(action, false)));
+            if (cc) return method(1030, {{action == "part" ? "fan" : action == "aux" ? "aux_fan" : "box_fan", (n * 255 + 50) / 100}});
+            if (moon) return script("M106%20S" + std::to_string((n * 255 + 50) / 100));
+            int fan = action == "part" ? 1 : action == "aux" ? 2 : 3;
+            gcode("M106 P" + std::to_string(fan) + " S" + std::to_string((n * 255 + 50) / 100));
+        } else if (action == "bed" || action == "nozzle" || action == "chamber") {
+            const int limit = controls.at(action).get<int>();
+            require(limit > 0 && n >= 0 && n <= limit && (n == 0 || idle(state) || running || status == "PAUSE"));
+            if (cc) return method(1028, {{action == "bed" ? "heater_bed" : action == "nozzle" ? "extruder" : "box", n}});
+            if (moon) return script((action == "bed" ? "M140%20S" : "M104%20S") + std::to_string(n));
+            if (action == "chamber")
+                msg.update({{"command", "set_ctt"}, {"ctt_val", n}});
+            else
+                gcode((action == "bed" ? "M140 S" : "M104 S") + std::to_string(n));
+        } else {
+            require(idle(state));
+            if (cc) {
+                if (action == "home") return method(1026, {{"homed_axes", "xyz"}});
+                if (action == "level" || action == "vibration") return method(action == "level" ? 1032 : 1033);
+                if (action == "X" || action == "Y" || action == "Z") {
+                    require(has_value && (n == 1 || n == -1 || n == 10 || n == -10));
+                    return method(1027, {{"axes", action == "X" ? "x" : action == "Y" ? "y" : "z"}, {"distance", n}});
+                }
+                require((action == "load" || action == "unload" || action == "tray") && n >= 0 && n < 32);
+                for (const auto& spool : state.at("canvas")) {
+                    if (spool.at("unit") != n / 4 || spool.at("tray") != n % 4) continue;
+                    json params = {{"canvas_id", n / 4}, {"tray_id", n % 4}};
+                    if (action != "tray") return method(action == "load" ? 2001 : 2002, params);
+                    const std::string color = body.at("color");
+                    require(color.size() == 7 && color[0] == '#' && color.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos);
+                    const auto settings = presets.state();
+                    for (const auto& preset : settings.at("filament").at("presets")) {
+                        if (preset.at("name") != body.at("preset") || !preset.contains("tray")) continue;
+                        const auto& data = preset.at("tray");
+                        params.update({{"brand", preset.value("vendor", "Generic")}, {"filament_type", data.at("tray_type")},
+                            {"filament_name", preset.at("label")}, {"filament_color", color},
+                            {"filament_min_temp", data.at("nozzle_temp_min")}, {"filament_max_temp", data.at("nozzle_temp_max")}});
+                        return method(2003, params);
+                    }
+                }
+                throw std::invalid_argument("Select a reported Canvas tray and a compatible material.");
+            }
+
+            if (action == "extrude" || action == "retract") {
+                require(state.value("nozzle_temper", 0.0) >= 180);
+                const int length = action == "extrude" ? 10 : -10;
+                if (moon)
+                    return script("SAVE_GCODE_STATE%20NAME=orca_feed%0AM83%0AG1%20E" +
+                        std::to_string(length) + "%20F300%0ARESTORE_GCODE_STATE%20NAME=orca_feed");
+                msg.update({{"command", "set_extrusion_length"}, {"extruder_index", 0}, {"length", length}});
+                return {{"print", msg}};
+            }
+            if (moon) {
+                if (action == "home") return script("G28");
+                require((action == "X" || action == "Y" || action == "Z") &&
+                        (n == 1 || n == 10 || (has_value && (n == -1 || n == -10))));
+                return script("SAVE_GCODE_STATE%20NAME=orca_jog%0AG91%0AG1%20" + action +
+                              std::to_string(n) + "%20F600%0ARESTORE_GCODE_STATE%20NAME=orca_jog");
+            }
+            if (action == "home")
+                gcode("G28");
+            else if (action == "X" || action == "Y" || action == "Z") {
+                require(has_value && (n == 1 || n == -1 || n == 10 || n == -10));
+                const int step = !controls.at("core_xy").get<bool>() && action != "X" ? -n : n;
+                gcode("M211 S\nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG91\nG1 " + action +
+                      std::to_string(step) + " F600\nM1002 pop_ref_mode\nM211 R");
+            } else {
+                const bool load = action == "load";
+                require(load || action == "unload" || action == "tray");
+                bool found = false;
+                for (const auto& slot : state.at("slots"))
+                    if (slot.at("slot") == n)
+                        found = true;
+                require(found && n >= 0 && n < 64);
+                if (action == "tray") {
+                    const auto color = body.at("color").get<std::string>();
+                    require(color.size() == 7 && color[0] == '#' && color.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos);
+                    const auto settings = presets.state();
+                    const auto& list = settings.at("filament").at("presets");
+                    for (const auto& preset : list) {
+                        if (preset.at("name") != body.at("preset") || !preset.contains("tray"))
+                            continue;
+                        msg.update(preset.at("tray"));
+                        msg.update({{"command", "ams_filament_setting"}, {"ams_id", n / 4}, {"slot_id", n % 4},
+                                    {"tray_id", n % 4}, {"tray_color", color.substr(1) + "FF"}});
+                        return {{"print", msg}};
+                    }
+                    throw std::invalid_argument("Choose a filament with AMS settings.");
+                }
+                msg.update({{"command", "ams_change_filament"}, {"ams_id", n / 4}, {"slot_id", load ? n % 4 : 255},
+                            {"target", load ? n : 255}, {"curr_temp", 210}, {"tar_temp", 210}});
+            }
+        }
+    }
+    return {{"print", msg}};
+}
+
+json review(BambuService& printer, const json& plan, const json& body)
+{
+    auto snapshot = printer.snapshot();
+    const auto& state = snapshot.at("state");
+    require(idle(state) && state.value("connection", "") == "online" && !plan.at("plate").is_null() &&
+            plan.at("items").size() == 1 && state.contains("nozzle_diameter") &&
+            plan.at("items").at(0).at("nozzle_diameters").size() == 1);
+    auto options = printer.check_mapping(plan, body).at("plates").at(0);
+    options["bed_type"] = plan.at("items").at(0).at("bed_type");
+    options["vibration_cali"] = options.value("task_vibration_cali", false);
+    return options;
+}
+
+json start_message(const json& options, const std::string& name, const std::string& model)
+{
+    const bool legacy = model == "BL-P001" || model == "BL-P002" || model == "C11" || model == "C12" ||
+                        model == "C13" || model == "N1" || model == "N2S";
+    auto request = options;
+    request.erase("plate");
+    request.erase("plate_index");
+    request.erase("task_use_ams");
+    request["use_ams"] = options.at("task_use_ams");
+    request["bed_leveling"] = options.at("task_bed_leveling");
+    request["flow_cali"] = options.at("task_flow_cali");
+    request["timelapse"] = options.at("task_record_timelapse");
+    request["command"] = "project_file";
+    request["sequence_id"] = sequence();
+    request["param"] = "Metadata/plate_" + std::to_string(options.at("plate_index").get<int>()) + ".gcode";
+    request["url"] = (legacy ? "file:///sdcard/" : "ftp:///") + name;
+    request["subtask_name"] = name;
+    request["project_id"] = "0";
+    request["task_id"] = "0";
+    request["profile_id"] = "0";
+    request["subtask_id"] = "0";
+    return {{"print", request}};
+}
+} // namespace
+
+void PrinterRegistry::add_control_routes(HttpServer& server, SliceService& slicing, PresetService& presets)
+{
+    m_controls = true;
+    for (auto& [id, entry] : m_entries)
+        entry.printer->enable_controls(camera_available());
+
+    server.route("POST", "/api/v1/bambu/printers/{id}/files", [this](const HttpRequest& req) {
+        struct Transfer : JobContext {
+            std::string name = "storage";
+            const std::string& id() const override { return name; }
+            void progress(int, const std::string&) override {}
+            void warning(json) override {}
+            bool cancelled() const override { return false; }
+            void on_cancel(std::function<void()>) override {}
+        } ctx;
+        if (req.content_type != "application/json" || req.body.size() > 2048)
+            return HttpResponse::error(400, "bad_request", "Expected a JSON request.");
+        try {
+            const auto body = json::parse(req.body);
+            const auto action = body.at("action").get<std::string>();
+            const auto timelapse = body.at("timelapse").get<bool>();
+            const auto id = req.params.at("id");
+            std::unique_ptr<BambuStorage> target;
+            {
+                std::lock_guard lock(m_mutex);
+                const auto snapshot = m_entries.at(id).printer->snapshot();
+                require(snapshot.at("transport") == "direct" || snapshot.at("transport") == "plugin");
+                if (action == "delete")
+                    require(idle(snapshot.at("state")) && m_entries.at(id).next_start <= steady_clock::now());
+                target = std::make_unique<BambuStorage>(m_root / id / "printer.json");
+            }
+            if (action == "list")
+                return HttpResponse::json(200, json(target->list(timelapse, ctx)).dump());
+            require(action == "download" || action == "delete");
+            auto data = target->file(timelapse, body.at("name"), action == "delete", ctx);
+            if (action == "delete") return HttpResponse::json(200, "true");
+            return HttpResponse{200, "application/octet-stream", std::move(data), {{"Cache-Control", "no-store"}}};
+        } catch (const std::exception&) {
+            return HttpResponse::error(409, "storage_failed", "Check printer storage, file size and printer activity.");
+        }
+    });
+    auto handle = [this](auto action) {
+        return [this, action](const HttpRequest& req) {
+            // Require a non-simple request so cross-site HTML forms cannot issue commands.
+            if (req.content_type != "application/json" || req.body.size() > 1024 * 1024)
+                return HttpResponse::error(400, "bad_request", "Expected a JSON request.");
+            try {
+                std::lock_guard lock(m_mutex);
+                return action(req);
+            } catch (const json::exception&) {
+                return HttpResponse::error(400, "bad_request", "Check the request and current printer reports.");
+            } catch (const std::invalid_argument& e) {
+                return HttpResponse::error(409, "command_refused", e.what());
+            } catch (const std::exception&) {
+                return HttpResponse::error(503, "unavailable", "Printer service unavailable.");
+            }
+        };
+    };
+    server.route("POST", "/api/v1/centauri/printers/{id}/library", handle([this](const HttpRequest& req) {
+        auto& entry = m_entries.at(req.params.at("id"));
+        const auto device = entry.printer->snapshot();
+        const auto& state = device.at("state");
+        require(device.at("transport") == "centauri" && state.value("connection", "") == "online");
+        return HttpResponse::json(200, centauri_library(entry.monitor->control, json::parse(req.body),
+            device.contains("controls") && idle(state) && entry.next_start <= steady_clock::now()).dump());
+    }));
+    server.route("POST", "/api/v1/bambu/printers/{id}/command", handle([this, &presets](const HttpRequest& req) {
+        auto& entry = m_entries.at(req.params.at("id"));
+        const auto body = json::parse(req.body);
+        const auto device = entry.printer->snapshot();
+        if (entry.next_start > steady_clock::now())
+            require(body.at("action") == "stop" || body.at("action") == "pause" ||
+                    body.at("action") == "resume" || body.at("action") == "lamp");
+        const auto payload = command(device, body, presets);
+        entry.monitor->control.send(payload.is_string() ? payload.get<std::string>() : payload.dump());
+        return HttpResponse::json(200, "true");
+    }));
+    server.route("POST", "/api/v1/bambu/printers/{id}/camera", handle([this](const HttpRequest& req) {
+        const auto& id = req.params.at("id");
+        auto& entry = m_entries.at(id);
+        require(entry.printer->snapshot().at("controls").at("camera").get<bool>());
+        if (!entry.camera)
+            entry.camera = std::make_shared<Camera>();
+        auto frame = entry.camera->frame(m_root / id / "printer.json");
+        if (frame.empty())
+            return HttpResponse::json(202, "null");
+        return HttpResponse{200, "image/jpeg", std::move(frame), {{"Cache-Control", "no-store"}}};
+    }));
+    for (std::string protocol : {"centauri", "moonraker", "bambu"})
+    server.route("POST", "/api/v1/projects/{id}/" + protocol + "/send", handle([this, &slicing, protocol](const HttpRequest& req) {
+        const auto body = json::parse(req.body);
+        const auto id = body.at("device").get<std::string>();
+        const auto project = req.params.at("id");
+        const auto plan = body.at("plan");
+        const auto start = body.at("start").get<bool>();
+        const auto& entry = m_entries.at(id);
+        const auto device = entry.printer->snapshot();
+        if (protocol == "bambu") {
+            require(!start && (device.at("transport") == "direct" || device.at("transport") == "plugin") &&
+                    device.at("model_id") == plan.at("model_id") && !plan.at("plate").is_null() &&
+                    plan == slicing.print_plan(project, plan.at("plate")) && plan.at("items").size() == 1);
+            auto job = slicing.submit_archive(project, plan.at("plate"), plan.at("items").at(0).at("slice_id"),
+                std::make_shared<BambuStorage>(m_root / id / "printer.json"),
+                [printer = entry.printer, project, plan](const std::string& name, JobContext&) {
+                    printer->remember(project, plan, name);
+                });
+            return HttpResponse::json(202, json{{"job", job}}.dump());
+        }
+        require(device.at("transport") == protocol && (protocol == "moonraker" || plan.at("model_id") == centauri_model) &&
+                device.at("state").at("connection") == "online" && !plan.at("plate").is_null());
+        require(!start || (idle(device.at("state")) && entry.next_start <= steady_clock::now()));
+        const auto file = m_root / id / "printer.json";
+        const auto name = boost::filesystem::unique_path("Orca-%%%%%%%%%%%%.gcode").string();
+        const auto options = body.value("canvas", json::object());
+        if (start && protocol == "centauri")
+            centauri_start(device.at("state"), plan, options, name);
+        auto job = slicing.submit_gcode(project, plan, name, [this, &slicing, file, name, project, plan, start, id, protocol, options](const std::string& path, JobContext& ctx) {
+            (protocol == "moonraker" ? moonraker_upload : centauri_upload)(file, path, name, ctx);
+            if (!start) return;
+            std::lock_guard lock(m_mutex);
+            ctx.throw_if_cancelled();
+            auto& target = m_entries.at(id);
+            // The upload may take minutes. Verify fresh reports before issuing a CC2 start.
+            if (protocol == "centauri") {
+                target.monitor->control.send(R"({"method":1002,"params":{}})", true);
+                target.monitor->control.send(R"({"method":2005,"params":{}})", true);
+                ctx.throw_if_cancelled();
+            }
+            auto state = target.printer->snapshot().at("state");
+            require(state.at("connection") == "online" && idle(state) && target.next_start <= steady_clock::now() &&
+                    plan == slicing.print_plan(project, plan.at("plate")));
+            ctx.progress(99, "Requesting print");
+            const auto payload = protocol == "centauri" ? centauri_start(state, plan, options, name).dump() : name;
+            target.next_start = steady_clock::now() + seconds(60);
+            target.monitor->control.send(payload);
+            target.printer->remember(project, plan, name);
+        });
+        return HttpResponse::json(202, json{{"job", job}}.dump());
+    }));
+    server.route("POST", "/api/v1/projects/{id}/bambu/start", handle([this, &slicing](const HttpRequest& req) {
+        const auto body = json::parse(req.body);
+        const auto id = body.at("device").get<std::string>();
+        auto& entry = m_entries.at(id);
+        const auto project = req.params.at("id");
+        const auto plan = slicing.print_plan(project, body.at("plan").at("plate"));
+        require(plan == body.at("plan") && steady_clock::now() >= entry.next_start);
+        const auto transport = entry.printer->snapshot().at("transport");
+        require(transport == "direct" || transport == "plugin");
+        auto options = review(*entry.printer, plan, body);
+        auto storage = std::make_shared<BambuStorage>(m_root / id / "printer.json");
+        auto job = slicing.submit_archive(project, plan.at("plate"), plan.at("items").at(0).at("slice_id"), storage,
+            [this, id, body, options, project](const std::string& name, JobContext& ctx) {
+                std::lock_guard lock(m_mutex);
+                ctx.throw_if_cancelled();
+                auto it = m_entries.find(id);
+                require(it != m_entries.end());
+                auto& target = it->second;
+                const auto& plan = body.at("plan");
+                require(steady_clock::now() >= target.next_start && review(*target.printer, plan, body) == options);
+                ctx.progress(99, "Sending print request");
+                target.next_start = steady_clock::now() + seconds(60);
+                target.monitor->control.send(start_message(options, name, plan.at("model_id")).dump());
+                target.printer->remember(project, plan, name);
+            });
+        return HttpResponse::json(202, json{{"job", job}}.dump());
+    }));
+}
+
+}} // namespace Slic3r::Web

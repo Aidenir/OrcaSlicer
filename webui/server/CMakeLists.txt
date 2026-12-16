@@ -5,6 +5,14 @@ target_link_libraries(orca_web_bambu PUBLIC orca_web_events)
 # web client from www/ beside the binary.
 add_executable(orca-server
     main.cpp
+    services/ElegooCloud.cpp
+    bambu/PrinterRegistry.cpp
+    bambu/Camera.cpp
+    ported/PrinterCommands.cpp
+    ported/Centauri.cpp
+    bambu/CentauriMonitor.cpp
+    bambu/Moonraker.cpp
+    ported/PluginHost.cpp
     bambu/PluginInventory.cpp
     bambu/LanMonitor.cpp
     services/HealthService.cpp
@@ -30,4 +38,5 @@ target_compile_definitions(orca-server PRIVATE
 # Until the client has a build of its own (M0-7), www/ holds a placeholder page.
 add_custom_command(TARGET orca-server POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/www $<TARGET_FILE_DIR:orca-server>/www
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/bambu/camera.py $<TARGET_FILE_DIR:orca-server>/camera.py
     VERBATIM)

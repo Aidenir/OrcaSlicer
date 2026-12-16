@@ -23,6 +23,7 @@ for (const vendor of readdirSync(profiles)) {
       copyFileSync(join(root, asset), join('public/beds', vendor, asset));
       assets[key] = [vendor, asset].map(encodeURIComponent).join('/');
     }
+    if (preset.bottom_texture_end_name === 'n') assets.bottom = 'n';
     if (Object.keys(assets).length) beds[vendor + '/' + preset.name] = assets;
   }
 }

@@ -30,14 +30,20 @@ class SlicedArchive(unittest.TestCase):
         config = Path(tmp.name) / "storage.json"
         config.touch(mode=0o600)
         config.write_text(json.dumps(self.storage.config))
-        log = Path(tmp.name) / "server.log"
+        self.directory = Path(tmp.name)
+        self.start_server()
+
+    def start_server(self):
+        config = self.directory / "storage.json"
+        log = self.directory / "server.log"
         with log.open("wb") as stream:
             proc = subprocess.Popen(
                 [SERVER, "--resources", ROOT / "resources", "--listen", "127.0.0.1:0",
                  "--bambu-replay", ROOT / "webui/tests/server/fixtures/bambu/p2s.json",
-                 "--bambu-storage", config, "--datadir", tmp.name, "--loglevel", "1"],
+                 "--bambu-storage", config, "--datadir", self.directory, "--loglevel", "1"],
                 stdout=stream, stderr=subprocess.STDOUT,
             )
+        self.proc = proc
         self.addCleanup(proc.wait, timeout=15)
         self.addCleanup(proc.terminate)
         for _ in range(300):
@@ -51,11 +57,13 @@ class SlicedArchive(unittest.TestCase):
             time.sleep(0.1)
         self.fail(text)
 
-    def api(self, path, body=None, method=None):
+    def api(self, path, body=None, method=None, project=None):
         raw = isinstance(body, bytes)
         data = body if raw or body is None else json.dumps(body).encode()
         mime = "application/octet-stream" if raw else "application/json"
         request = Request(self.base + path, data=data, method=method, headers={"Content-Type": mime})
+        if project:
+            request.add_header("X-Orca-Project", project)
         with urlopen(request, timeout=60) as response:
             if response.headers.get_content_type() == "application/json":
                 return json.load(response)
@@ -71,6 +79,74 @@ class SlicedArchive(unittest.TestCase):
             time.sleep(0.1)
         self.fail("Job timed out " + job)
 
+    def test_desktop_profiles(self):
+        for kind, name in [("printer", "Workshop"), ("filament", "Blue PLA")]:
+            self.api(f"presets/{kind}/save", {"name": name})
+        archive = self.api("presets/bundle")
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            profiles = [json.loads(bundle.read(path)) for path in bundle.namelist()]
+        self.assertEqual({p["name"] for p in profiles}, {"Workshop", "Blue PLA"})
+        for preset in profiles:
+            self.assertNotIn("printhost_apikey", preset)
+            key = "printer_settings_id" if "printer_settings_id" in preset else "filament_settings_id"
+            preset["name"] += " Imported"
+            preset[key] = [preset["name"]] if isinstance(preset[key], list) else preset["name"]
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as bundle:
+            bundle.writestr("bundle_structure.json", json.dumps({"bundle_type": "printer config bundle"}))
+            for p in profiles:
+                folder = "printer" if "printer_settings_id" in p else "filament"
+                bundle.writestr(folder + "/" + p["name"] + ".json", json.dumps(p))
+        self.assertEqual(self.api("presets/bundle", data.getvalue())["imported"], 2)
+        self.assertEqual(self.api("presets/bundle", data.getvalue())["skipped"], 2)
+        with zipfile.ZipFile(io.BytesIO(self.api("presets/bundle"))) as exported:
+            self.assertEqual(len(exported.namelist()), 4)
+
+    def test_assembly_and_displacement(self):
+        project = "projects/" + self.api("projects", {})["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        scene = self.api(project + "/import?filename=cube.obj", cube)
+        self.assertIn("bed_type", scene["plates"][0])
+        op = dict(op="object.edit", object=0, volume=0)
+        texture = dict(op, action="displace", width=4, height=4, pixels=[0, 255, 0, 255] * 4,
+                       depth=.3, size=6, rotation=0, resolution=1)
+        with self.assertRaises(HTTPError):
+            self.api(project + "/ops", dict(texture, width=600))
+        baked = self.api(project + "/ops", texture)
+        self.assertNotEqual(baked["objects"][0]["volumes"][0]["mesh"], scene["objects"][0]["volumes"][0]["mesh"])
+        self.run_job(project + "/plates/1/slice")
+        self.api(project + "/undo", {})
+        self.api(project + "/import?filename=part.obj&object=0&type=part", cube)
+        joined = self.api(project + "/ops", dict(op, action="assemble", other=1, axis=0, side=1, gap=2))
+        box = joined["objects"][0]["instances"][0]["bbox"]
+        self.assertAlmostEqual(box["max"][0] - box["min"][0], 42, places=2)
+        self.run_job(project + "/plates/1/slice")
+
+    def test_object_clipboard(self):
+        source = "projects/" + self.api("projects", {})["id"]
+        target = "projects/" + self.api("projects", {})["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        original = self.api(source + "/import?filename=cube.obj", cube)
+        clip = {"key": "a" * 32, "revision": original["revision"], "objects": [0]}
+        copied = self.api(source + "/clipboard", dict(clip, action="copy"))
+        self.assertEqual(original["revision"], copied["revision"])
+        cut = self.api(source + "/clipboard", dict(clip, action="cut"))
+        self.assertFalse(cut["objects"])
+        with self.assertRaises(HTTPError) as stale:
+            self.api(source + "/clipboard", dict(clip, action="cut"))
+        self.assertEqual(stale.exception.code, 409)
+        self.assertEqual(len(self.api(source + "/undo", {})["objects"]), 1)
+        added = self.api(target + "/ops", {"op": "plate.add"})
+        paste = dict(clip, action="paste", revision=added["revision"], plate=1)
+        with self.assertRaises(HTTPError):
+            self.api(target + "/clipboard", dict(paste, key="b" * 32))
+        result = self.api(target + "/clipboard", paste)
+        self.assertEqual(result["objects"][0]["instances"][0]["plate"], 1)
+        self.assertNotEqual(result["objects"][0]["id"], original["objects"][0]["id"])
+        self.assertFalse(self.api(target + "/undo", {})["objects"])
+        self.api(target + "/redo", {})
+        self.run_job(target + "/plates/2/slice")
+
     def test_uploaded_thumbnail_in_gcode(self):
         self.api("presets/printer/config", {"changes": [
             {"key": "thumbnails", "value": "48x48/PNG, 96x96/PNG"}]}, "PATCH")
@@ -84,6 +160,68 @@ class SlicedArchive(unittest.TestCase):
         gcode = self.api(plate + "/gcode")
         for size in (48, 96):
             self.assertTrue(f"thumbnail begin {size}x{size} ".encode() in gcode)
+
+    def test_project_restart(self):
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        ids = []
+        for side, pattern in [(12, "gyroid"), (24, "grid")]:
+            p = self.api("projects", {}, project=ids[0] if ids else None)
+            pid = p["id"]
+            ids.append(pid)
+            self.api("projects/" + pid + "/ops", dict(op="plate.edit", action="primitive",
+                     shape="Cube", size=[side, 12, 12], plate=0, revision=p["revision"]))
+            self.api("presets/print/config", {"changes": [
+                {"key": "sparse_infill_pattern", "value": pattern}]}, "PATCH", pid)
+            self.api("projects/" + pid, {"name": pattern}, "PUT")
+
+        # Wait for the periodic save after a further edit, then simulate a crash.
+        self.api("projects/" + ids[0] + "/ops", {"op": "plate.rename", "plate": 0, "name": "First"})
+        for _ in range(100):
+            if all(p["saved"] for p in self.api("projects")["projects"]):
+                break
+            time.sleep(.1)
+        else:
+            self.fail("Server autosave did not complete")
+        self.proc.kill()
+        self.proc.wait(timeout=15)
+        self.start_server()
+        for pid, side, pattern in zip(ids, [12, 24], ["gyroid", "grid"]):
+            project = self.api("projects/" + pid)
+            self.assertEqual(project["name"], pattern)
+            self.assertAlmostEqual(project["objects"][0]["size"][0], side)
+            values = self.api("presets/print/config", project=pid)["values"]
+            self.assertEqual(values["sparse_infill_pattern"], pattern)
+            self.run_job("projects/" + pid + "/plates/1/slice")
+        self.assertEqual(self.api("projects/" + ids[0])["plates"][0]["name"], "First")
+        self.api("presets/print/config", {"changes": [
+            {"key": "sparse_infill_pattern", "value": "gyroid"}]}, "PATCH", ids[1])
+        self.assertFalse(self.api("projects/" + ids[0] + "/plates/1/slice")["stale"])
+        self.assertTrue(self.api("projects/" + ids[1] + "/plates/1/slice")["stale"])
+
+    def test_plate_menu(self):
+        project = "projects/" + self.api("projects", {})["id"]
+        scene = self.api(project + "/ops", {"op": "plate.add"})
+
+        def edit(action, **params):
+            nonlocal scene
+            scene = self.api(project + "/ops", dict(op="plate.edit", action=action,
+                                                     plate=1, revision=scene["revision"], **params))
+
+        edit("primitive", shape="Sphere", size=[15])
+        self.assertEqual(scene["objects"][0]["instances"][0]["plate"], 1)
+        self.run_job(project + "/plates/2/slice")
+        edit("primitive", shape="Cube", size=[20, 20, 20])
+        self.assertTrue(self.api(project + "/plates/2/slice")["stale"])
+        edit("order", key="Name")
+        self.assertEqual(scene["objects"][0]["name"], "Cube")
+        edit("repair")
+        part = scene["objects"][0]["volumes"][0]["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        scene = self.api(f"{project}/import?filename=new.obj&object=0&type=part&replace={part}", cube)
+        self.assertEqual(scene["objects"][0]["name"], "new.obj")
+        edit("clear")
+        self.assertEqual(scene["objects"], [])
+        self.assertEqual(len(self.api(project + "/undo", {})["objects"]), 2)
 
     def test_editable_project(self):
         project = "projects/" + self.api("projects", {"name": "Layout"})["id"]
@@ -150,6 +288,33 @@ class SlicedArchive(unittest.TestCase):
             for a, b in zip(obj["instances"][0]["transform"], original["instances"][0]["transform"]):
                 self.assertAlmostEqual(a, b, places=4)
         self.api(other + "/ops", {"op": "plate.rename", "plate": 1, "name": "Edited"})
+
+    def test_filament_catalog(self):
+        printer = "printers/catalog/BBL/Bambu%20Lab%20P2S"
+        self.api(printer, {"installed": ["0.4"]}, "PUT")
+        path = "presets/filaments/catalog"
+        catalog = self.api(path)
+        old = self.api("presets")["filament"]["selected"]
+        petg = "Generic PETG @BBL P2S"
+        self.assertIn(petg, [p["name"] for p in catalog["presets"] if not p["enabled"]])
+
+        def update(generation, changes):
+            return self.api(path, dict(generation=generation, changes=changes), "PUT")["filament"]
+
+        state = update(catalog["generation"], {petg: True})
+        self.assertEqual(state["selected"], old)
+        self.assertIn(petg, [p["name"] for p in state["presets"]])
+        with self.assertRaises(HTTPError) as stale:
+            update(catalog["generation"], {petg: False})
+        self.assertEqual(stale.exception.code, 409)
+        self.api(printer, {"installed": ["0.4"]}, "PUT")
+        self.api("presets/select", {"type": "filament", "name": petg})
+        with self.assertRaises(HTTPError) as used:
+            update(self.api(path)["generation"], {petg: False})
+        self.assertEqual(used.exception.code, 409)
+        self.api("presets/select", {"type": "filament", "name": old[0]})
+        state = update(self.api(path)["generation"], {petg: False})
+        self.assertNotIn(petg, [p["name"] for p in state["presets"]])
 
     def test_p2s(self):
         self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
@@ -242,6 +407,11 @@ class SlicedArchive(unittest.TestCase):
             {"plate": i, "plate_index": i + 1, "ams_mapping": [0], "task_use_ams": True,
              "task_bed_leveling": False, "auto_bed_leveling": 2, "task_flow_cali": True,
              "auto_flow_cali": 1, "task_record_timelapse": True} for i in range(2)])
+        external = self.api(check, dict(request, external=True, slots=[], mapping={}, options={"vibration": True}))
+        for item in external["plates"]:
+            self.assertFalse(item["task_use_ams"])
+            self.assertEqual(item["ams_mapping"], [])
+            self.assertTrue(item["task_vibration_cali"])
         with self.assertRaises(HTTPError) as invalid:
             self.api(check, dict(request, options={"timelapse": "false"}))
         self.assertEqual(invalid.exception.code, 400)

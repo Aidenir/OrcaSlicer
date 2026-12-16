@@ -32,11 +32,16 @@
 
 #include <algorithm>
 #include <chrono>
+#include <deque>
+#include <condition_variable>
+#include <thread>
+#include <iterator>
 #include <cmath>
 #include <exception>
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -115,6 +120,80 @@ std::optional<Vec2d> free_spot(const Model& model, const ModelObject& object, co
     return best;
 }
 
+void edit_plate(const json& args, Model& model, int plates, const DynamicPrintConfig& config)
+{
+    const int plate = args.at("plate").get<int>();
+    if (!args.contains("revision") || plate < 0 || plate >= plates)
+        throw std::invalid_argument("Select an existing plate.");
+    const auto layout = plate_layout(config, plates);
+    const auto action = args.at("action").get<std::string>();
+    if (action == "primitive") {
+        const auto shape = args.at("shape").get<std::string>();
+        const auto size = args.at("size").get<std::vector<double>>();
+        if (!is_primitive_size(shape, size) || *std::max_element(size.begin(), size.end()) > 10000.)
+            throw std::invalid_argument("Invalid primitive or dimensions.");
+        BoundingBoxf bed = layout.box;
+        bed.translate(layout.offset(plate));
+        auto* obj = model.add_object(shape.c_str(), "", primitive_mesh(shape, size));
+        obj->center_around_origin();
+        auto* instance = obj->add_instance();
+        const Vec2d spot = free_spot(model, *obj, bed).value_or(bed.center());
+        instance->set_offset(Vec3d(spot.x(), spot.y(), 0.));
+        obj->ensure_on_bed();
+        instance->set_assemble_transformation(instance->get_transformation());
+        return;
+    }
+    const bool all = args.value("all", false);
+    std::vector<size_t> indices;
+    for (size_t i = model.objects.size(); i-- > 0;) {
+        auto& obj = *model.objects[i];
+        for (size_t j = obj.instances.size(); j-- > 0;) {
+            if (!all && plate_of(*obj.instances[j], layout) != plate)
+                continue;
+            if (action == "clear")
+                obj.delete_instance(j);
+            else {
+                indices.push_back(i);
+                break;
+            }
+        }
+        if (action == "clear" && obj.instances.empty())
+            model.delete_object(i);
+    }
+    if (action == "clear")
+        return;
+    if (action == "repair") {
+        std::string error;
+        for (size_t i : indices) {
+            const auto& parts = model.objects[i]->volumes;
+            for (size_t j = 0; j < parts.size(); ++j)
+                if (parts[j]->is_model_part() &&
+                    advanced_edit(AdvancedEdit{json{{"action", "repair"}, {"object", i}, {"volume", j}}},
+                                  model, config, 1, error) == OpResult::Refused)
+                    throw std::invalid_argument(error);
+        }
+        return;
+    }
+    const auto key = args.at("key").get<std::string>();
+    if (action != "order" || (key != "Name" && key != "Filament" && key != "Height" && key != "Size"))
+        throw std::invalid_argument("Unknown plate operation.");
+    std::reverse(indices.begin(), indices.end());
+    std::vector<ModelObject*> ordered;
+    for (size_t i : indices)
+        ordered.push_back(model.objects[i]);
+    std::stable_sort(ordered.begin(), ordered.end(), [&](ModelObject* a, ModelObject* b) {
+        if (key == "Name")
+            return a->name < b->name;
+        if (key == "Filament")
+            return object_filament(*a) < object_filament(*b);
+        const auto lhs = a->instance_bounding_box(0);
+        const auto rhs = b->instance_bounding_box(0);
+        return key == "Height" ? lhs.max.z() < rhs.max.z() : lhs.size().prod() < rhs.size().prod();
+    });
+    for (size_t i = 0; i < indices.size(); ++i)
+        model.objects[indices[i]] = ordered[i];
+}
+
 } // namespace
 
 // The state an undo step returns to (the desktop's UndoRedo::Stack snapshots the Model the same way,
@@ -139,6 +218,10 @@ struct ProjectService::Project
     std::string id;
     std::string name;
     uint64_t    revision       = 1;
+    uint64_t    saved_revision = 0;
+    uint64_t    saved_presets = 0;
+    int64_t     saved_at = 0;
+    bool        save_failed = false;
     uint64_t    model_revision = 1; // changed by all but the layer codes
     int         plates         = 1;
     Model       model;
@@ -200,6 +283,14 @@ ProjectService::ProjectService(PresetService& presets, BlobStore& blobs, EventBu
 
 ProjectService::~ProjectService()
 {
+    if (m_writer.joinable()) {
+        {
+            std::lock_guard lock(m_mutex);
+            m_stopping = true;
+        }
+        m_wake.notify_one();
+        m_writer.join();
+    }
     for (auto& [id, project] : m_projects)
         for (auto& [mesh, entry] : project->meshes)
             m_blobs.release(entry.second);
@@ -219,6 +310,7 @@ std::string ProjectService::create(const std::string& name)
     {
         std::lock_guard lock(m_mutex);
         project->id = std::to_string(m_next++);
+        m_presets.track(project->id);
         m_projects.emplace(project->id, project);
     }
     if (m_events != nullptr)
@@ -228,6 +320,7 @@ std::string ProjectService::create(const std::string& name)
 
 bool ProjectService::remove(const std::string& id)
 {
+    std::lock_guard storage(m_storage_mutex);
     std::shared_ptr<Project> project;
     {
         std::lock_guard lock(m_mutex);
@@ -235,7 +328,10 @@ bool ProjectService::remove(const std::string& id)
         if (it == m_projects.end())
             return false;
         project = it->second;
+        if (!m_directory.empty())
+            bfs::remove(bfs::path(m_directory) / (id + ".workspace"));
         m_projects.erase(it);
+        m_presets.forget(id);
     }
     {
         std::lock_guard lock(project->mutex);
@@ -259,7 +355,10 @@ json ProjectService::list() const
     json out = json::array();
     for (const auto& project : projects) {
         std::lock_guard lock(project->mutex);
-        out.push_back({{"id", project->id}, {"name", project->name}, {"revision", project->revision}});
+        out.push_back({{"id", project->id}, {"name", project->name}, {"revision", project->revision},
+                       {"saved_at", project->saved_at}, {"save_failed", project->save_failed},
+                       {"saved", project->saved_revision == project->revision &&
+                                 project->saved_presets == m_presets.generation(project->id)}});
     }
     return {{"projects", out}};
 }
@@ -403,7 +502,7 @@ json ProjectService::settings(const std::string& id, const json& request)
     const auto project = find(id);
     if (!project)
         throw std::invalid_argument("No such project.");
-    auto config = m_presets.full_config();
+    auto config = m_presets.project_config(id);
     std::lock_guard lock(project->mutex);
     if (!request.is_object() || request.at("revision") != project->revision)
         throw std::invalid_argument("Project changed. Refresh the settings and try again.");
@@ -583,7 +682,7 @@ std::optional<json> ProjectService::scene(const std::string& id) const
     const auto project = find(id);
     if (!project)
         return std::nullopt;
-    const DynamicPrintConfig config = m_presets.full_config();
+    const DynamicPrintConfig config = m_presets.project_config(id);
 
     std::lock_guard lock(project->mutex);
     const PlateLayout layout = plate_layout(config, project->plates);
@@ -661,7 +760,12 @@ std::optional<json> ProjectService::scene(const std::string& id) const
         const auto codes = project->model.plates_custom_gcodes.find(i);
         const auto named = project->plate_names.find(i);
         const auto settings = project->plate_settings.find(i);
-        plates.push_back({{"index", i},
+        auto bed = config.has("curr_bed_type") ? config.opt_enum<BedType>("curr_bed_type") : btDefault;
+        if (settings != project->plate_settings.end() && settings->second.get().has("curr_bed_type")) {
+            auto override_type = settings->second.get().opt_enum<BedType>("curr_bed_type");
+            if (override_type != btDefault) bed = override_type;
+        }
+        plates.push_back({{"index", i}, {"bed_type", bed_type_to_gcode_string(bed)},
                           {"name", named == project->plate_names.end() ? std::string() : named->second},
                           {"locked", project->locked_plates.count(i) > 0},
                           // PartPlate::render_icons(): the settings icon shows the plate has its own.
@@ -728,7 +832,7 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         DynamicPrintConfig         file_config;
         ConfigSubstitutionContext  substitutions(ForwardCompatibilitySubstitutionRule::EnableSilent);
         // ObjectList::load_modifier() reads the model alone, without instances.
-        auto strategy = into ? LoadStrategy::LoadModel : LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances;
+        auto strategy = into && into->replace_id.empty() ? LoadStrategy::LoadModel : LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances;
         // The archive reader gates layer markers on LoadConfig. Keep the active server presets.
         if (!into && is_project_file(filename))
             strategy = strategy | LoadStrategy::LoadConfig;
@@ -763,11 +867,36 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     const double read_seconds = seconds(started);
     const auto   placing      = std::chrono::steady_clock::now();
 
-    const DynamicPrintConfig config = m_presets.full_config();
+    const DynamicPrintConfig config = m_presets.project_config(id);
     std::lock_guard          lock(project->mutex);
     if (into) {
         if (into->object >= project->model.objects.size()) {
             error = "There is no object " + std::to_string(into->object) + ".";
+            return false;
+        }
+        if (!into->replace_id.empty()) {
+            auto& obj = *project->model.objects[into->object];
+            for (auto* part : obj.volumes) {
+                if (!part->is_model_part() || std::to_string(part->id().id) != into->replace_id)
+                    continue;
+                auto before = project->snapshot("Replace model");
+                try {
+                    auto mesh = loaded.mesh();
+                    mesh.translate((part->mesh().center() - mesh.center()).cast<float>());
+                    replace_part_mesh(obj, *part, std::move(mesh));
+                    part->name = bfs::path(filename).filename().string();
+                    if (obj.volumes.size() == 1)
+                        obj.name = part->name;
+                } catch (const std::exception& e) {
+                    project->restore(before);
+                    error = e.what();
+                    return false;
+                }
+                project->push_undo(std::move(before));
+                changed(*project);
+                return true;
+            }
+            error = "The target part changed. Select the files again.";
             return false;
         }
         const auto type = ModelVolumeType(into->type);
@@ -787,7 +916,7 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     }
     project->push_undo(project->snapshot("Load File"));
     // A project file opened into an empty project keeps its layout, plates and all, as the desktop opens it.
-    const bool        keep_layout = is_project_file(filename) && project->model.objects.empty();
+    const bool        keep_layout = is_project_file(filename) && project->model.objects.empty() && project->plates == 1;
     const PlateLayout layout      = plate_layout(config, project->plates);
     BoundingBoxf      on_plate    = layout.box;
     on_plate.translate(layout.offset(plate));
@@ -843,7 +972,7 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
         error = "No project " + id + ".";
         return OpStatus::NotFound;
     }
-    const DynamicPrintConfig config = m_presets.full_config();
+    const DynamicPrintConfig config = m_presets.project_config(id);
     std::lock_guard          lock(project->mutex);
     int                      plates = project->plates;
     Snapshot                 before = project->snapshot(op_name(op));
@@ -889,9 +1018,13 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
         error = "The model changed. Reopen the editor before applying edits.";
         return OpStatus::Refused;
     }
-    if (const auto* calibration = std::get_if<Calibrate>(&op)) {
+    const auto* edit = std::get_if<AdvancedEdit>(&op);
+    if (const auto* calibration = std::get_if<Calibrate>(&op); calibration || (edit && edit->args.at("op") == "plate.edit")) {
         try {
-            generate_calibration(*calibration,project->model,plates,project->towers,config);
+            if (edit)
+                edit_plate(edit->args, project->model, plates, config);
+            else
+                generate_calibration(*calibration,project->model,plates,project->towers,config);
         } catch (const std::exception& e) {
             error = e.what();
             project->restore(before);
@@ -946,7 +1079,7 @@ bool ProjectService::plate_model(const std::string& id, int plate, Model& out, u
         error = "No project " + id + ".";
         return false;
     }
-    const DynamicPrintConfig config = m_presets.full_config();
+    const DynamicPrintConfig config = m_presets.project_config(id);
     std::lock_guard          lock(project->mutex);
     const PlateLayout        layout = plate_layout(config, project->plates);
     if (plate < 0 || plate >= layout.count) {
@@ -1017,9 +1150,231 @@ std::string ProjectService::thumbnail(const std::string& id, int plate, uint64_t
         return {};
     std::lock_guard lock(project->mutex);
     auto it = project->images.find(plate);
-    if (revision != project->revision || it == project->images.end() || it->second.first != m_presets.generation())
+    if (revision != project->revision || it == project->images.end() || it->second.first != m_presets.generation(project->id))
         return {};
     return it->second.second;
+}
+
+HttpResponse ProjectService::archive(const std::string& id)
+{
+    const auto project = find(id);
+    if (!project)
+        return HttpResponse::error(404, "not_found", "No project.");
+    std::string printer;
+    auto config = m_presets.project_config(project->id, &printer);
+    Model model;
+    std::vector<PlateData> plates;
+    {
+        std::lock_guard lock(project->mutex);
+        if (project->model.objects.empty())
+            return HttpResponse::error(422, "empty_project", "Nothing to save.");
+        model             = project->model;
+        const auto layout = plate_layout(config, project->plates);
+        plates.resize(project->plates);
+        for (int i = 0; i < project->plates; ++i) {
+            auto& plate       = plates[i];
+            plate.plate_index = i;
+            plate.locked      = project->locked_plates.count(i) > 0;
+            if (auto name = project->plate_names.find(i); name != project->plate_names.end())
+                plate.plate_name = name->second;
+            if (auto settings = project->plate_settings.find(i); settings != project->plate_settings.end())
+                plate.config.apply(settings->second.get());
+            if (auto image = project->images.find(i); image != project->images.end() && image->second.first == m_presets.generation(project->id)) {
+                plate.plate_thumbnail.set(512, 512);
+                plate.plate_thumbnail.pixels.assign(image->second.second.begin(), image->second.second.end());
+            }
+        }
+        for (size_t i = 0; i < model.objects.size(); ++i)
+            for (size_t j = 0; j < model.objects[i]->instances.size(); ++j) {
+                const int plate = plate_of(model.objects[i]->instance_bounding_box(j), layout);
+                if (plate >= 0 && plate < project->plates)
+                    plates[plate].objects_and_instances.emplace_back(i, j);
+            }
+    }
+    StoreParams params;
+    params.model    = &model;
+    params.config   = &config;
+    params.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SkipAuxiliary;
+    std::vector<PlateBBoxData> bounds(plates.size());
+    for (auto& plate : plates) {
+        params.plate_data_list.push_back(&plate);
+        params.thumbnail_data.push_back(&plate.plate_thumbnail);
+        params.id_bboxes.push_back(&bounds[plate.plate_index]);
+    }
+    const auto dir = bfs::path(temporary_dir()) / bfs::unique_path("save-%%%%%%%%%%%%%%%%");
+    bfs::create_directories(dir);
+    struct Cleanup
+    {
+        bfs::path dir;
+        ~Cleanup()
+        {
+            boost::system::error_code ec;
+            bfs::remove_all(dir, ec);
+        }
+    } cleanup{dir};
+    params.path = (dir / "project.3mf").string();
+    if (!store_bbs_3mf(params))
+        return HttpResponse::error(500, "save_failed", "Cannot save the project.");
+    boost::nowide::ifstream file(params.path, std::ios::binary);
+    std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (bytes.empty() || file.bad())
+        return HttpResponse::error(500, "save_failed", "Cannot read the saved project.");
+    return HttpResponse{200,
+                        "model/3mf",
+                        std::move(bytes),
+                        {{"Content-Disposition", "attachment; filename=project.3mf"}, {"Cache-Control", "no-store"}}};
+}
+
+// The first line holds tab metadata and preset edits. The rest is the same editable
+// archive as Save Project. Replace both together so a failed write keeps the last copy.
+bool ProjectService::checkpoint(const std::string& id)
+{
+    std::lock_guard storage(m_storage_mutex);
+    const auto p = find(id);
+    if (!p || m_directory.empty())
+        return false;
+    const auto path = bfs::path(m_directory) / (id + ".workspace");
+    const auto tmp = bfs::path(path.string() + ".tmp");
+    try {
+        const auto version = m_presets.generation(id);
+        uint64_t revision;
+        bool empty;
+        json meta;
+        {
+            std::lock_guard lock(p->mutex);
+            revision = p->revision;
+            if (p->saved_revision == revision && p->saved_presets == version)
+                return true;
+            empty = p->model.objects.empty();
+            meta = {{"name", p->name}, {"revision", revision}, {"plates", p->plates},
+                    {"names", p->plate_names}, {"locked", p->locked_plates}, {"empty", empty}};
+            for (const auto& [plate, info] : p->model.plates_custom_gcodes)
+                meta["codes"][std::to_string(plate)] = custom_gcodes_json(info);
+            for (const auto& [plate, settings] : p->plate_settings)
+                for (const auto& key : settings.get().keys())
+                    meta["settings"][std::to_string(plate)][key] = settings.get().opt_serialize(key);
+            for (size_t i = 0; i < p->model.objects.size(); ++i) {
+                auto it = p->towers.find(p->model.objects[i]->id().id);
+                if (it != p->towers.end()) {
+                    const auto& t = it->second;
+                    meta["towers"][std::to_string(i)] = {t.mode, t.start, t.end, t.step};
+                }
+            }
+        }
+        meta["presets"] = m_presets.workspace(id);
+        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        meta["saved_at"] = now;
+        boost::nowide::ofstream file(tmp.string(), std::ios::binary);
+        file << meta.dump() << '\n';
+        if (!empty) {
+            auto result = archive(id);
+            if (result.status != 200)
+                throw std::runtime_error("3MF export failed");
+            file.write(result.body.data(), result.body.size());
+        }
+        file.close();
+        if (!file)
+            throw std::runtime_error("Workspace write failed");
+        std::lock_guard lock(p->mutex);
+        if (revision != p->revision || version != m_presets.generation(id)) {
+            bfs::remove(tmp);
+            return false;
+        }
+        bfs::rename(tmp, path);
+        p->saved_revision = revision;
+        p->saved_presets = version;
+        p->saved_at = now;
+        p->save_failed = false;
+        return true;
+    } catch (const std::exception& e) {
+        BOOST_LOG_TRIVIAL(error) << "Cannot save project " << id << ": " << e.what();
+        std::lock_guard lock(p->mutex);
+        p->save_failed = true;
+        return false;
+    }
+}
+
+void ProjectService::restore_file(const std::string& id)
+{
+    boost::nowide::ifstream file((bfs::path(m_directory) / (id + ".workspace")).string(), std::ios::binary);
+    std::string header;
+    std::getline(file, header);
+    auto meta = json::parse(header);
+    auto p = std::make_shared<Project>();
+    p->id = id;
+    m_projects.emplace(id, p);
+    m_presets.track(id, {}, meta.at("presets"));
+    std::string error;
+    if (!meta.at("empty").get<bool>()) {
+        std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        if (!import_file(id, "project.3mf", bytes, error))
+            throw std::runtime_error(error);
+    }
+    p->name = meta.at("name").get<std::string>();
+    p->revision = p->saved_revision = meta.at("revision").get<uint64_t>();
+    p->saved_presets = m_presets.generation(id);
+    p->saved_at = meta.at("saved_at").get<int64_t>();
+    p->plates = meta.at("plates").get<int>();
+    meta.at("names").get_to(p->plate_names);
+    meta.at("locked").get_to(p->locked_plates);
+    p->undo.clear();
+    for (const auto& [key, value] : meta["codes"].items()) {
+        const auto codes = parse_custom_gcodes(value, error);
+        if (!codes)
+            throw std::runtime_error(error);
+        p->model.plates_custom_gcodes[std::stoi(key)] = *codes;
+    }
+    for (const auto& [key, values] : meta["settings"].items()) {
+        DynamicPrintConfig config;
+        ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::EnableSystemSilent);
+        for (const auto& [option, value] : values.items())
+            config.set_deserialize(option, value.get<std::string>(), substitutions);
+        p->plate_settings[std::stoi(key)].assign_config(config);
+    }
+    for (const auto& [key, values] : meta["towers"].items()) {
+        auto& t = p->towers[p->model.objects.at(std::stoul(key))->id().id];
+        values.at(0).get_to(t.mode);
+        values.at(1).get_to(t.start);
+        values.at(2).get_to(t.end);
+        values.at(3).get_to(t.step);
+        t.nozzle_based_resize = false;
+    }
+}
+
+void ProjectService::enable_storage(const std::string& directory)
+{
+    m_directory = directory;
+    bfs::create_directories(directory);
+    for (const auto& entry : bfs::directory_iterator(directory)) {
+        auto id = entry.path().stem().string();
+        if (entry.path().extension() != ".workspace" || id.empty() || id.size() > 18 ||
+            id.find_first_not_of("0123456789") != std::string::npos)
+            continue;
+        m_next = std::max<uint64_t>(m_next, std::stoull(id) + 1);
+        try {
+            restore_file(id);
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "Cannot reopen project " << id << ": " << e.what();
+            m_projects.erase(id);
+            m_presets.forget(id);
+        }
+    }
+    m_writer = std::thread([this] {
+        for (;;) {
+            std::unique_lock lock(m_mutex);
+            m_wake.wait_for(lock, std::chrono::seconds(2), [this] { return m_stopping; });
+            const bool stop = m_stopping;
+            std::vector<std::string> ids;
+            for (const auto& [id, project] : m_projects)
+                ids.push_back(id);
+            lock.unlock();
+            for (const auto& id : ids)
+                checkpoint(id);
+            if (stop)
+                return;
+        }
+    });
 }
 
 void ProjectService::add_routes(HttpServer& server)
@@ -1028,6 +1383,86 @@ void ProjectService::add_routes(HttpServer& server)
         const auto s = scene(id);
         return s ? HttpResponse::json(status, s->dump()) : HttpResponse::error(404, "not_found", "No project " + id + ".");
     };
+
+    // Keep bounded, immutable model snapshots. Browser tabs use separate random keys.
+    // The source can be edited, closed or undone without invalidating the copied meshes.
+    struct Clipboard {
+        std::mutex mutex;
+        std::deque<std::pair<std::string, std::shared_ptr<const Model>>> entries;
+    };
+    server.route("POST", "/api/v1/projects/{id}/clipboard",
+        [this, scene_response, clips = std::make_shared<Clipboard>()](const HttpRequest& req) {
+        const auto id = req.params.at("id");
+        auto project = find(id);
+        if (!project)
+            return HttpResponse::error(404, "not_found", "No project.");
+        auto body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("key") || !body.at("key").is_string())
+            return HttpResponse::error(400, "bad_request", "Expected a clipboard key.");
+        const auto key = body.at("key").get<std::string>();
+        const auto action = body.value("action", json());
+        if (key.size() != 32 || key.find_first_not_of("0123456789abcdef") != std::string::npos ||
+            (action != "copy" && action != "cut" && action != "paste"))
+            return HttpResponse::error(400, "bad_request", "Invalid clipboard request.");
+        const auto config = m_presets.project_config(id);
+        std::string error;
+        {
+            std::lock_guard lock(project->mutex);
+            if (body.value("revision", json()) != project->revision)
+                return HttpResponse::error(409, "stale", "The project changed. Select the objects again.");
+            if (action == "paste") {
+                std::shared_ptr<const Model> copy;
+                {
+                    std::lock_guard guard(clips->mutex);
+                    for (const auto& entry : clips->entries)
+                        if (entry.first == key) copy = entry.second;
+                }
+                if (!copy)
+                    return HttpResponse::error(409, "expired", "The clipboard expired. Copy the objects again.");
+                const auto plate = body.value("plate", json());
+                if (!plate.is_number_integer() || plate < 0 || plate >= project->plates ||
+                    project->locked_plates.count(plate.get<int>()))
+                    return HttpResponse::error(422, "invalid_plate", "Choose an unlocked plate.");
+                auto before = project->snapshot("Paste");
+                try {
+                    if (paste_objects(*copy, project->model, project->plates, plate.get<int>(), config, error) != OpResult::Changed)
+                        return HttpResponse::error(422, "op_refused", error);
+                } catch (const std::exception&) {
+                    project->restore(before);
+                    return HttpResponse::error(422, "op_refused", "Cannot paste these objects.");
+                }
+                project->push_undo(std::move(before));
+                changed(*project);
+            } else {
+                body["op"] = "object.delete";
+                auto op = parse_op(body, error);
+                if (!op)
+                    return HttpResponse::error(400, "bad_request", error);
+                const auto& indices = std::get<DeleteObjects>(*op).objects;
+                if (indices.back() >= project->model.objects.size())
+                    return HttpResponse::error(422, "op_refused", "Invalid object selection.");
+                auto copy = std::make_shared<Model>();
+                for (auto index : indices)
+                    copy->add_object(*project->model.objects[index]);
+                {
+                    std::lock_guard guard(clips->mutex);
+                    auto& entries = clips->entries;
+                    entries.erase(std::remove_if(entries.begin(), entries.end(),
+                        [&](const auto& item) { return item.first == key; }), entries.end());
+                    entries.emplace_back(key, std::move(copy));
+                    if (entries.size() > 8) entries.pop_front();
+                }
+                if (action == "cut") {
+                    auto before = project->snapshot("Cut");
+                    for (auto it = indices.rbegin(); it != indices.rend(); ++it)
+                        project->model.delete_object(*it);
+                    project->push_undo(std::move(before));
+                    changed(*project);
+                }
+            }
+        }
+        return scene_response(id);
+    });
 
     server.route("PUT", "/api/v1/projects/{id}/plates/{plate}/thumbnail/{revision}", [this](const HttpRequest& req) {
         const auto project = find(req.params.at("id"));
@@ -1040,77 +1475,36 @@ void ProjectService::add_routes(HttpServer& server)
         std::lock_guard lock(project->mutex);
         if (plate < 0 || plate >= project->plates || req.params.at("revision") != std::to_string(project->revision))
             return HttpResponse::error(409, "stale", "Plate changed.");
-        project->images[plate] = {m_presets.generation(), req.body};
+        project->images[plate] = {m_presets.generation(project->id), req.body};
         return HttpResponse::json(200, "{}");
     });
 
     server.route("GET", "/api/v1/projects/{id}/project.3mf", [this](const HttpRequest& req) {
-        const auto project = find(req.params.at("id"));
+        return archive(req.params.at("id"));
+    });
+
+    server.route("PUT", "/api/v1/projects/{id}", [this, scene_response](const HttpRequest& req) {
+        const auto id = req.params.at("id");
+        const auto project = find(id);
         if (!project)
             return HttpResponse::error(404, "not_found", "No project.");
-        std::string printer;
-        auto config = m_presets.export_config(printer);
-        Model model;
-        std::vector<PlateData> plates;
-        {
+        const auto body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || (body.contains("name") && !body.at("name").is_string()))
+            return HttpResponse::error(400, "bad_request", "Expected a project name.");
+        if (body.contains("name")) {
+            const auto name = body.at("name").get<std::string>();
+            if (name.empty() || name.size() > 250 || name.find_first_of("\\/\r\n") != std::string::npos)
+                return HttpResponse::error(400, "bad_request", "Enter a project name without path separators.");
             std::lock_guard lock(project->mutex);
-            if (project->model.objects.empty())
-                return HttpResponse::error(422, "empty_project", "Nothing to save.");
-            model             = project->model;
-            const auto layout = plate_layout(config, project->plates);
-            plates.resize(project->plates);
-            for (int i = 0; i < project->plates; ++i) {
-                auto& plate       = plates[i];
-                plate.plate_index = i;
-                plate.locked      = project->locked_plates.count(i) > 0;
-                if (auto name = project->plate_names.find(i); name != project->plate_names.end())
-                    plate.plate_name = name->second;
-                if (auto settings = project->plate_settings.find(i); settings != project->plate_settings.end())
-                    plate.config.apply(settings->second.get());
-                if (auto image = project->images.find(i); image != project->images.end() && image->second.first == m_presets.generation()) {
-                    plate.plate_thumbnail.set(512, 512);
-                    plate.plate_thumbnail.pixels.assign(image->second.second.begin(), image->second.second.end());
-                }
+            if (name != project->name) {
+                project->push_undo(project->snapshot("Rename project"));
+                project->name = name;
+                changed(*project, false);
             }
-            for (size_t i = 0; i < model.objects.size(); ++i)
-                for (size_t j = 0; j < model.objects[i]->instances.size(); ++j) {
-                    const int plate = plate_of(model.objects[i]->instance_bounding_box(j), layout);
-                    if (plate >= 0 && plate < project->plates)
-                        plates[plate].objects_and_instances.emplace_back(i, j);
-                }
         }
-        StoreParams params;
-        params.model    = &model;
-        params.config   = &config;
-        params.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SkipAuxiliary;
-        std::vector<PlateBBoxData> bounds(plates.size());
-        for (auto& plate : plates) {
-            params.plate_data_list.push_back(&plate);
-            params.thumbnail_data.push_back(&plate.plate_thumbnail);
-            params.id_bboxes.push_back(&bounds[plate.plate_index]);
-        }
-        const auto dir = bfs::path(temporary_dir()) / bfs::unique_path("save-%%%%%%%%%%%%%%%%");
-        bfs::create_directories(dir);
-        struct Cleanup
-        {
-            bfs::path dir;
-            ~Cleanup()
-            {
-                boost::system::error_code ec;
-                bfs::remove_all(dir, ec);
-            }
-        } cleanup{dir};
-        params.path = (dir / "project.3mf").string();
-        if (!store_bbs_3mf(params))
-            return HttpResponse::error(500, "save_failed", "Cannot save the project.");
-        boost::nowide::ifstream file(params.path, std::ios::binary);
-        std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        if (bytes.empty() || file.bad())
-            return HttpResponse::error(500, "save_failed", "Cannot read the saved project.");
-        return HttpResponse{200,
-                            "model/3mf",
-                            std::move(bytes),
-                            {{"Content-Disposition", "attachment; filename=project.3mf"}, {"Cache-Control", "no-store"}}};
+        if (!checkpoint(id))
+            return HttpResponse::error(500, "save_failed", "Could not save this project. Retry or download a 3MF.");
+        return scene_response(id);
     });
 
     server.route("GET", "/api/v1/projects", [this](const HttpRequest&) { return HttpResponse::json(200, list().dump()); });
@@ -1123,7 +1517,10 @@ void ProjectService::add_routes(HttpServer& server)
                 return HttpResponse::error(400, "bad_request", "Expected {\"name\"?}.");
             name = body.value("name", std::string());
         }
-        return scene_response(create(name), 201);
+        auto id = create(name);
+        if (!req.project_id.empty())
+            m_presets.track(id, req.project_id);
+        return scene_response(id, 201);
     });
 
     server.route("GET", "/api/v1/projects/{id}", [scene_response](const HttpRequest& req) { return scene_response(req.params.at("id")); });
@@ -1136,7 +1533,7 @@ void ProjectService::add_routes(HttpServer& server)
 
     // The file is the request's body; ?filename= names it, and its extension its format.
     server.route("POST", "/api/v1/projects/{id}/import", [this, scene_response](const HttpRequest& req) {
-        std::string filename, object_param, type_param, plate_param;
+        std::string filename, object_param, type_param, plate_param, replace_id;
         for (const std::string& pair : [&] {
                  std::vector<std::string> parts;
                  size_t                   start = 0;
@@ -1153,6 +1550,8 @@ void ProjectService::add_routes(HttpServer& server)
                 filename = percent_decode(pair.substr(9)).value_or(std::string());
             else if (pair.rfind("object=", 0) == 0)
                 object_param = pair.substr(7);
+            else if (pair.rfind("replace=", 0) == 0)
+                replace_id = pair.substr(8);
             else if (pair.rfind("type=", 0) == 0)
                 type_param = pair.substr(5);
             else if (pair.rfind("plate=", 0) == 0)
@@ -1165,7 +1564,7 @@ void ProjectService::add_routes(HttpServer& server)
         std::string error;
         // Add Part / Add Modifier / … > Load...: ?object=N&type=part|negative_volume|modifier|support_blocker|support_enforcer
         std::optional<Into> into;
-        if (!object_param.empty() || !type_param.empty()) {
+        if (!object_param.empty() || !type_param.empty() || !replace_id.empty()) {
             static const std::map<std::string, ModelVolumeType> types = {{"part", ModelVolumeType::MODEL_PART},
                                                                          {"negative_volume", ModelVolumeType::NEGATIVE_VOLUME},
                                                                          {"modifier", ModelVolumeType::PARAMETER_MODIFIER},
@@ -1177,7 +1576,7 @@ void ProjectService::add_routes(HttpServer& server)
                 return HttpResponse::error(400, "bad_request",
                                            "Load a volume with both ?object= (a number from 0) and ?type= (part, negative_volume, "
                                            "modifier, support_blocker or support_enforcer).");
-            into = Into{size_t(std::stoul(object_param)), int(type->second)};
+            into = Into{size_t(std::stoul(object_param)), int(type->second), replace_id};
         }
         // ?plate=N (from 0): the plate the new objects go to, the first by default.
         if (!plate_param.empty() && (plate_param.size() > 6 || plate_param.find_first_not_of("0123456789") != std::string::npos))

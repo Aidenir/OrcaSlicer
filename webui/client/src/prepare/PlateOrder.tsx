@@ -1,3 +1,4 @@
+import { WindowTitle } from '../ui/WindowTitle';
 import { useRef, useState } from 'react';
 import { usePresets } from '../api/presets';
 import type { PlateSequences } from '../api/projects';
@@ -73,9 +74,7 @@ export function PlateOrder({ sequences, pending, error, save }: Props) {
           if (pending) event.preventDefault();
         }}
       >
-        <header className="dialog-header">
-          <h2>{t('Filament sequence')}</h2>
-        </header>
+        <WindowTitle title={t('Filament sequence')} busy={pending} />
         <div className="printer-dialog-body">
           <fieldset disabled={pending}>
             <legend>{t('First layer filament sequence')}</legend>

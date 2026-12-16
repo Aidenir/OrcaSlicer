@@ -1,3 +1,4 @@
+import type { Bed } from './sceneView';
 import type { components } from '../api/schema.gen';
 import type { Translator } from '../i18n/catalog';
 import type { MenuEntry } from '../ui/ContextMenu';
@@ -17,7 +18,7 @@ const VOLUME_ITEMS: readonly (readonly [VolumeType, string, IconName])[] = [
 ];
 
 // MenuFactory::append_submenu_add_generic(): the shapes, by the desktop's names.
-const SHAPES: readonly (readonly [Shape, string, IconName])[] = [
+export const SHAPES: readonly (readonly [Shape, string, IconName])[] = [
   ['cube', 'Cube', 'menu_obj_cube'],
   ['cylinder', 'Cylinder', 'menu_obj_cylinder'],
   ['sphere', 'Sphere', 'menu_obj_sphere'],
@@ -92,4 +93,13 @@ export function primitiveSizeFields(t: Translator['t'], shape: Shape, maxBedSize
 /** "Save these settings as default": the size the shape is offered with from now on. */
 export function savePrimitiveSize(shape: Shape, size: readonly number[]): void {
   localStorage.setItem(savedKey(shape), size.join(' '));
+}
+
+// What the desktop's "Add" dialog offers (Plater::priv::load_files and its file filters).
+export const MODEL_FILES = '.3mf,.stl,.obj,.step,.stp,.amf,.drc,.ply,.svg';
+// The larger side of the bed (mm), which the desktop's default sizes are proportional to.
+export function maxBedSize(bed: Bed): number {
+  const xs = bed.area.map((p) => p[0]!);
+  const ys = bed.area.map((p) => p[1]!);
+  return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
 }

@@ -132,9 +132,11 @@ OpResult delete_objects(const DeleteObjects& op, Model& model, std::string& erro
     return OpResult::Changed;
 }
 
-OpResult clone_objects(const CloneObjects& op, Model& model, int& plates, const DynamicPrintConfig& config, std::string& error)
+OpResult clone_objects(const CloneObjects& op, Model& model, int& plates, const DynamicPrintConfig& config,
+                       std::string& error, const Model* clipboard = nullptr)
 {
-    if (!check_objects(model, op.objects, error))
+    const auto& source = clipboard ? *clipboard : model;
+    if (!check_objects(source, op.objects, error))
         return OpResult::Refused;
     if (op.count < 1 || op.count > MAX_COPIES) {
         error = "The number of copies is from 1 to " + std::to_string(MAX_COPIES) + ".";
@@ -149,12 +151,12 @@ OpResult clone_objects(const CloneObjects& op, Model& model, int& plates, const 
     // nearest the object, on the plate it is on.
     std::vector<const ModelObject*> sources;
     for (size_t o : op.objects)
-        sources.push_back(model.objects[o]);
+        sources.push_back(source.objects[o]);
     std::set<int> touched;
     for (const ModelObject* src : sources) {
         if (src->instances.empty())
             continue;
-        const int           plate    = object_plate(*src, layout, op.plate);
+        const int           plate    = clipboard ? op.plate : object_plate(*src, layout, op.plate);
         const BoundingBoxf3 bbox     = src->instance_convex_hull_bounding_box(size_t(0));
         BoundingBoxf        on_plate = layout.box;
         on_plate.translate(layout.offset(plate));
@@ -784,6 +786,19 @@ OpResult move_to_plate(const MoveToPlate& op, Model& model, int& plates, const D
 
 } // namespace
 
+OpResult paste_objects(const Model& clipboard, Model& model, int plates, int plate, const DynamicPrintConfig& config,
+                       std::string& error)
+{
+    if (!check_plate(plate, plates, error))
+        return OpResult::Refused;
+    CloneObjects op;
+    op.plate = plate;
+    op.arrange = false;
+    for (size_t i = 0; i < clipboard.objects.size(); ++i)
+        op.objects.push_back(i);
+    return clone_objects(op, model, plates, config, error, &clipboard);
+}
+
 std::optional<ProjectOp> parse_op(const json& body, std::string& error)
 {
     if (!body.is_object() || !body.contains("op") || !body["op"].is_string()) {
@@ -792,7 +807,7 @@ std::optional<ProjectOp> parse_op(const json& body, std::string& error)
     }
     const std::string name = body["op"].get<std::string>();
     if (name == "plate.calibrate") return Calibrate{body};
-    if (name == "object.edit") return AdvancedEdit{body};
+    if (name == "object.edit" || name == "plate.edit") return AdvancedEdit{body};
     if (name == "object.delete") {
         DeleteObjects op;
         if (read_objects(body, op.objects, error))

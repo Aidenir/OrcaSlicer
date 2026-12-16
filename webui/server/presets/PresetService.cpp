@@ -28,7 +28,9 @@
 #include <functional>
 #include <future>
 #include <iomanip>
+#include <map>
 #include <memory>
+#include <stdexcept>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -135,6 +137,18 @@ json preset_list(const PresetCollection& presets, bool compatible_only)
                         {"label", preset.alias.empty() ? preset.name : preset.alias},
                         {"vendor", vendor_of(preset)},
                         {"kind", kind_of(preset)}});
+        if (preset.type == Preset::TYPE_FILAMENT) {
+            const auto* types = preset.config.option<ConfigOptionStrings>("filament_type");
+            if (types && !types->values.empty())
+                list.back()["material"] = types->values.front();
+            const auto* low = preset.config.option<ConfigOptionInts>("nozzle_temperature_range_low");
+            const auto* high = preset.config.option<ConfigOptionInts>("nozzle_temperature_range_high");
+            if (types && !types->values.empty() && low && !low->values.empty() && high && !high->values.empty() &&
+                !preset.filament_id.empty() && low->values.front() > 0 && high->values.front() >= low->values.front())
+                list.back()["tray"] = {{"tray_info_idx", preset.filament_id}, {"setting_id", preset.setting_id},
+                                       {"tray_type", types->values.front()}, {"nozzle_temp_min", low->values.front()},
+                                       {"nozzle_temp_max", high->values.front()}};
+        }
     }
     return list;
 }
@@ -336,8 +350,10 @@ json PresetService::state_locked() const
     const PresetBundle& b = *m_bundle;
 
     json filament_colors = json::array();
-    for (const std::string& name : b.filament_presets)
-        filament_colors.push_back(filament_color(b.filaments, name));
+    const auto* colors = b.project_config.option<ConfigOptionStrings>("filament_colour");
+    for (size_t i = 0; i < b.filament_presets.size(); ++i)
+        filament_colors.push_back(colors && i < colors->values.size() && !colors->values[i].empty()
+            ? colors->values[i] : filament_color(b.filaments, b.filament_presets[i]));
 
     const DynamicPrintConfig& printer = b.printers.get_edited_preset().config;
     const auto*               height  = printer.option<ConfigOptionFloat>("printable_height");
@@ -578,6 +594,21 @@ bool PresetService::check_name(const std::string& type, const std::string& name,
 }
 
 // As the desktop's Tab::save_preset, after its SavePresetDialog accepted the name.
+bool PresetService::used_elsewhere(const std::string& type, const std::string& name) const
+{
+    for (const auto& [id, other] : m_workspaces) {
+        if (id == m_active || other.data.is_null())
+            continue;
+        if (other.data.at(type).at("name") == name)
+            return true;
+        if (type == "filament")
+            for (const auto& slot : other.data.at("slots"))
+                if (slot == name)
+                    return true;
+    }
+    return false;
+}
+
 bool PresetService::save_preset(const std::string& type, const std::string& name_in, bool detach, std::string& error,
                                 const std::string& rename_from)
 {
@@ -596,6 +627,10 @@ bool PresetService::save_preset(const std::string& type, const std::string& name
             return false;
         }
         const bool existed = presets->find_preset(name, false) != nullptr;
+        if ((existed && used_elsewhere(type, name)) || (!rename_from.empty() && used_elsewhere(type, rename_from))) {
+            error = "Another project uses this preset. Save a copy under a new name.";
+            return false;
+        }
         if (!rename_from.empty()) {
             const Preset& current = presets->get_selected_preset();
             if (existed || current.name != rename_from || !current.is_user() || !current.can_overwrite() ||
@@ -698,6 +733,10 @@ bool PresetService::delete_preset(
         Preset& selected = presets->get_selected_preset();
         if (selected.name != name) {
             error = "\"" + name + "\" is not the selected preset.";
+            return false;
+        }
+        if (used_elsewhere(type, name)) {
+            error = "Another project uses this preset.";
             return false;
         }
         if (!selected.can_overwrite()) {
@@ -903,7 +942,27 @@ bool PresetService::set_installed_variants(const std::string&              vendo
             error = "Save or discard preset changes before changing installed printers.";
             return false;
         }
+        for (const auto& preset : m_bundle->printers.get_presets()) {
+            if (preset.vendor && preset.vendor->id == vendor_id && preset.is_visible &&
+                preset.config.opt_string("printer_model") == model_id &&
+                std::find(variants.begin(), variants.end(), preset.config.opt_string("printer_variant")) == variants.end() &&
+                used_elsewhere("printer", preset.name)) {
+                error = "Another project uses this printer variant.";
+                return false;
+            }
+        }
+        const bool first_install = !variants.empty() && std::none_of(model->variants.begin(), model->variants.end(),
+            [&](const auto& v) { return m_app_config->get_variant(vendor_id, model_id, v.name); });
         m_bundle->export_selections(*m_app_config);
+        if (first_install && vendor_id == "Elegoo" && model->model_id == "elegoo-elegoo-centauri-carbon-2") {
+            const auto& section = AppConfig::SECTION_FILAMENTS;
+            std::map<std::string, std::string> installed;
+            if (m_app_config->has_section(section))
+                installed = m_app_config->get_section(section);
+            for (const auto& name : model->default_materials)
+                installed[name] = "true";
+            m_app_config->set_section(section, installed);
+        }
         for (const VendorProfile::PrinterVariant& variant : model->variants) {
             const bool install = std::find(variants.begin(), variants.end(), variant.name) != variants.end();
             m_app_config->set_variant(vendor_id, model_id, variant.name, install);
@@ -1020,18 +1079,155 @@ json PresetService::import_bundle(const std::string& bytes)
     return {{"imported", files.size()}, {"skipped", profiles.size() - files.size()}};
 }
 
+// Keep only selections and overrides per project. Copying PresetBundle would duplicate
+// thousands of library profiles per open tab. Access to the working bundle is serialized.
+json PresetService::capture() const
+{
+    const auto& b = *m_bundle;
+    json data = {{"slots", b.filament_presets}, {"editing", m_filament_slot}};
+    auto capture_preset = [&](const char* key, const PresetCollection& presets) {
+        const auto& preset = presets.get_edited_preset();
+        data[key] = {{"name", preset.name}, {"changes", json::object()}};
+        for (const auto& option : presets.current_dirty_options())
+            if (preset.config.has(option))
+                data[key]["changes"][option] = preset.config.opt_serialize(option);
+    };
+    capture_preset("printer", b.printers);
+    capture_preset("print", b.prints);
+    capture_preset("filament", b.filaments);
+    for (const auto& key : b.project_config.keys())
+        data["project"][key] = b.project_config.opt_serialize(key);
+    return data;
+}
+
+void PresetService::restore(const json& data)
+{
+    auto& b = *m_bundle;
+    ConfigSubstitutionContext substitutions(SUBSTITUTION_RULE);
+    auto apply = [&](DynamicPrintConfig& config, const json& changes) {
+        for (const auto& [key, value] : changes.items())
+            if (config.has(key))
+                config.set_deserialize(key, value.get<std::string>(), substitutions);
+    };
+    auto select = [&](const char* key, PresetCollection& presets) {
+        const auto& entry = data.at(key);
+        const auto name = entry.at("name").get<std::string>();
+        const auto* preset = presets.find_preset(name);
+        if (!preset || !preset->is_visible)
+            throw std::invalid_argument("A project preset is no longer installed: " + name);
+        presets.select_preset_by_name(name, true);
+        apply(presets.get_edited_preset().config, entry.at("changes"));
+        presets.update_dirty();
+    };
+    select("printer", b.printers);
+    select("print", b.prints);
+    select("filament", b.filaments);
+    const auto slots = data.at("slots").get<std::vector<std::string>>();
+    if (slots.size() != b.filament_presets.size())
+        b.set_num_filaments(unsigned(slots.size()), "");
+    b.filament_presets = slots;
+    m_filament_slot = data.at("editing").get<size_t>();
+    apply(b.project_config, data.at("project"));
+    b.update_compatible(PresetSelectCompatibleType::Never);
+    b.update_multi_material_filament_presets();
+}
+
+void PresetService::track(const std::string& id, const std::string& source, json saved)
+{
+    std::lock_guard lock(m_mutex);
+    if (saved.is_null() && !source.empty() && m_workspaces.count(source))
+        saved = workspace(source);
+    m_workspaces[id] = {std::move(saved), generation()};
+}
+
+void PresetService::forget(const std::string& id)
+{
+    std::lock_guard lock(m_mutex);
+    m_workspaces.erase(id);
+    if (m_active == id)
+        m_active.clear();
+}
+
+json PresetService::workspace(const std::string& id) const
+{
+    std::lock_guard lock(m_mutex);
+    const auto it = m_workspaces.find(id);
+    if (it != m_workspaces.end() && !it->second.data.is_null())
+        return it->second.data;
+    return capture();
+}
+
+uint64_t PresetService::generation(const std::string& id) const
+{
+    std::lock_guard lock(m_mutex);
+    const auto it = m_workspaces.find(id);
+    return it == m_workspaces.end() || it->second.data.is_null() ? generation() : it->second.version;
+}
+
+void PresetService::activate(const std::string& id)
+{
+    if (id.empty() || id == m_active)
+        return;
+    auto& target = m_workspaces.at(id);
+    if (target.data.is_null())
+        target.data = capture();
+    else {
+        const auto previous = capture();
+        try {
+            restore(target.data);
+        } catch (...) {
+            restore(previous);
+            throw;
+        }
+    }
+    m_active = id;
+}
+
+DynamicPrintConfig PresetService::project_config(const std::string& id, std::string* printer_type)
+{
+    std::lock_guard lock(m_mutex);
+    if (m_workspaces.count(id) && !m_workspaces.at(id).data.is_null())
+        activate(id);
+    return printer_type ? export_config(*printer_type) : full_config();
+}
+
+json PresetService::project_state(const std::string& id)
+{
+    std::lock_guard lock(m_mutex);
+    if (m_workspaces.count(id) && !m_workspaces.at(id).data.is_null())
+        activate(id);
+    return state_locked();
+}
+
 void PresetService::add_routes(HttpServer& server)
 {
-    server.route("GET", "/api/v1/presets", [this](const HttpRequest&) { return HttpResponse::json(200, state().dump()); });
+    auto route = [&](const char* method, const char* path, HttpServer::Handler handler) {
+        server.route(method, path, [this, handler = std::move(handler)](const HttpRequest& req) {
+            std::lock_guard lock(m_mutex);
+            if (!req.project_id.empty() && !m_workspaces.count(req.project_id))
+                return HttpResponse::error(404, "not_found", "Reopen the project.");
+            try {
+                activate(req.project_id);
+            } catch (const std::exception& e) {
+                return HttpResponse::error(409, "missing_preset", e.what());
+            }
+            const auto before = generation();
+            auto response = handler(req);
+            if (before != generation() && !m_active.empty())
+                m_workspaces[m_active] = {capture(), generation()};
+            return response;
+        });
+    };
+    route("GET", "/api/v1/presets", [this](const HttpRequest&) { return HttpResponse::json(200, state().dump()); });
 
-    server.route("GET", "/api/v1/presets/bundle", [this](const HttpRequest&) {
+    route("GET", "/api/v1/presets/bundle", [this](const HttpRequest&) {
         try {
             return HttpResponse{200, "application/zip", export_bundle(), {{"Content-Disposition", "attachment; filename=orca-presets.zip"}}};
         } catch (const std::exception& e) {
             return HttpResponse::error(422, "export_failed", e.what());
         }
     });
-    server.route("POST", "/api/v1/presets/bundle", [this](const HttpRequest& req) {
+    route("POST", "/api/v1/presets/bundle", [this](const HttpRequest& req) {
         try {
             return HttpResponse::json(200, import_bundle(req.body).dump());
         } catch (const std::exception& e) {
@@ -1039,7 +1235,7 @@ void PresetService::add_routes(HttpServer& server)
         }
     });
 
-    server.route("POST", "/api/v1/presets/select", [this](const HttpRequest& req) {
+    route("POST", "/api/v1/presets/select", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
         if (!body.is_object() || !body.contains("type") || !body["type"].is_string() || !body.contains("name") || !body["name"].is_string())
             return HttpResponse::error(400, "bad_request", "Expected {\"type\", \"name\", \"slot\"?}.");
@@ -1059,7 +1255,119 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, state().dump());
     });
 
-    server.route("PUT", "/api/v1/presets/filaments", [this](const HttpRequest& req) {
+    route("GET", "/api/v1/presets/filaments/catalog", [this](const HttpRequest&) {
+        std::lock_guard lock(m_mutex);
+        const auto& b = *m_bundle;
+        json entries = json::array();
+        for (const auto& preset : b.filaments.get_presets()) {
+            if (!preset.is_system || preset.is_default || !preset.is_compatible)
+                continue;
+            const auto* types = preset.config.option<ConfigOptionStrings>("filament_type");
+            entries.push_back({{"name", preset.name}, {"label", preset.alias.empty() ? preset.name : preset.alias},
+                               {"vendor", vendor_of(preset)}, {"enabled", preset.is_visible},
+                               {"material", types && !types->values.empty() ? types->values.front() : ""}});
+        }
+        return HttpResponse::json(200, json{{"generation", generation()}, {"presets", entries}}.dump());
+    });
+
+    route("PUT", "/api/v1/presets/filaments/catalog", [this](const HttpRequest& req) {
+        const auto body = json::parse(req.body, nullptr, false);
+        if (!body.contains("changes") || !body.at("changes").is_object() || !body.contains("generation"))
+            return HttpResponse::error(400, "bad_request", "Expected filament visibility changes.");
+        {
+            std::lock_guard lock(m_mutex);
+            auto& b = *m_bundle;
+            if (body.at("generation") != generation())
+                return HttpResponse::error(409, "stale", "Presets changed. Reopen the filament list.");
+            std::vector<std::pair<Preset*, bool>> updates;
+            for (const auto& [name, enabled] : body.at("changes").items()) {
+                auto* preset = b.filaments.find_preset(name, false, true);
+                if (!enabled.is_boolean() || !preset || preset->name != name || !preset->is_system ||
+                    preset->is_default || !preset->is_compatible)
+                    return HttpResponse::error(400, "bad_request", "Choose compatible built-in filaments.");
+                if (!enabled.get<bool>() && (name == b.filaments.get_selected_preset_name() ||
+                    std::find(b.filament_presets.begin(), b.filament_presets.end(), name) != b.filament_presets.end()))
+                    return HttpResponse::error(409, "in_use", "Reassign this filament before hiding it.");
+                if (!enabled.get<bool>() && used_elsewhere("filament", name))
+                    return HttpResponse::error(409, "in_use", "Another project uses this filament.");
+                updates.emplace_back(preset, enabled.get<bool>());
+            }
+            // Keep other printers' installed presets and all current slot assignments.
+            const auto& section = AppConfig::SECTION_FILAMENTS;
+            std::map<std::string, std::string> installed;
+            if (m_app_config->has_section(section))
+                installed = m_app_config->get_section(section);
+            for (const auto& [preset, enabled] : updates) {
+                for (const auto& old : preset->renamed_from)
+                    installed.erase(old);
+                if (enabled)
+                    installed[preset->name] = "true";
+                else
+                    installed.erase(preset->name);
+                preset->is_visible = enabled;
+            }
+            m_app_config->set_section(section, installed);
+            save_selections();
+            ++m_generation;
+        }
+        changed();
+        return HttpResponse::json(200, state().dump());
+    });
+
+    // Validate the entire tray assignment before changing anything. Never drop a
+    // slot here: object and painted facet assignments refer to its one-based index.
+    route("PUT", "/api/v1/presets/filaments/assign", [this](const HttpRequest& req) {
+        const auto body = json::parse(req.body, nullptr, false);
+        const auto invalid = HttpResponse::error(422, "invalid_filament", "Check the selected materials and colours.");
+        if (!body.is_object() || !body.contains("slots") || !body["slots"].is_array())
+            return invalid;
+        {
+            std::lock_guard lock(m_mutex);
+            auto& bundle = *m_bundle;
+            const auto& slots = body["slots"];
+            if (slots.empty() || slots.size() > MAXIMUM_EXTRUDER_NUMBER || slots.size() < bundle.filament_presets.size())
+                return invalid;
+            const auto current = state_locked().at("filament");
+            if (!body.contains("selected") || body["selected"] != current["selected"] ||
+                !body.contains("colors") || body["colors"] != current["colors"])
+                return HttpResponse::error(409, "stale", "Filaments changed. Reopen the filament assignments.");
+            for (size_t i = 0; i < slots.size(); ++i) {
+                const auto& slot = slots[i];
+                if (!slot.is_object() || !slot.contains("name") || !slot["name"].is_string() ||
+                    !slot.contains("color") || !slot["color"].is_string())
+                    return invalid;
+                const auto color = slot["color"].get<std::string>();
+                if (color.size() != 7 || color.front() != '#' || color.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+                    return invalid;
+                const auto name = slot["name"].get<std::string>();
+                if (i < bundle.filament_presets.size() && name == bundle.filament_presets[i])
+                    continue;
+                const auto* preset = bundle.filaments.find_preset(name);
+                if (!preset || !preset->is_visible || !preset->is_compatible)
+                    return invalid;
+                if (i == m_filament_slot && bundle.filaments.current_is_dirty())
+                    return HttpResponse::error(409, "unsaved_changes", "Save or discard filament edits first.");
+            }
+            if (slots.size() != bundle.filament_presets.size())
+                bundle.set_num_filaments(unsigned(slots.size()), slots.back()["color"].get<std::string>());
+            auto& colors = bundle.project_config.option<ConfigOptionStrings>("filament_colour")->values;
+            auto& multi = bundle.project_config.option<ConfigOptionStrings>("filament_multi_colour")->values;
+            colors.resize(slots.size());
+            multi.resize(slots.size());
+            for (size_t i = 0; i < slots.size(); ++i) {
+                bundle.set_filament_preset(i, slots[i]["name"].get<std::string>());
+                if (colors[i] != slots[i]["color"])
+                    multi[i] = colors[i] = slots[i]["color"].get<std::string>();
+            }
+            sync_filament_slot();
+            save_selections();
+            ++m_generation;
+        }
+        changed();
+        return HttpResponse::json(200, state().dump());
+    });
+
+    route("PUT", "/api/v1/presets/filaments", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
         if (!body.is_object() || !body.contains("count") || !body["count"].is_number_integer() || body["count"].get<long long>() < 1 ||
             (body.contains("colour") && !body["colour"].is_string()))
@@ -1070,7 +1378,7 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, state().dump());
     });
 
-    server.route("POST", "/api/v1/presets/variant", [this](const HttpRequest& req) {
+    route("POST", "/api/v1/presets/variant", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
         if (!body.is_object() || !body.contains("variant") || !body["variant"].is_string())
             return HttpResponse::error(400, "bad_request", "Expected {\"variant\"}.");
@@ -1084,7 +1392,7 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, state().dump());
     });
 
-    server.route("GET", "/api/v1/presets/{type}/config", [this](const HttpRequest& req) {
+    route("GET", "/api/v1/presets/{type}/config", [this](const HttpRequest& req) {
         json        out;
         std::string error;
         if (!edited_config(req.params.at("type"), out, error))
@@ -1092,7 +1400,7 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, out.dump());
     });
 
-    server.route("PATCH", "/api/v1/presets/{type}/config", [this](const HttpRequest& req) {
+    route("PATCH", "/api/v1/presets/{type}/config", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
         if (!body.is_object() || !body.contains("changes"))
             return HttpResponse::error(400, "bad_request", "Expected {\"changes\": [{\"key\", \"value\", \"index\"?}]}.");
@@ -1108,7 +1416,7 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, out.dump());
     });
 
-    server.route("POST", "/api/v1/presets/{type}/compare", [this](const HttpRequest& req) {
+    route("POST", "/api/v1/presets/{type}/compare", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
         if (!body.contains("name") || !body["name"].is_string())
             return HttpResponse::error(400, "bad_request", "Expected a preset name.");
@@ -1129,7 +1437,7 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, rows.dump());
     });
 
-    server.route("POST", "/api/v1/presets/{type}/check-name", [this](const HttpRequest& req) {
+    route("POST", "/api/v1/presets/{type}/check-name", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
         if (!body.is_object() || !body.contains("name") || !body["name"].is_string())
             return HttpResponse::error(400, "bad_request", "Expected {\"name\"}.");
@@ -1140,7 +1448,7 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, out.dump());
     });
 
-    server.route("POST", "/api/v1/presets/{type}/save", [this](const HttpRequest& req) {
+    route("POST", "/api/v1/presets/{type}/save", [this](const HttpRequest& req) {
         const json body = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
         if (!body.is_object() || (body.contains("name") && !body["name"].is_string()) || (body.contains("detach") && !body["detach"].is_boolean()) ||
             (body.contains("rename_from") && (!body["rename_from"].is_string() || body["rename_from"] == "")))
@@ -1152,14 +1460,14 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, state().dump());
     });
 
-    server.route("POST", "/api/v1/presets/{type}/discard", [this](const HttpRequest& req) {
+    route("POST", "/api/v1/presets/{type}/discard", [this](const HttpRequest& req) {
         std::string error;
         if (!discard_changes(req.params.at("type"), error))
             return HttpResponse::error(404, "not_found", error);
         return HttpResponse::json(200, state().dump());
     });
 
-    server.route("POST", "/api/v1/presets/{type}/delete", [this](const HttpRequest& req) {
+    route("POST", "/api/v1/presets/{type}/delete", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
         if (!body.is_object() || !body.contains("name") || !body["name"].is_string())
             return HttpResponse::error(400, "bad_request", "Expected {\"name\"}.");
@@ -1181,7 +1489,7 @@ void PresetService::add_routes(HttpServer& server)
         return HttpResponse::json(200, state().dump());
     });
 
-    server.route("GET", "/api/v1/printers/cover/{vendor}/{model}", [this](const HttpRequest& req) {
+    route("GET", "/api/v1/printers/cover/{vendor}/{model}", [this](const HttpRequest& req) {
         std::string path;
         {
             std::lock_guard lock(m_mutex);
@@ -1201,9 +1509,9 @@ void PresetService::add_routes(HttpServer& server)
         return response;
     });
 
-    server.route("GET", "/api/v1/printers/catalog", [this](const HttpRequest&) { return HttpResponse::json(200, catalog().dump()); });
+    route("GET", "/api/v1/printers/catalog", [this](const HttpRequest&) { return HttpResponse::json(200, catalog().dump()); });
 
-    server.route("PUT", "/api/v1/printers/catalog/{vendor}/{model}", [this](const HttpRequest& req) {
+    route("PUT", "/api/v1/printers/catalog/{vendor}/{model}", [this](const HttpRequest& req) {
         const json body = json::parse(req.body, nullptr, false);
         if (!body.is_object() || !body.contains("installed") || !body["installed"].is_array())
             return HttpResponse::error(400, "bad_request", "Expected {\"installed\": [variant, ...]}.");

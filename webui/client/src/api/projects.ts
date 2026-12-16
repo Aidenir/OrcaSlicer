@@ -1,9 +1,11 @@
+import { zipSync } from 'fflate';
 import { PRESETS_KEY, type PresetState } from './presets';
 import { uploadThumbnail } from '../scene/thumbnail';
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { create } from 'zustand';
 
-import { api, ApiError, unwrap } from './client';
+import { usePrepareSelection } from '../prepare/selection';
+import { api, ApiError, unwrap, setApiProject } from './client';
 import { resetAutosave } from './recovery';
 import { queryClient } from './queryClient';
 import type { components } from './schema.gen';
@@ -18,30 +20,87 @@ const projectKey = (id: string) => ['project', id] as const;
 const sliceKey = (id: string, plate: number) => ['slice', id, plate] as const;
 
 interface CurrentProject {
-  /** The project the Prepare tab shows; undefined until one is open. */
   id: string | undefined;
-  /** The plate the user works on, from 0. */
   plate: number;
+  tabs: string[];
   setId(id: string): void;
+  close(id: string): void;
   setPlate(plate: number): void;
 }
 
-export const useCurrentProject = create<CurrentProject>()((set) => ({
-  id: undefined,
-  plate: 0,
-  setId: (id) => {
-    set({ id, plate: 0 });
-    try {
-      sessionStorage.setItem('orca.project', id);
-    } catch {
-      /* Storage may be disabled. */
+function savedTabs(): string[] {
+  try {
+    const tabs: unknown = JSON.parse(sessionStorage.getItem('orca.tabs') ?? '[]');
+    if (Array.isArray(tabs)) return tabs.filter((id): id is string => typeof id === 'string');
+  } catch {
+    /* Private browsing. */
+  }
+  return [];
+}
+
+const plates = new Map<string, number>();
+export const useCurrentProject = create<CurrentProject>()((set, get) => {
+  function switchTo(id: string | undefined, tabs: string[]) {
+    const prev = get();
+    if (prev.id) plates.set(prev.id, prev.plate);
+    if (id !== prev.id) {
+      setApiProject(id);
+      usePrepareSelection.setState({ objects: new Set(), menu: undefined });
+      for (const key of [PRESETS_KEY, ['preset-config'], ['filament-catalog']]) {
+        void queryClient.cancelQueries({ queryKey: key });
+        queryClient.removeQueries({ queryKey: key });
+      }
     }
-  },
-  setPlate: (plate) => set({ plate }),
-}));
+    set({ id, plate: id ? (plates.get(id) ?? 0) : 0, tabs });
+    try {
+      sessionStorage.setItem('orca.tabs', JSON.stringify(tabs));
+      if (id) sessionStorage.setItem('orca.project', id);
+      else sessionStorage.removeItem('orca.project');
+    } catch {
+      /* The current page still works without storage. */
+    }
+  }
+  return {
+    id: undefined,
+    plate: 0,
+    tabs: savedTabs(),
+    setId(id) {
+      const { tabs } = get();
+      switchTo(id, tabs.includes(id) ? tabs : [...tabs, id]);
+    },
+    close(id) {
+      const current = get();
+      const tabs = current.tabs.filter((t) => t !== id);
+      switchTo(
+        id === current.id ? tabs[Math.min(current.tabs.indexOf(id), tabs.length - 1)] : current.id,
+        tabs,
+      );
+    },
+    setPlate: (plate) => set({ plate }),
+  };
+});
+
+export function useOpenProjects() {
+  return useQuery({
+    queryKey: ['open-projects'],
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/projects', { signal })),
+    retry: false,
+    refetchInterval: 5000,
+  });
+}
+
+export async function saveProject(id: string, name?: string) {
+  const project = await unwrap(
+    api.PUT('/api/v1/projects/{id}', { params: { path: { id } }, body: name ? { name } : {} }),
+  );
+  setProject(project);
+  await queryClient.invalidateQueries({ queryKey: ['open-projects'] });
+  return project;
+}
 
 export async function createProject(name?: string) {
   const project = await unwrap(api.POST('/api/v1/projects', { body: name ? { name } : {} }));
+  void queryClient.invalidateQueries({ queryKey: ['open-projects'] });
   resetAutosave(project.id);
   queryClient.removeQueries({ queryKey: ['slice', project.id] });
   setProject(project);
@@ -62,6 +121,7 @@ export function openProject(): Promise<string> {
     } catch {
       /* Use the first open project. */
     }
+    useCurrentProject.setState((s) => ({ tabs: s.tabs.filter((id) => projects.some((p) => p.id === id)) }));
     const id = projects.find((p) => p.id === last)?.id ?? projects[0]?.id ?? (await createProject()).id;
     const selected = useCurrentProject.getState().id;
     if (selected) return selected;
@@ -90,7 +150,7 @@ function setProject(project: Project) {
 
 /** Uploads model files into the current project, one after the other. */
 /** Posts one model file to the project's import route, with `query` added to its name. */
-async function importFile(id: string, file: File, query = ''): Promise<Project> {
+export async function importFile(id: string, file: File, query = ''): Promise<Project> {
   const response = await fetch(
     `${import.meta.env.BASE_URL}api/v1/projects/${encodeURIComponent(id)}/import?filename=${encodeURIComponent(file.name)}${query}`,
     { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
@@ -144,7 +204,12 @@ export function useImportFiles() {
     mutationFn: async ({ files, plate }: { files: readonly File[]; plate: number }) => {
       const id = useCurrentProject.getState().id ?? (await openProject());
       let project: Project | undefined;
-      for (const file of files) project = await importFile(id, file, `&plate=${plate}`);
+      for (const input of files) {
+        const models = /\.zip$/i.test(input.name)
+          ? await (await import('./modelArchive')).modelArchive(input)
+          : [input];
+        for (const file of models) project = await importFile(id, file, `&plate=${plate}`);
+      }
       return project;
     },
   });
@@ -171,7 +236,49 @@ export function useLoadVolumes() {
   });
 }
 
-/** Applies an operation to the current project; the server replies with the project after it. */
+const clipboardKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+  b.toString(16).padStart(2, '0'),
+).join('');
+const useCopied = create<{ ready: boolean }>(() => ({ ready: false }));
+
+export function useObjectClipboard() {
+  const ready = useCopied((s) => s.ready);
+  const project = useProject().data;
+  const plate = useCurrentProject((s) => s.plate);
+  const selected = usePrepareSelection((s) => s.objects);
+  const mutation = useMutation({
+    mutationKey: ['clipboard'],
+    retry: false,
+    mutationFn: async ({ action, objects }: { action: 'copy' | 'cut' | 'paste'; objects: number[] }) => {
+      if (!project) throw new Error('No current project.');
+      return unwrap(
+        api.POST('/api/v1/projects/{id}/clipboard', {
+          params: { path: { id: project.id } },
+          body: { key: clipboardKey, revision: project.revision, action, objects, plate },
+        }),
+      );
+    },
+    onSuccess: (next, { action }) => {
+      if (action !== 'paste') useCopied.setState({ ready: true });
+      if (action === 'copy') return;
+      setProject(next);
+      if (useCurrentProject.getState().id === next.id) {
+        const first = project?.objects.length ?? 0;
+        usePrepareSelection
+          .getState()
+          .select(
+            new Set(action === 'paste' ? next.objects.slice(first).map((_, index) => first + index) : []),
+          );
+      }
+    },
+  });
+  return {
+    ready,
+    mutation,
+    run: (action: 'copy' | 'cut' | 'paste', objects = [...selected]) => mutation.mutate({ action, objects }),
+  };
+}
+
 export function useProjectOp() {
   return useMutation({
     mutationFn: ({ id, op }: { id: string; op: ProjectOp }) =>
@@ -294,31 +401,71 @@ export function useSlicePlate() {
 }
 
 /** Build once per slice. Check the final response too, in case the slice changed during export. */
+async function slicedFile(id: string, plate: number, slice: string) {
+  const path = { id, plate: plate + 1, slice };
+  const { job } = await unwrap(
+    api.POST('/api/v1/projects/{id}/plates/{plate}/sliced/{slice}', { params: { path } }),
+  );
+  let name = 'plate_' + path.plate + '.gcode.3mf';
+  for (;;) {
+    const status = await unwrap(api.GET('/api/v1/jobs/{id}', { params: { path: { id: job } } }));
+    if (status.state === 'done') {
+      const result = status.result as { name?: string } | undefined;
+      if (result?.name) name = result.name;
+      break;
+    }
+    if (status.state !== 'running') throw new Error(status.error ?? 'Export cancelled.');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  const blob = await unwrap(
+    api.GET('/api/v1/projects/{id}/plates/{plate}/sliced/{slice}', {
+      params: { path },
+      parseAs: 'blob',
+    }),
+  );
+  return { name, blob };
+}
+
 export function useExportSlicedPlate() {
   return useMutation({
     retry: false,
-    mutationFn: async ({ id, plate, slice }: { id: string; plate: number; slice: string }) => {
-      const path = { id, plate: plate + 1, slice };
-      const { job } = await unwrap(
-        api.POST('/api/v1/projects/{id}/plates/{plate}/sliced/{slice}', { params: { path } }),
-      );
-      let name = 'plate_' + path.plate + '.gcode.3mf';
-      for (;;) {
-        const status = await unwrap(api.GET('/api/v1/jobs/{id}', { params: { path: { id: job } } }));
-        if (status.state === 'done') {
-          const result = status.result as { name?: string } | undefined;
-          if (result?.name) name = result.name;
-          break;
+    mutationFn: async (request: { id: string; plate: number; slice: string } | { id: string; all: true }) => {
+      const { id } = request;
+      const download = async () => {
+        if (!('all' in request)) return slicedFile(id, request.plate, request.slice);
+        const plan = () =>
+          unwrap(
+            api.POST('/api/v1/projects/{id}/print-plan', { params: { path: { id } }, body: { plate: null } }),
+          );
+        const review = await plan();
+        if (!review.items.length || review.items.some((i) => i.issue || !i.slice_id))
+          throw new Error('Slice all printable plates before exporting.');
+        const entries: Record<string, Uint8Array> = {};
+        let size = 0;
+        for (const item of review.items) {
+          const { blob } = await slicedFile(id, item.plate, item.slice_id!);
+          if ((size += blob.size) > 512 * 1024 * 1024)
+            throw new Error('Export plates individually for batches larger than 512 MB.');
+          entries['plate_' + (item.plate + 1) + '.gcode.3mf'] = new Uint8Array(await blob.arrayBuffer());
         }
-        if (status.state !== 'running') throw new Error(status.error ?? 'Export cancelled.');
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-      const blob = await unwrap(
-        api.GET('/api/v1/projects/{id}/plates/{plate}/sliced/{slice}', {
-          params: { path },
-          parseAs: 'blob',
-        }),
-      );
+        const current = await plan();
+        if (
+          review.revision !== current.revision ||
+          review.items.length !== current.items.length ||
+          current.items.some(
+            (item, index) =>
+              item.issue ||
+              item.slice_id !== review.items[index]?.slice_id ||
+              item.plate !== review.items[index]?.plate,
+          )
+        )
+          throw new Error('The sliced plates changed during export. Please try again.');
+        return {
+          name: 'plates.zip',
+          blob: new Blob([new Uint8Array(zipSync(entries, { level: 0 }))], { type: 'application/zip' }),
+        };
+      };
+      const { name, blob } = await download();
       const a = document.createElement('a');
       const url = URL.createObjectURL(blob);
       a.href = url;
@@ -337,7 +484,12 @@ export function gcodeUrl(id: string, plate: number): string {
 /** Brings the queries up to date with a server event. */
 export function applyProjectEvent(type: string, data: unknown): void {
   const d = (data ?? {}) as { id?: string; kind?: string; info?: { project?: string } };
+  if (type === 'project.removed' && d.id) {
+    useCurrentProject.getState().close(d.id);
+    void queryClient.invalidateQueries({ queryKey: ['open-projects'] });
+  }
   if (type === 'project.changed' && d.id !== undefined) {
+    void queryClient.invalidateQueries({ queryKey: ['open-projects'] });
     void queryClient.invalidateQueries({ queryKey: projectKey(d.id) });
     void queryClient.invalidateQueries({ queryKey: ['slice', d.id] });
   } else if (type === 'presets.changed') {

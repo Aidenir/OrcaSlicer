@@ -1,7 +1,13 @@
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
-import { createProject, useCurrentProject, useProject, useProjectFile } from '../api/projects';
+import {
+  createProject,
+  useOpenProjects,
+  useCurrentProject,
+  useProject,
+  useProjectFile,
+} from '../api/projects';
 import { schedule, useSaveState, useDrafts, updateDraft, type Draft } from '../api/recovery';
 import { useT } from '../i18n/store';
 import { navigate } from './routes';
@@ -16,10 +22,14 @@ export function Projects() {
   const drafts = useDrafts();
   const file = useProjectFile();
   const [confirm, setConfirm] = useState('');
-  const live = useQuery({
-    queryKey: ['open-projects'],
-    queryFn: () => unwrap(api.GET('/api/v1/projects')),
-    retry: false,
+  const live = useOpenProjects();
+  const discard = useMutation({
+    mutationFn: async (id: string) => {
+      const response = await api.DELETE('/api/v1/projects/{id}', { params: { path: { id } } });
+      if (!response.response.ok) throw new Error(t('Could not delete the project.'));
+      useCurrentProject.getState().close(id);
+      await live.refetch();
+    },
   });
   const action = useMutation({
     mutationFn: async (item: string | Draft | null) => {
@@ -35,7 +45,7 @@ export function Projects() {
     },
   });
   const remove = useMutation({ mutationFn: updateDraft, onSuccess: () => setConfirm('') });
-  const error = action.error ?? remove.error;
+  const error = action.error ?? remove.error ?? discard.error;
   return (
     <div className="projects">
       <section>
@@ -49,19 +59,37 @@ export function Projects() {
         <h2>{t('Open on server')}</h2>
         {live.isError && <p role="alert">{t('Cannot reach the server')}</p>}
         {live.data?.projects.length === 0 && <p>{t('No open projects')}</p>}
-        {live.data?.projects.map((p) => (
-          <article key={p.id}>
-            <div>
-              <strong>{p.name}</strong>
-              <small>
-                #{p.id} · {t('Revision')} {p.revision}
-              </small>
-            </div>
-            <button disabled={action.isPending} onClick={() => action.mutate(p.id)}>
-              {p.id === current ? t('Continue') : t('Open')}
-            </button>
-          </article>
-        ))}
+        {live.data?.projects
+          .slice()
+          .sort((a, b) => (b.saved_at ?? 0) - (a.saved_at ?? 0))
+          .map((p) => (
+            <article key={p.id}>
+              <div>
+                <strong>{p.name}</strong>
+                <small>
+                  #{p.id} · {t('Revision')} {p.revision}
+                </small>
+                {p.saved_at ? <small>{new Date(p.saved_at).toLocaleString()}</small> : null}
+              </div>
+              <button disabled={action.isPending} onClick={() => action.mutate(p.id)}>
+                {p.id === current ? t('Continue') : t('Open')}
+              </button>
+              <button
+                disabled={discard.isPending}
+                className="danger"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t('Permanently delete %s from the server? This closes it for everyone.', p.name),
+                    )
+                  )
+                    discard.mutate(p.id);
+                }}
+              >
+                {t('Delete')}
+              </button>
+            </article>
+          ))}
         <h2>{t('Recovery copies')}</h2>
         <p>
           {t(

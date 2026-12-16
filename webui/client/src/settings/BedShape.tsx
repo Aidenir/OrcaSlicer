@@ -1,3 +1,4 @@
+import { WindowTitle } from '../ui/WindowTitle';
 import { useState } from 'react';
 import { useT } from '../i18n/store';
 
@@ -97,9 +98,7 @@ export function BedShape({
           }}
           onCancel={() => setOpen(false)}
         >
-          <header className="dialog-header">
-            <h2>{t('Bed shape')}</h2>
-          </header>
+          <WindowTitle title={t('Bed shape')} onClose={() => setOpen(false)} />
           <div className="preset-dialog-body bed-editor">
             <select aria-label={t('Shape')} value={shape} onChange={(e) => setShape(e.target.value)}>
               <option value="custom">{t('Custom')}</option>

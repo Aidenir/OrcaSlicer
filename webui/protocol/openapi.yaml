@@ -152,6 +152,302 @@ paths:
                   job: { type: string }
         "404":
           description: Storage disabled or unknown folder
+  /api/v1/bambu/printers/{id}/command:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: controlPrinter
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, action]
+              properties:
+                revision: {type: integer}
+                action: {type: string, enum: [pause, resume, stop, lamp, part, aux, exhaust, bed, nozzle, chamber, home, X, Y, Z, load, unload, tray, dry, stop_drying, speed, refill, extrude, retract, level, vibration]}
+                preset: {type: string}
+                color: {type: string}
+                value: {type: integer}
+      responses:
+        "200":
+          description: Transport sent the command. Watch status for changes.
+          content:
+            application/json:
+              schema: {type: boolean}
+  /api/v1/bambu/printers/{id}/camera:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: printerFrame
+      responses:
+        "200":
+          description: Current camera frame
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        "202":
+          description: Starting stream
+  /api/v1/bambu/printers/{id}/files:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: printerFiles
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, timelapse]
+              properties:
+                action: {type: string, enum: [list, download, delete]}
+                timelapse: {type: boolean}
+                name: {type: string}
+      responses:
+        "200":
+          description: Folder listing, deletion confirmation or file bytes
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {type: boolean}
+                  - {type: array, items: {type: string}}
+            application/octet-stream:
+              schema: {type: string, format: binary}
+  /api/v1/projects/{id}/moonraker/send:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: sendMoonraker
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan, device, start]
+              properties:
+                plan: {$ref: "#/components/schemas/PrintPlan"}
+                device: {type: string}
+                start: {type: boolean}
+      responses:
+        "202":
+          description: A single reviewed G-code upload with optional start
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: {type: string}
+  /api/v1/projects/{id}/bambu/send:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: sendBambuArchive
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan, device, start]
+              properties:
+                plan: {$ref: "#/components/schemas/PrintPlan"}
+                device: {type: string}
+                start: {type: boolean}
+      responses:
+        "202":
+          description: A single reviewed 3MF upload without starting
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: {type: string}
+  /api/v1/centauri/printers/{id}/library:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: centauriLibrary
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, medium]
+              properties:
+                action: {type: string, enum: [list, history, delete]}
+                medium: {type: string, enum: [local, u-disk]}
+                name: {type: string}
+                offset: {type: integer}
+      responses:
+        "200":
+          description: Printer files or recent jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [name]
+                  properties:
+                    name: {type: string}
+                    size: {type: number}
+                    task_status: {type: integer}
+                    print_time: {type: number}
+                    layer: {type: integer}
+  /api/v1/projects/{id}/centauri/send:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: sendCentauri
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan, device, start]
+              properties:
+                plan: {$ref: "#/components/schemas/PrintPlan"}
+                device: {type: string}
+                start: {type: boolean}
+                canvas: {$ref: "#/components/schemas/CentauriOptions"}
+      responses:
+        "202":
+          description: A single reviewed G-code upload with optional start
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: {type: string}
+  /api/v1/projects/{id}/bambu/start:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: startBambuPrint
+      requestBody:
+        $ref: "#/components/requestBodies/PrinterReview"
+      responses:
+        "202":
+          description: Upload and submit one reviewed slice
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: {type: string}
+  /api/v1/elegoo/cloud:
+    post:
+      operationId: elegooCloud
+      description: One account per Orca server. The desktop sign-in helper supplies tokens only for login. Job results contain printer and file metadata or an error code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [login, list, files, disconnect] }
+                accessToken: { type: string, writeOnly: true }
+                refreshToken: { type: string, writeOnly: true }
+                serial: { type: string }
+                page: { type: integer, minimum: 1, maximum: 100000 }
+      responses:
+        "202":
+          description: Elegoo Cloud job
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: { type: string }
+  /api/v1/bambu/setup:
+    get:
+      operationId: bambuSetup
+      responses:
+        "200":
+          description: Server capabilities. No printer secrets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, plugin, installed]
+                properties:
+                  enabled: { type: boolean }
+                  plugin: { type: boolean }
+                  installed: { type: boolean }
+  /api/v1/bambu/install:
+    post:
+      operationId: installBambuPlugin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [consent]
+              properties:
+                consent: { type: boolean }
+      responses:
+        "200":
+          description: Installed on the server
+          content:
+            application/json:
+              schema: { type: boolean }
+  /api/v1/bambu/printers:
+    post:
+      operationId: addBambuPrinter
+      description: Leave serial and model_id empty to use the verified printer certificate. An empty name uses the model and address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, model_id, ip, serial, access_code, transport]
+              properties:
+                name: { type: string }
+                model_id: { type: string }
+                ip: { type: string }
+                serial: { type: string }
+                port: {type: integer, minimum: 1, maximum: 65535}
+                access_code: { type: string, writeOnly: true, format: password }
+                transport: { type: string, enum: [direct, plugin, centauri, moonraker] }
+      responses:
+        "201":
+          description: Monitor started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string }
+  /api/v1/bambu/printers/{id}:
+    delete:
+      operationId: removeBambuPrinter
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Monitor stopped and credentials removed
+          content:
+            application/json:
+              schema: { type: boolean }
   /api/v1/bambu/devices:
     get:
       operationId: listBambuDevices
@@ -168,6 +464,17 @@ paths:
                   required: [id, model_id, simulated, revision, state]
                   properties:
                     id: { type: string }
+                    can_submit: {type: boolean}
+                    controls:
+                      type: object
+                      properties:
+                        camera: {type: boolean}
+                        bed: {type: integer}
+                        nozzle: {type: integer}
+                        chamber: {type: integer}
+                        aux: {type: boolean}
+                        exhaust: {type: boolean}
+                    transport: { type: string, enum: [direct, plugin, centauri, moonraker] }
                     model_id: { type: string }
                     simulated: { type: boolean }
                     name: { type: string }
@@ -303,6 +610,79 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/presets/filaments/catalog:
+    get:
+      operationId: filamentCatalog
+      responses:
+        "200":
+          description: Compatible built-in filaments including hidden presets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [generation, presets]
+                properties:
+                  generation: {type: integer}
+                  presets:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, label, material, vendor, enabled]
+                      properties:
+                        name: {type: string}
+                        label: {type: string}
+                        material: {type: string}
+                        vendor: {type: string}
+                        enabled: {type: boolean}
+    put:
+      operationId: setFilamentVisibility
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [generation, changes]
+              properties:
+                generation: {type: integer}
+                changes: {type: object, additionalProperties: {type: boolean}}
+      responses:
+        "200":
+          description: Updated preset choices
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PresetState"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "409": {$ref: "#/components/responses/UnsavedChanges"}
+  /api/v1/presets/filaments/assign:
+    put:
+      operationId: assignFilaments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [selected, colors, slots]
+              properties:
+                selected: {type: array, items: {type: string}}
+                colors: {type: array, items: {type: string}}
+                slots:
+                  type: array
+                  items:
+                    type: object
+                    required: [name, color]
+                    properties:
+                      name: {type: string}
+                      color: {type: string}
+      responses:
+        "200":
+          description: Updated project filaments
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PresetState"}
+        "409": {description: Stale or unsaved assignments}
+        "422": {description: Invalid filament}
   /api/v1/presets/filaments:
     put:
       operationId: setFilamentCount
@@ -777,6 +1157,9 @@ paths:
                           type: string
                         name:
                           type: string
+                        saved: { type: boolean }
+                        save_failed: { type: boolean }
+                        saved_at: { type: integer, format: int64, description: Last server save in Unix milliseconds. }
                         revision:
                           type: integer
     post:
@@ -815,9 +1198,27 @@ paths:
                 $ref: "#/components/schemas/Project"
         "404":
           $ref: "#/components/responses/NotFound"
+    put:
+      operationId: saveServerProject
+      summary: Save the project on the server, optionally renaming it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 250 }
+      responses:
+        "200":
+          description: The saved project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "404": { $ref: "#/components/responses/NotFound" }
     delete:
       operationId: closeProject
-      summary: Closes a project. Publishes project.removed.
+      summary: Deletes a project and its server save. Publishes project.removed.
       responses:
         "204":
           description: Closed.
@@ -871,6 +1272,10 @@ paths:
         schema:
           type: integer
           minimum: 0
+      - name: replace
+        in: query
+        description: Existing model part ID to replace within the selected object.
+        schema: { type: integer, minimum: 1 }
       - name: type
         in: query
         required: false
@@ -948,6 +1353,38 @@ paths:
                 $ref: "#/components/schemas/Project"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/clipboard:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: editClipboard
+      summary: Copy or cut whole objects, or paste a server snapshot onto the active plate.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, action, revision]
+              properties:
+                key: {type: string, pattern: '^[a-f0-9]{32}$'}
+                action: {type: string, enum: [copy, cut, paste]}
+                revision: {type: integer}
+                plate: {type: integer, minimum: 0}
+                objects:
+                  type: array
+                  items: {type: integer, minimum: 0}
+      responses:
+        "200":
+          description: The project after the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "409":
+          description: Stale project or expired clipboard.
+        "422":
+          description: Invalid selection or destination.
   /api/v1/projects/{id}/ops:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1034,34 +1471,7 @@ paths:
       operationId: checkBambuMapping
       summary: Check AMS selection against replay or current LAN reports without sending a print.
       requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [plan, device, slots, mapping]
-              properties:
-                plan:
-                  $ref: "#/components/schemas/PrintPlan"
-                device: { type: string }
-                slots:
-                  type: array
-                  items:
-                    $ref: "#/components/schemas/AmsSlot"
-                options:
-                  description: Omitted settings are off. Modes must be supported by this device.
-                  type: object
-                  additionalProperties: false
-                  properties:
-                    bed_leveling:
-                      $ref: "#/components/schemas/CalibrationMode"
-                    flow_calibration:
-                      $ref: "#/components/schemas/CalibrationMode"
-                    timelapse: { type: boolean }
-                mapping:
-                  description: Zero-based filament number to AMS slot.
-                  type: object
-                  additionalProperties: { type: integer }
+        $ref: "#/components/requestBodies/PrinterReview"
       responses:
         "200":
           description: Per-plate AMS assignments. Unused filament positions contain -1.
@@ -1080,6 +1490,7 @@ paths:
                       properties:
                         plate_index: { type: integer, minimum: 1, description: One-based archive plate number }
                         task_use_ams: { type: boolean }
+                        task_vibration_cali: {type: boolean}
                         task_bed_leveling: { type: boolean }
                         auto_bed_leveling: { type: integer, enum: [0, 1, 2] }
                         task_flow_cali: { type: boolean }
@@ -1463,6 +1874,38 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 components:
+  requestBodies:
+    PrinterReview:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [plan, device, slots, mapping]
+            properties:
+              plan:
+                $ref: "#/components/schemas/PrintPlan"
+              device: { type: string }
+              slots:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AmsSlot"
+              options:
+                description: Omitted settings are off. Modes must be supported by this device.
+                type: object
+                additionalProperties: false
+                properties:
+                  vibration: {type: boolean}
+                  bed_leveling:
+                    $ref: "#/components/schemas/CalibrationMode"
+                  flow_calibration:
+                    $ref: "#/components/schemas/CalibrationMode"
+                  timelapse: { type: boolean }
+              external: {type: boolean}
+              mapping:
+                description: Zero-based filament number to AMS slot.
+                type: object
+                additionalProperties: { type: integer }
   parameters:
     ProjectId:
       name: id
@@ -1514,6 +1957,24 @@ components:
         type: { type: string }
         color: { type: string }
         remaining: { type: integer, minimum: 0, maximum: 100 }
+    CentauriOptions:
+      type: object
+      required: [external, mapping, bed, leveling, timelapse]
+      properties:
+        external: {type: boolean}
+        bed: {type: string, enum: [A, B]}
+        leveling: {type: boolean}
+        timelapse: {type: boolean}
+        mapping:
+          type: array
+          items:
+            type: object
+            required: [unit, tray, tool, color]
+            properties:
+              unit: {type: integer}
+              tray: {type: integer}
+              tool: {type: integer}
+              color: {type: string}
     PlateMaterials:
       type: array
       items:
@@ -1530,6 +1991,7 @@ components:
       type: object
       required: [bed_leveling, flow_calibration, timelapse]
       properties:
+        vibration: {type: boolean}
         bed_leveling:
           type: array
           items:
@@ -1543,6 +2005,51 @@ components:
       type: object
       description: Only reported values are present. Temperatures are degrees Celsius.
       properties:
+        uploaded_name: {type: string}
+        uploads:
+          type: array
+          items:
+            type: object
+            required: [name, project, plate, slice, thumbnail]
+            properties:
+              name: {type: string}
+              project: {type: string}
+              plate: {type: integer}
+              slice: {type: string}
+              thumbnail: {type: boolean}
+        speed_mode: {type: integer}
+        auto_refill: {type: boolean}
+        canvas:
+          type: array
+          items:
+            type: object
+            required: [unit, tray, type, color]
+            properties:
+              unit: {type: integer}
+              tray: {type: integer}
+              loaded: {type: boolean}
+              active: {type: boolean}
+              type: {type: string}
+              color: {type: string}
+        local_resume_only: {type: boolean}
+        lamp: {type: boolean}
+        part_fan: {type: integer}
+        aux_fan: {type: integer}
+        exhaust_fan: {type: integer}
+        chamber_target_temper: {type: number}
+        remote_dry: {type: boolean}
+        dryers:
+          type: array
+          items:
+            type: object
+            required: [id, temperature, hours, material, minutes, blocked]
+            properties:
+              id: {type: integer}
+              temperature: {type: integer}
+              hours: {type: integer}
+              minutes: {type: integer}
+              material: {type: string}
+              blocked: {type: boolean}
         slots:
           type: array
           items:
@@ -1632,6 +2139,7 @@ components:
               locked:
                 description: Whether the plate is locked; Arrange and Orient leave its objects where they are.
                 type: boolean
+              bed_type: {type: string}
               customized:
                 description: >
                   Whether the plate has settings of its own (bed type, print sequence, spiral vase, filament
@@ -1822,6 +2330,7 @@ components:
               time: { type: number }
               has_thumbnail: { type: boolean }
               weight_g: { type: number }
+              bed_type: {type: string}
               nozzle_diameters:
                 type: array
                 items: { type: number }
@@ -2055,6 +2564,8 @@ components:
       type: object
       required: [name, label, vendor, kind]
       properties:
+        material: {type: string}
+        tray: {type: object, additionalProperties: true}
         name:
           type: string
         label:
@@ -2333,7 +2844,17 @@ components:
         volume: { type: integer, minimum: 0 }
         action:
           type: string
-          enum: [cut, paint, ears, layers, text, svg, repair, simplify, union, subtract, intersect]
+          enum: [cut, paint, ears, layers, text, svg, repair, simplify, union, subtract, intersect, assemble, displace]
+        gap: {type: number}
+        side: {type: integer, enum: [-1, 0, 1]}
+        width: {type: integer, minimum: 1, maximum: 512}
+        rotation: {type: number}
+        resolution: {type: number}
+        invert: {type: boolean}
+        pixels:
+          type: array
+          maxItems: 262144
+          items: {type: integer, minimum: 0, maximum: 255}
         height: { type: number }
         axis: { type: integer, minimum: 0, maximum: 2 }
         pins:
@@ -2356,6 +2877,18 @@ components:
         face: { type: integer }
         target: { type: integer }
         other: { type: integer }
+    PlateEditOp:
+      type: object
+      required: [op, action, plate, revision]
+      properties:
+        op: { type: string, enum: [plate.edit] }
+        plate: { type: integer, minimum: 0 }
+        revision: { type: integer }
+        action: { type: string, enum: [primitive, repair, order, clear] }
+        all: { type: boolean }
+        key: { type: string, enum: [Name, Filament, Height, Size] }
+        shape: { type: string }
+        size: { type: array, items: { type: number } }
     ProjectOp:
       description: >
         One operation on a project's objects. Objects are named by their index in Project.objects and plates
@@ -2363,6 +2896,7 @@ components:
         lies on no plate.
       oneOf:
         - $ref: "#/components/schemas/CalibrationOp"
+        - $ref: "#/components/schemas/PlateEditOp"
         - $ref: "#/components/schemas/AdvancedEditOp"
         - $ref: "#/components/schemas/DeleteObjectsOp"
         - $ref: "#/components/schemas/CloneObjectsOp"
@@ -2396,6 +2930,7 @@ components:
         propertyName: op
         mapping:
           plate.calibrate: "#/components/schemas/CalibrationOp"
+          plate.edit: "#/components/schemas/PlateEditOp"
           object.edit: "#/components/schemas/AdvancedEditOp"
           object.delete: "#/components/schemas/DeleteObjectsOp"
           object.clone: "#/components/schemas/CloneObjectsOp"

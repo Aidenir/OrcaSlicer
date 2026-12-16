@@ -81,7 +81,7 @@ export class ToolpathView {
     const context = this.canvas.getContext('webgl2')!;
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, context });
     this.renderer.setPixelRatio(window.devicePixelRatio);
-    this.scene.add(this.plates);
+    this.scene.add(this.plates, new THREE.AmbientLight(0xffffff, Math.PI));
     this.markerScene.add(
       new THREE.AmbientLight(0xffffff, 1.2),
       this.markerLight,

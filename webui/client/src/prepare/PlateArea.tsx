@@ -17,6 +17,7 @@ import {
   useFlattenFaces,
   useProject,
   useProjectOp,
+  useObjectClipboard,
   type ModelObject,
   type Project,
   type ProjectOp,
@@ -31,6 +32,8 @@ import { ManipulationPanel } from './ManipulationPanel';
 import { InstancesDialog, KeepZDialog, PrimitiveSizeDialog, RenameDialog } from './ObjectDialogs';
 import {
   addVolumeMenu,
+  MODEL_FILES,
+  maxBedSize,
   primitiveSizeFields,
   savePrimitiveSize,
   type Shape,
@@ -44,17 +47,8 @@ import { PlateView } from './PlateView';
 import { usePrepareSelection } from './selection';
 import type { Bed, Gizmo, InstanceMatrix, Pick, PlateAction } from './sceneView';
 
-// What the desktop's "Add" dialog offers (Plater::priv::load_files and its file filters).
-const MODEL_FILES = '.3mf,.stl,.obj,.step,.stp,.amf,.drc,.ply,.svg';
 // The desktop's limit on plates (PartPlate.hpp, MAX_PLATE_COUNT).
 const MAX_PLATES = 36;
-// The larger side of the bed (mm), which the desktop's default sizes are proportional to.
-function maxBedSize(bed: Bed): number {
-  const xs = bed.area.map((p) => p[0]!);
-  const ys = bed.area.map((p) => p[1]!);
-  return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-}
-
 // Selection::can_drop() and can_center(): what counts as on the bed, and as centred (mm).
 const ON_BED = 0.001;
 const CENTRED = 1e-4;
@@ -133,6 +127,7 @@ export function PlateArea({
   const openFile = useRef<HTMLInputElement>(null);
   const loadVolumes = useLoadVolumes();
   const projectOp = useProjectOp();
+  const clipboard = useObjectClipboard();
   const selection = usePrepareSelection((s) => s.objects);
   const setSelection = usePrepareSelection((s) => s.select);
   const menu = usePrepareSelection((s) => s.menu);
@@ -256,6 +251,16 @@ export function PlateArea({
   if (editSession && (editSession.object !== single?.id || editSession.plate !== plate))
     setEditing(undefined);
   const editing = editSession?.tool;
+  const canEdit = !busy && !!single?.instances.length && single.volumes.some((v) => v.type === 'part');
+  const toggleEdit = useCallback(
+    (item: EditTool) => {
+      if (!single || !canEdit) return;
+      projectOp.reset();
+      setGizmo(undefined);
+      setEditing(editing === item ? undefined : { tool: item, object: single.id, plate });
+    },
+    [single, canEdit, projectOp, editing, plate],
+  );
   const canAddInstance = canAdd(single);
   const canRemoveInstance = canRemove(single);
   const setInstances = useCallback(
@@ -327,10 +332,55 @@ export function PlateArea({
         e.preventDefault();
         return;
       }
-      if (editing && !GIZMO_KEYS[e.key.toLowerCase()]) return;
+
       if (target?.closest('input, select, textarea, [contenteditable], dialog, [role="menu"]')) return;
+      const letter = e.key.toUpperCase();
+      if (!busy && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat) {
+        const tool = EDIT_TOOLS.find((item) => item.key && item.key === letter);
+        if (tool && (!editing || editing === tool)) {
+          toggleEdit(tool);
+          return;
+        }
+        if (!editing && objects.length) {
+          if (letter === keys.arrange) {
+            run({ op: 'plate.arrange' });
+            return;
+          }
+          if (letter === keys.orient) {
+            run(selected.length ? { op: 'object.orient', objects: selected } : { op: 'plate.orient' });
+            return;
+          }
+          if (selected.length && letter === keys.toggle_printable) {
+            run({
+              op: 'object.printable',
+              objects: selected,
+              printable: !selected.every((index) => objects[index]?.instances.every((i) => i.printable)),
+            });
+            return;
+          }
+          if (selected.length && letter === keys.toggle_auto_drop) {
+            run({
+              op: 'object.auto_drop',
+              objects: selected,
+              auto_drop: !selected.every((index) => objects[index]?.auto_drop),
+            });
+            return;
+          }
+        }
+      }
+      if (editing && !GIZMO_KEYS[e.key.toLowerCase()]) return;
       if ((MAC ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) {
         const key = 'Ctrl+' + e.key.toUpperCase();
+        if (key === keys.select_all && objects.length && !busy) {
+          e.preventDefault();
+          setSelection(new Set(objects.map((_, index) => index)));
+          return;
+        }
+        if (key === keys.import_model) {
+          e.preventDefault();
+          if (!busy) input.current?.click();
+          return;
+        }
         if (key === keys.save_project || key === keys.open_project) {
           e.preventDefault();
           if (!busy && key === keys.open_project) openFile.current?.click();
@@ -362,6 +412,8 @@ export function PlateArea({
     return () => window.removeEventListener('keydown', onKey);
   }, [
     editing,
+    toggleEdit,
+    run,
     busy,
     project.data,
     projectFile,
@@ -384,7 +436,12 @@ export function PlateArea({
     load(e.dataTransfer.files);
   };
   const error =
-    projectFile.error ?? importFiles.error ?? loadVolumes.error ?? projectOp.error ?? settingsError;
+    clipboard.mutation.error ??
+    projectFile.error ??
+    importFiles.error ??
+    loadVolumes.error ??
+    projectOp.error ??
+    settingsError;
 
   const objectMenu = (targets: number[]): MenuEntry[] => {
     const single = targets.length === 1;
@@ -399,6 +456,19 @@ export function PlateArea({
       onSelect: () => run({ op: 'object.mirror', objects: targets, axis }),
     });
     return [
+      {
+        label: t('Cut'),
+        shortcut: keys.cut,
+        disabled: busy || clipboard.mutation.isPending,
+        onSelect: () => clipboard.run('cut', targets),
+      },
+      {
+        label: t('Copy'),
+        shortcut: keys.copy,
+        disabled: busy || clipboard.mutation.isPending,
+        onSelect: () => clipboard.run('copy', targets),
+      },
+      'separator',
       // MenuFactory::create_extra_object_menu(), and multi_selection_menu() for several objects
       ...(single
         ? [
@@ -532,45 +602,6 @@ export function PlateArea({
         help: t('Automatically drops the selected object to the build plate.'),
         checked: autoDrop,
         onSelect: () => run({ op: 'object.auto_drop', objects: targets, auto_drop: !autoDrop }),
-      },
-    ];
-  };
-
-  // MenuFactory::create_plate_menu(): what the plate's menu offers for these ops.
-  const plateMenu = (): MenuEntry[] => {
-    const onPlate = objects.flatMap((object, o) => (plateOf(object, -1) === plate ? [o] : []));
-    return [
-      {
-        label: t('Select All'),
-        help: t('Select all objects on the current plate'),
-        disabled: onPlate.length === 0,
-        onSelect: () => setSelection(new Set(onPlate)),
-      },
-      {
-        label: t('Select All Plates'),
-        help: t('Select all objects on all plates'),
-        disabled: objects.length === 0 || plates.length < 2,
-        onSelect: () => setSelection(new Set(objects.map((_, o) => o))),
-      },
-      'separator',
-      {
-        label: t('Delete All'),
-        help: t('Delete all objects on the current plate'),
-        disabled: onPlate.length === 0,
-        onSelect: () => remove(onPlate),
-      },
-      'separator',
-      {
-        label: t('Arrange'),
-        help: t('Arrange current plate'),
-        disabled: onPlate.length === 0,
-        onSelect: () => run({ op: 'plate.arrange', plate }),
-      },
-      {
-        label: t('Auto Rotate'),
-        help: t('Auto rotate current plate'),
-        disabled: onPlate.length === 0,
-        onSelect: () => run({ op: 'plate.orient', plate }),
       },
     ];
   };
@@ -750,15 +781,11 @@ export function PlateArea({
           <Tool
             key={item.name}
             caption={item.tool === 'Cut' ? t('Cut') : undefined}
-            icon={(dark ? item.icon + '_dark' : item.icon) as IconName}
+            icon={(dark && item.tool !== 'Texture' ? item.icon + '_dark' : item.icon) as IconName}
             label={t(item.name)}
             pressed={editing === item}
-            disabled={busy || !single?.instances.length || !single.volumes.some((v) => v.type === 'part')}
-            onClick={() => {
-              projectOp.reset();
-              setGizmo(undefined);
-              setEditing(editing === item ? undefined : { tool: item, object: single!.id, plate });
-            }}
+            disabled={!canEdit}
+            onClick={() => toggleEdit(item)}
           />
         ))}
         <span className="canvas-tool-separator" aria-hidden="true" />
@@ -788,7 +815,7 @@ export function PlateArea({
       <input
         ref={input}
         type="file"
-        accept={MODEL_FILES}
+        accept={MODEL_FILES + ',.zip'}
         multiple
         hidden
         data-testid="model-file-input"
@@ -810,12 +837,12 @@ export function PlateArea({
           e.target.value = '';
         }}
       />
-      {menu && (
+      {menu && menu.objects.length > 0 && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
           label={menu.objects.length > 0 ? (objects[menu.objects[0]!]?.name ?? '') : t('Plate')}
-          entries={menu.objects.length > 0 ? objectMenu(menu.objects) : plateMenu()}
+          entries={objectMenu(menu.objects)}
           onClose={() => setMenu(undefined)}
         />
       )}

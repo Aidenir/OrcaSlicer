@@ -1,3 +1,4 @@
+import { WindowTitle } from '../ui/WindowTitle';
 import { useEffect, useRef, useState } from 'react';
 
 import { useT } from '../i18n/store';
@@ -40,18 +41,15 @@ export function PrinterSettingsDialog({
       // Not when a dialog opened over this one closes: React passes its close event on to this one.
       onClose={(e) => e.target === e.currentTarget && onClose()}
     >
-      <header className="dialog-header">
-        <h2>{title}</h2>
+      <WindowTitle title={title} />
+      <div className="dialog-header">
         <span className="settings-dialog-preset" title={printer?.selected}>
           {printer?.selected}
           {printer?.dirty && '*'}
         </span>
         {printer && <PresetActions type={type} state={printer} />}
         <ModeSwitch value={mode} onChange={setMode} />
-        <button type="button" className="dialog-close" onClick={onClose}>
-          {t('Close')}
-        </button>
-      </header>
+      </div>
       <div className="settings-dialog-body">
         {open && <SettingsTabs type={type} mode={mode} label={title} />}
       </div>

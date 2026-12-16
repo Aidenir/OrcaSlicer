@@ -30,6 +30,12 @@ on:
       - 'src/slic3r/GUI/DeviceCore/DevHMS.cpp'
       - 'src/slic3r/GUI/DeviceManager.cpp'
       - 'src/slic3r/Utils/bambu_networking.hpp'
+      - 'src/slic3r/Utils/BBLNetworkPlugin.cpp'
+      - 'src/slic3r/Utils/BBLPrinterAgent.cpp'
+      - 'src/slic3r/Utils/ElegooLink.cpp'
+      - 'src/slic3r/Utils/IPrinterAgent.hpp'
+      - 'src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevFan.cpp'
       - 'resources/printers/**'
       - 'src/slic3r/GUI/3DScene.*'
       - 'src/slic3r/Utils/PresetUpdater.cpp'
@@ -69,6 +75,12 @@ on:
       - 'src/slic3r/GUI/DeviceCore/DevHMS.cpp'
       - 'src/slic3r/GUI/DeviceManager.cpp'
       - 'src/slic3r/Utils/bambu_networking.hpp'
+      - 'src/slic3r/Utils/BBLNetworkPlugin.cpp'
+      - 'src/slic3r/Utils/BBLPrinterAgent.cpp'
+      - 'src/slic3r/Utils/ElegooLink.cpp'
+      - 'src/slic3r/Utils/IPrinterAgent.hpp'
+      - 'src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevFan.cpp'
       - 'resources/printers/**'
       - 'src/slic3r/GUI/3DScene.*'
       - 'src/slic3r/Utils/PresetUpdater.cpp'
@@ -329,6 +341,7 @@ jobs:
           stage="$RUNNER_TEMP/orca-web"
           mkdir -p "$stage/bin"
           cp build/webui/server/Release/orca-server "$stage/bin/"
+          cp webui/server/bambu/camera.py "$stage/bin/"
           strip "$stage/bin/orca-server"
           cp -r webui/client/dist "$stage/bin/www"
           cp -r resources "$stage/resources"

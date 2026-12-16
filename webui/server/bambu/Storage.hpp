@@ -8,7 +8,7 @@ namespace Slic3r { namespace Web {
 
 class JobContext;
 
-// Configured by the server operator only. Never accept a destination or credentials from HTTP.
+// Only the server chooses the CA, ports and storage destination.
 class BambuLanConfig
 {
 public:
@@ -26,6 +26,7 @@ class BambuStorage : public BambuLanConfig
 public:
     explicit BambuStorage(const std::filesystem::path& file);
     std::vector<std::string> list(bool timelapse, JobContext& ctx) const;
+    std::string file(bool timelapse, const std::string& name, bool remove, JobContext& ctx) const;
     std::string upload(const std::string& archive, int plate, JobContext& ctx) const;
 
 private:

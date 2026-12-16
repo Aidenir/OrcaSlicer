@@ -17,9 +17,12 @@ class DynamicPrintConfig;
 class Model;
 class ModelObject;
 class ModelVolume;
+class TriangleMesh;
 enum class ModelVolumeType : int;
 
 namespace Web {
+TriangleMesh primitive_mesh(const std::string& shape, const std::vector<double>& size);
+void replace_part_mesh(ModelObject&, ModelVolume&, TriangleMesh);
 
 // After an instance moved, rotated, scaled or mirrored, puts it back on the bed when its object drops
 // to the bed by itself (GLCanvas3D::do_move(), do_rotate(), do_mirror()). `min_z_before` is the

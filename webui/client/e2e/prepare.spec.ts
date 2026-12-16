@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { strToU8, zipSync } from 'fflate';
 import { fakeConfigs, fakeSettings, KLIPPER_CARD } from './fakeSettings';
 
 const HEALTH = {
@@ -617,11 +618,11 @@ test.describe('prepare', () => {
 
 test('uploads the original preset and downloads a ZIP', async ({ page }) => {
   await fakeServer(page);
-  let uploaded = '';
+  let uploaded: Buffer | null = null;
   await page.route('**/api/v1/presets/bundle', (route) => {
     if (route.request().method() === 'GET')
       return route.fulfill({ body: 'PKarchive', contentType: 'application/zip' });
-    uploaded = route.request().postDataBuffer()?.toString() ?? '';
+    uploaded = route.request().postDataBuffer();
     return route.fulfill({ json: { imported: 1, skipped: 2 } });
   });
   await page.goto('/');
@@ -631,7 +632,34 @@ test('uploads the original preset and downloads a ZIP', async ({ page }) => {
     .locator('input')
     .setInputFiles({ name: 'one.json', mimeType: 'application/json', buffer: Buffer.from('{"name":"one"}') });
   await expect(dialog.getByRole('status')).toHaveText('Imported 1, skipped 2');
-  expect(uploaded).toBe('{"name":"one"}');
+  expect(uploaded).toEqual(Buffer.from('{"name":"one"}'));
+  await dialog.locator('input').setInputFiles([
+    { name: 'printer.orca_printer', mimeType: 'application/zip', buffer: Buffer.from('printer') },
+    { name: 'filament.orca_filament', mimeType: 'application/zip', buffer: Buffer.from('filament') },
+  ]);
+  await expect(dialog.getByRole('status')).toHaveText('Imported 2, skipped 4');
+  expect(uploaded).toEqual(Buffer.from('filament'));
+  const input = dialog.locator('input');
+  const accepted = (await input.getAttribute('accept'))?.split(',');
+  for (const [extension, folder, key] of [
+    ['bbscfg', 'printer', 'printer_settings_id'],
+    ['bbsflmt', 'BBL', 'filament_settings_id'],
+  ]) {
+    expect(accepted).toContain('.' + extension);
+    const buffer = Buffer.from(
+      zipSync({
+        'bundle_structure.json': strToU8(
+          JSON.stringify({
+            bundle_type: extension === 'bbscfg' ? 'printer config bundle' : 'filament config bundle',
+          }),
+        ),
+        [folder + '/Bench.json']: strToU8(JSON.stringify({ name: 'Bench', [key]: 'Bench' })),
+      }),
+    );
+    await input.setInputFiles({ name: 'Bench.' + extension, mimeType: 'application/octet-stream', buffer });
+    await expect.poll(() => uploaded).toEqual(buffer);
+    await expect(dialog.getByRole('status')).toHaveText('Imported 1, skipped 2');
+  }
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Export presets' }).click();
   expect((await download).suggestedFilename()).toBe('orca-presets.zip');
@@ -785,3 +813,33 @@ test('keeps the last filament when a part uses it', async ({ page }) => {
   await expect(remove).toHaveAttribute('title', /Reassign objects/);
   await expect(remove).toBeDisabled();
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test('desktop dialog window keeps edits in ' + colorScheme, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await fakeServer(page);
+    await page.goto('/');
+    await pick(page, 'Printer', '-- Select/Remove printers (system presets) --');
+    const dialog = page.getByRole('dialog');
+    const bar = dialog.locator('.window-title');
+    await dialog.getByRole('searchbox').fill('aquila');
+    await page.screenshot({ path: 'test-results/window-' + colorScheme + '.png' });
+    const before = (await bar.boundingBox())!;
+    await page.mouse.move(before.x + 110, before.y + 14);
+    await page.mouse.down();
+    await page.mouse.move(before.x + 210, before.y + 34);
+    await page.mouse.up();
+    await expect.poll(async () => (await bar.boundingBox())!.x).toBeCloseTo(before.x + 100);
+    await dialog.getByRole('button', { name: 'Collapse', exact: true }).click();
+    await expect(dialog.getByRole('searchbox')).toBeHidden();
+    await dialog.getByRole('button', { name: 'Restore', exact: true }).click();
+    await bar.dblclick();
+    expect((await dialog.boundingBox())!.width).toBeGreaterThan(1200);
+    await dialog.getByRole('button', { name: 'Restore', exact: true }).click();
+    await expect(dialog.getByRole('searchbox')).toHaveValue('aquila');
+    await page.setViewportSize({ width: 390, height: 700 });
+    await expect(bar.getByRole('button', { name: 'Close' })).toBeInViewport();
+    await bar.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+  });
+}

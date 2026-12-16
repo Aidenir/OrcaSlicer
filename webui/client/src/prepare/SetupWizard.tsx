@@ -1,3 +1,4 @@
+import { WindowTitle } from '../ui/WindowTitle';
 import { useEffect, useRef, useState } from 'react';
 import {
   usePrinterCatalog,
@@ -38,10 +39,10 @@ export function SetupWizard({ state, onClose }: { state: PresetState; onClose: (
       }}
       onClose={onClose}
     >
-      <header className="dialog-header">
-        <h2>{t('Setup wizard')}</h2>
+      <WindowTitle title={t('Setup wizard')} busy={busy} footerClose />
+      <div className="dialog-header">
         <span>{configured ? '2 / 2' : '1 / 2'}</span>
-      </header>
+      </div>
       <div className="printer-dialog-body" aria-busy={busy}>
         {dirty && (
           <p role="alert" className="dialog-error">

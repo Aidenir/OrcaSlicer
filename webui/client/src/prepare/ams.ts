@@ -21,7 +21,7 @@ export function requirements(plan: Plan) {
 }
 
 export function compatible(material: Material, slot: Slot) {
-  return slot.remaining !== 0 && slot.type === material.type;
+  return slot.type === material.type;
 }
 
 function distance(color: string, other?: string) {

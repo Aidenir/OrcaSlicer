@@ -221,20 +221,10 @@
   .device-page aside {
     display: contents;
   }
-  .device-page aside h2 {
-    display: none;
-  }
-  .device-page aside details {
+
+  .device-page aside > details {
     order: 2;
     margin: 0;
-  }
-  .device-picker {
-    display: flex;
-    gap: 6px;
-    overflow: auto;
-  }
-  .device-picker:not(:has(button:nth-child(2))) {
-    display: none;
   }
   .device-page aside button {
     margin: 0;
@@ -323,4 +313,142 @@
       grid-column: auto;
     }
   }
+}
+.device-page aside button.add-printer {
+  justify-content: center;
+  background: var(--orca-accent);
+  color: white;
+  margin-top: 12px;
+}
+.printer-setup {
+  width: min(440px, 94vw);
+  max-height: 92dvh;
+  box-sizing: border-box;
+  background: var(--orca-window-bg);
+  color: inherit;
+  border: 1px solid var(--orca-separator);
+  border-radius: 12px;
+  padding: 0;
+}
+.printer-setup::backdrop {
+  background: rgb(0 0 0 / 42%);
+}
+.printer-setup form,
+.printer-setup label,
+.printer-setup section {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.printer-setup form {
+  padding: clamp(14px, 3vw, 24px);
+  gap: 12px;
+}
+.printer-setup section {
+  background: var(--orca-panel-bg);
+  padding: 12px;
+  border-radius: 8px;
+}
+.printer-setup p {
+  margin: 0;
+  line-height: 1.45;
+}
+.printer-setup a,
+.printer-setup summary {
+  color: color-mix(in srgb, var(--orca-accent) 48%, var(--orca-text));
+}
+.device-page aside button.add-printer:hover {
+  background: var(--orca-accent-hover);
+}
+.device-page aside button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.printer-setup [role='alert'] {
+  color: color-mix(in srgb, var(--orca-error) 55%, var(--orca-text));
+}
+.device-page aside .printer-setup small {
+  color: var(--orca-text-label);
+}
+.printer-setup label:has(input[type='checkbox']) {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+.printer-setup input:not([type='checkbox']),
+.printer-setup select {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  min-height: 40px;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  background: var(--orca-panel-bg);
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 6px;
+}
+.printer-setup footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: end;
+  gap: 12px;
+}
+.device-page aside .printer-setup footer button {
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+}
+.printer-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.device-page .printer-setup details {
+  margin: 0;
+}
+.printer-help img {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+.centauri-files {
+  padding: 16px;
+  overflow: auto;
+}
+.centauri-files ul {
+  padding: 0;
+}
+.centauri-files li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--orca-separator);
+}
+.centauri-files li span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.centauri-files button[aria-pressed='true'],
+.live-device .canvas-tray[aria-pressed='true'] {
+  border-color: var(--orca-accent);
+  color: var(--orca-accent-hover);
+}
+.canvas-tray {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 6px 6px 8px 0;
+}
+.canvas-tray i {
+  height: 16px;
+  width: 16px;
+  border-radius: 4px;
+}
+
+.printer-setup .cloud-files {
+  overflow-wrap: anywhere;
+  max-height: 36dvh;
+  overflow: auto;
 }

@@ -8,6 +8,7 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "elegoo": "node scripts/elegoo-cloud.mjs",
     "gen:api": "openapi-typescript ../protocol/openapi.yaml --output src/api/schema.gen.ts",
     "gen:i18n": "node scripts/run-python.mjs ../tools/po2json.py --output public/locales",
     "gen:theme": "node scripts/run-python.mjs ../tools/theme_extract.py --output src/ui/tokens.gen.css",
@@ -31,6 +32,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
+    "fflate": "0.8.4",
     "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

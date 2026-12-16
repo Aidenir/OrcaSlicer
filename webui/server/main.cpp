@@ -11,6 +11,8 @@
 #include "bambu/BambuService.hpp"
 #include "bambu/Storage.hpp"
 #include "bambu/LanMonitor.hpp"
+#include "bambu/PrinterRegistry.hpp"
+#include "bambu/PluginHost.hpp"
 #include "events/EventBus.hpp"
 #include "events/JobRegistry.hpp"
 #include "http/HttpServer.hpp"
@@ -18,6 +20,7 @@
 #include "project/BlobStore.hpp"
 #include "project/ProjectService.hpp"
 #include "slicing/SliceService.hpp"
+#include "services/ElegooCloud.hpp"
 #include "services/HealthService.hpp"
 #include "services/SchemaService.hpp"
 
@@ -101,6 +104,8 @@ bool parse_listen(const std::string& text, std::string& host, uint16_t& port)
 
 int main(int argc, char** argv)
 {
+    if (argc == 3 && std::string(argv[1]) == "--plugin-worker")
+        return Web::plugin_worker(fs::u8path(argv[2]));
     const fs::path exe_dir = fs::path(boost::dll::program_location().parent_path().native());
 
     po::options_description options("orca-server options");
@@ -112,6 +117,8 @@ int main(int argc, char** argv)
             "Address and port to listen on. Use 0.0.0.0:8080 to accept other machines; "
             "the server has no login yet, so do that only on a network you trust.")
         ("datadir", po::value<std::string>(), "User data directory: presets, projects, settings. Default: the per-user config directory's OrcaSlicer-web.")
+        ("bambu-controls", "Enable physical controls, camera and print submission for managed printers on a trusted network.")
+        ("bambu-printers", "Allow trusted web clients to manage read-only Bambu LAN monitors and install the optional network plugin.")
         ("bambu-monitor", po::value<std::string>(), "Read-only LAN status from a private Bambu configuration file.")
         ("bambu-storage", po::value<std::string>(), "Private LAN printer storage configuration file for FTPS uploads.")
         ("bambu-replay", po::value<std::string>(), "Replay a local JSON fixture as a simulated Bambu printer.")
@@ -195,6 +202,7 @@ int main(int argc, char** argv)
 
     Web::BlobStore      blobs;
     Web::ProjectService projects(presets, blobs, &events);
+    projects.enable_storage((data / "projects").u8string());
     std::string print_queue;
     if (args.count("print-queue")) {
         const auto path = fs::canonical(fs::u8path(args["print-queue"].as<std::string>()), ec);
@@ -204,6 +212,8 @@ int main(int argc, char** argv)
         }
         print_queue = path.u8string();
     }
+    Web::BambuService bambu(events, resources);
+    Web::PrinterRegistry printers(bambu, data, resources, args.count("bambu-printers") || args.count("bambu-controls"));
     Web::SliceService slicing(projects, presets, jobs, print_queue);
 
     if (args.count("bambu-storage")) {
@@ -217,7 +227,6 @@ int main(int argc, char** argv)
             return EXIT_FAILURE;
         }
     }
-    Web::BambuService bambu(events, resources);
     if (args.count("bambu-replay")) {
         try {
             bambu.load_replay(fs::u8path(args["bambu-replay"].as<std::string>()));
@@ -236,6 +245,11 @@ int main(int argc, char** argv)
         }
     }
     Web::HttpServer server(http);
+    printers.add_routes(server);
+    if (args.count("bambu-printers") || args.count("bambu-controls"))
+        Web::register_elegoo_cloud(server, jobs, data);
+    if (args.count("bambu-controls"))
+        printers.add_control_routes(server, slicing, presets);
     bambu.add_routes(server);
     server.route("POST", "/api/v1/projects/{id}/bambu/check", [&](const Web::HttpRequest& req) {
         try {

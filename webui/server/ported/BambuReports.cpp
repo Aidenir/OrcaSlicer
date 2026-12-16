@@ -5,6 +5,10 @@
 
 #include <charconv>
 #include <cstdio>
+#include <cstdint>
+#include <string>
+#include <system_error>
+#include <utility>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -54,21 +58,23 @@ static int64_t integer(const json& value)
 
 // An explicit ams.ams array replaces the tray inventory. A push containing only
 // the active tray or humidity must leave the preceding inventory intact.
-static json ams_slots(const json& units)
+static void read_trays(const json& units, AmsInventory& inventory)
 {
-    std::map<int, json> slots;
+    inventory.trays.clear();
     for (const auto& unit : units) {
         if (!unit.contains("id") || !unit.contains("tray") || !unit.at("tray").is_array())
             continue;
         const auto id = integer(unit.at("id"));
         if (id < 0 || id >= 254)
             continue;
+        // DevFilaSystem uses the low nibble to distinguish mixed AMS Lite and AMS HT.
+        const auto info = unit.contains("info") && unit.at("info").is_string() ? unit.at("info").get<std::string>() : "";
         for (const auto& tray : unit.at("tray")) {
             if (!tray.contains("id") || !tray.contains("tray_type") || !tray.at("tray_type").is_string())
                 continue;
             const auto index = integer(tray.at("id"));
             const auto type = tray.at("tray_type").get<std::string>();
-            if (index < 0 || index >= 4 || type.empty())
+            if (index < 0 || index >= 4 || type.empty() || tray.contains("tray_slot_placeholder"))
                 continue;
             const int slot = int(id * 4 + index);
             json item = {{"slot", slot}, {"type", type}};
@@ -83,13 +89,50 @@ static json ams_slots(const json& units)
                 if (remain >= 0 && remain <= 100)
                     item["remaining"] = remain;
             }
-            slots[slot] = std::move(item);
+            int bit = slot;
+            if (!info.empty() && info.back() == '5')
+                bit = 24 + int(index);
+            else if (id >= 128)
+                bit = 16 + int(id - 128);
+            inventory.trays[slot] = {bit, std::move(item)};
         }
     }
-    auto result = json::array();
-    for (const auto& entry : slots)
-        result.push_back(entry.second);
-    return result;
+}
+
+// Presence and remaining percentage are independent. In particular a loaded
+// non-RFID spool may report zero. A removal can arrive without a tray array.
+static void update_ams(const json& ams, AmsInventory& inventory, json& patch)
+{
+    const bool full = ams.contains("ams") && ams.at("ams").is_array();
+    if (full)
+        read_trays(ams.at("ams"), inventory);
+    bool changed = full;
+    if (ams.contains("tray_exist_bits")) {
+        const auto& bits = ams.at("tray_exist_bits");
+        uint32_t mask = 0;
+        if (bits.is_string()) {
+            const auto& text = bits.get_ref<const std::string&>();
+            const auto end = text.data() + text.size();
+            const auto parsed = std::from_chars(text.data(), end, mask, 16);
+            changed = true;
+            inventory.present = parsed.ec == std::errc{} && parsed.ptr == end ? mask : 0;
+        } else if (bits.is_number_integer() && integer(bits) >= 0 && integer(bits) <= std::numeric_limits<uint32_t>::max()) {
+            inventory.present = bits.get<uint32_t>();
+            changed = true;
+        }
+    }
+    if (!changed)
+        return;
+    auto& slots = patch["slots"] = json::array();
+    for (auto it = inventory.trays.begin(); it != inventory.trays.end();) {
+        const auto& tray = it->second;
+        if (inventory.present && tray.bit < 32 && !(*inventory.present & (uint32_t{1} << tray.bit))) {
+            it = inventory.trays.erase(it);
+        } else {
+            slots.push_back(tray.slot);
+            ++it;
+        }
+    }
 }
 
 // DevHMSItem::get_long_error_code omits the reserved attribute byte.
@@ -110,7 +153,7 @@ static json health_messages(const json& items)
     return alerts;
 }
 
-json bambu_status_patch(const json& report)
+json bambu_status_patch(const json& report, AmsInventory* inventory)
 {
     json patch = json::object();
     // MachineObject::parse_version prefers the OTA module. Never expose module serials.
@@ -132,18 +175,54 @@ json bambu_status_patch(const json& report)
     for (const auto& entry : it->items()) {
         const auto& key = entry.key();
         const auto& value = entry.value();
-        if (key == "ams" && value.contains("ams") && value.at("ams").is_array())
-            patch["slots"] = ams_slots(value.at("ams"));
+        if (key == "fun2" && value.is_string()) {
+            // DeviceManager remote drying capability, bit 5 of a variable length hex string.
+            const auto& flags = value.get_ref<const std::string&>();
+            patch["remote_dry"] = flags.size() >= 2 &&
+                std::string("2367abefABEF").find(flags[flags.size() - 2]) != std::string::npos;
+        } else if (key == "ams" && value.is_object()) {
+            AmsInventory local;
+            update_ams(value, inventory ? *inventory : local, patch);
+            if (!value.contains("ams") || !value.at("ams").is_array())
+                continue;
+            json dryers = json::array();
+            for (const auto& unit : value.at("ams")) {
+                if (!unit.contains("dry_setting") || !unit.at("dry_setting").is_object() || !unit.contains("id"))
+                    continue;
+                const auto id = integer(unit.at("id"));
+                const auto& settings = unit.at("dry_setting");
+                if (id < 0 || id >= 254 || !settings.contains("dry_temperature") || !settings.contains("dry_duration"))
+                    continue;
+                dryers.push_back({{"id", id}, {"temperature", integer(settings.at("dry_temperature"))},
+                                  {"hours", integer(settings.at("dry_duration"))},
+                                  {"material", settings.value("dry_filament", "")},
+                                  {"minutes", unit.value("dry_time", 0)},
+                                  {"blocked", !unit.value("dry_sf_reason", json::array()).empty()}});
+            }
+            patch["dryers"] = dryers;
+        }
         else if (key == "hms" && value.is_array())
             patch["hms"] = health_messages(value);
-        else if (key == "nozzle_diameter") {
+        else if (key == "job_attr" && value.is_number_integer())
+            patch["local_resume_only"] = ((value.get<unsigned>() >> 4) & 15) > 1;
+        else if (key == "lights_report" && value.is_array()) {
+            for (const auto& light : value)
+                if (light.is_object() && light.value("node", "") == "chamber_light")
+                    patch["lamp"] = light.value("mode", "") == "on";
+        } else if (key == "cooling_fan_speed" || key == "big_fan1_speed" || key == "big_fan2_speed") {
+            const int speed = integer(value);
+            if (speed >= 0 && speed <= 15)
+                patch[key == "cooling_fan_speed" ? "part_fan" : key == "big_fan1_speed" ? "aux_fan" : "exhaust_fan"] = (speed * 100 + 7) / 15;
+        } else if (key == "nozzle_diameter") {
             for (int tenths : {2, 4, 6, 8})
                 if (value == "0." + std::to_string(tenths) || value == tenths / 10.0)
                     patch[key] = tenths / 10.0;
-        } else if (key == "gcode_state" && value.is_string())
+        } else if (key == "subtask_name" && value.is_string() && value.get_ref<const std::string&>().rfind("Orca", 0) == 0)
+            patch["uploaded_name"] = value;
+        else if (key == "gcode_state" && value.is_string())
             patch["gcode_state"] = value;
         else if (key == "nozzle_temper" || key == "bed_temper" || key == "chamber_temper" ||
-                 key == "nozzle_target_temper" || key == "bed_target_temper") {
+                 key == "nozzle_target_temper" || key == "chamber_target_temper" || key == "bed_target_temper") {
             if (value.is_number())
                 patch[key] = value;
         } else if (key == "mc_percent" || key == "mc_remaining_time" || key == "print_error" ||

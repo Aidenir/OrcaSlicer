@@ -8,6 +8,14 @@ releases stays routine.
 For current progress on `webui/main`, see [work package status](#6-milestones-and-work-packages).
 The architecture and API sections describe the target design. See [README.md](README.md) for available features.
 
+**Web UI priorities**
+
+1. **AMS and multicolour management** (M5-10, M6-3). Connect filament setup, colour assignments and AMS tray management through to print review.
+2. **Elegoo Centauri Carbon 2** (M7-6). Prioritize this model ahead of the other M7 integrations.
+3. **Preview plate context menu** (M2-9). Start with **Add Primitive** on an empty plate, then complete the desktop menu.
+4. **Top navigation spacing** (M9-8). Give the main tabs a little more room around their icons and labels.
+5. **Desktop dark theme** (M9-9). Match the desktop reference in Prepare and Preview.
+
 **Decisions so far**
 
 - **One user.** A self-hosted server for one person (home server / NAS), with several open projects. No accounts,
@@ -205,7 +213,7 @@ what it depends on. Packages in the same milestone without a dependency arrow ca
 ✅ **Done** means the scoped work is implemented. 🟡 **Partial** identifies remaining work or acceptance checks.
 ⬜ **Open** means the requested capability is outstanding. ➖ **Skipped** marks an unnecessary optional task.
 
-Bambu LAN monitoring is read-only. Sending an archive to storage does not start a print.
+Saved printer controls require `--bambu-controls`. Sending an archive to storage does not start a print.
 [Replay and transport tests](README.md) do not establish physical printer compatibility.
 
 ### M0 — Foundations and spikes (all parallel)
@@ -221,7 +229,7 @@ Bambu LAN monitoring is read-only. Sending an archive to storage does not start 
 | **M0-7** | ✅ Done | Client scaffold: Vite + React + TS, ESLint/Prettier, Zustand, TanStack Query, generated API client from `openapi.yaml`, i18n loader using `po2json.py` output, Playwright set-up. | `npm run dev` shows an empty shell in the Orca theme, language switch works. |
 | **M0-8** *(optional)* | ➖ Skipped. The server is available. | Dev bridge: a throwaway page that talks to the desktop app's MCP server to sanity-check UX flows before the server exists. | Only if useful; never shipped. |
 | **M0-9** | ✅ Done. Full builds run on manual dispatch. | CI + sync tooling: `upstream-watch.json` checker, `sync-upstream.sh`, workflow that builds server + client and runs the extractors. | Green pipeline; failing check demo. |
-| **M0-10** | ⬜ Open. Physical P2S and plugin spike outstanding. | **Bambu connectivity spike (critical path):** inside a Linux x86-64 container with no display, download and load the Bambu network plugin through `BBLNetworkPlugin`, connect to the P2S in LAN mode (IP + serial + access code), receive and log the push reports, send one harmless command (chamber light), upload a file, and open the local camera stream. Record the plugin version, the printer's firmware version, which of these worked in normal LAN mode, LAN-only mode and Developer mode, and **save the raw reports as fixtures** for M5-9. | Written findings in `webui/docs/bambu-spike.md` + the throwaway program + report fixtures. Decides between plugin path and plugin-free path (§8). |
+| **M0-10** | 🟡 Partial. Direct MQTT received live P2S LAN status and both MQTT and FTPS responded to TLS. Verify vendor plugin, firmware modes, camera, commands and uploads. | **Bambu connectivity spike (critical path):** inside a Linux x86-64 container with no display, download and load the Bambu network plugin through `BBLNetworkPlugin`, connect to the P2S in LAN mode (IP + serial + access code), receive and log the push reports, send one harmless command (chamber light), upload a file, and open the local camera stream. Record the plugin version, the printer's firmware version, which of these worked in normal LAN mode, LAN-only mode and Developer mode, and **save the raw reports as fixtures** for M5-9. | Written findings in `webui/docs/bambu-spike.md` + the throwaway program + report fixtures. Decides between plugin path and plugin-free path (§8). |
 
 ### M1 — Walking skeleton: upload → choose presets → slice → download (depends on M0-1, M0-2, M0-7)
 
@@ -239,13 +247,15 @@ Bambu LAN monitoring is read-only. Sending an archive to storage does not start 
 | WP | Status | Task |
 |---|---|---|
 | **M2-1** | ✅ Done. View cube, six axial views, projection switch and hover highlighting. | three.js scene: camera controls matching desktop (orbit/pan/zoom bindings, view cube / preset views, perspective/ortho), lighting/material mimicking the desktop gouraud shader, selection outline, hover. |
-| **M2-2** | ✅ Done. Bundled vendor STL and texture assets with a grid fallback. | Bed and plates: bed shape from printer config, vendor bed models/textures from `resources/profiles/<vendor>/`, multi-plate grid layout (port PartPlate grid math, bucket B), plate toolbar (arrange, orient, lock, settings, delete). |
+| **M2-2** | ✅ Done. Bundled vendor STL and texture assets with a grid fallback. Desktop markings for six surfaces on compatible 256 mm Bambu beds. P2S surface depth checked in Prepare and Preview at multiple angles. | Bed and plates: bed shape from printer config, vendor bed models/textures from `resources/profiles/<vendor>/`, multi-plate grid layout (port PartPlate grid math, bucket B), plate toolbar (arrange, orient, lock, settings, delete). |
 | **M2-3** | ✅ Done | Object ops on server: transform, delete, clone, split to objects/parts, center, drop to bed, mirror, arrange (`ModelArrange`), orient (`Orient`), move between plates — each an undoable op. |
 | **M2-4** | ✅ Done. Selection-sized handles and stable drag previews. | Gizmos (client) — move, rotate, scale, place-on-face — with live local preview, commit on release. Visual style copied from desktop gizmos. |
 | **M2-5** | ✅ Done | Object list tree (objects → parts / modifiers / negative volumes / support blockers, per-plate grouping), context menus mirroring the desktop right-click menu, and the object manipulation panel (position/rotation/scale fields). |
-| **M2-6** | ✅ Done. Desktop shortcut generation and job notifications. | Undo/redo, keyboard shortcuts (generated from `docs/HLSD/keyboard-shortcuts.md` / the desktop shortcut table), notifications panel. |
+| **M2-6** | ✅ Done. Desktop shortcut generation, cross-project clipboard and job notifications. | Undo/redo, keyboard shortcuts (generated from `docs/HLSD/keyboard-shortcuts.md` / the desktop shortcut table), notifications panel. |
 | **M2-7** | ✅ Done. Revision-checked WebGL thumbnails for project, sliced archive and G-code export. | Client-side thumbnails (offscreen WebGL render per plate in the desktop's thumbnail styles) uploaded to the server for G-code/3MF. |
 | **M2-8** | ✅ Done. Two-plate round trip with the OrcaSlicer 2.5.4 desktop CLI. Web import keeps the active global presets. | Save/load project 3MF; round-trip test with the desktop app (open in desktop, compare). |
+| **M2-9** | ✅ Done. Shared plate menu in Prepare and Preview. Browser and Release API tests cover empty plates, plate 2, replace, undo and stale slices. Browsers require selecting local files again. | Right-click the plate in Preview to create a standalone primitive without selecting an object. Match desktop order, submenus and enabled states for Select All, Select All Plates, Delete All, Arrange, Auto Rotate, Order By, Modify, Edit Plate Name, Lock, Delete Plate, Add Primitive, Add Handy models, Add Models, Reload All and Replace all with 3D files. Verify the target plate, undo and slice invalidation after edits. |
+| **M2-10** | ✅ Done. Chromium checks in both themes cover moving, collapsing, maximizing, restoring and closing after a viewport resize. | Give complex dialogs a desktop title bar, a distinct border and shadow, and a dimmed backdrop. Preserve form state and modal focus. |
 
 ### M3 — Settings parity (depends on M0-2, M0-3, M1-1; parallel with M2)
 
@@ -257,6 +267,7 @@ Bambu LAN monitoring is read-only. Sending an archive to storage does not start 
 | **M3-4** | ✅ Done | Preset management: dirty markers, save / save as / delete / rename, compare presets dialog, "unsaved changes" dialog, inheritance and system-vs-user distinction, import/export bundles. |
 | **M3-5** | ✅ Done | Per-object / per-part / per-layer-range / per-plate settings (TabPrintModel, TabPrintLayer, TabPrintPlate layouts), add-setting popup by category. |
 | **M3-6** | ✅ Done | Setup wizard / printer selection: reuse `resources/web/guide` pages or rebuild them in React against `/presets/vendors`. |
+| **M3-7** | 🟡 Partial. Browser checks cover multi-file import, Bambu Studio .bbscfg and .bbsflmt uploads and desktop manifests. Server round-trips saved profiles and skips duplicates. Verify desktop ingestion and add custom bed assets. | Exchange saved printer, filament and process presets as JSON, ZIP and desktop bundles | PresetArchive, PresetBundle |
 
 ### M4 — Preview parity (depends on M0-4, M0-5, M1-3)
 
@@ -266,44 +277,47 @@ Bambu LAN monitoring is read-only. Sending an archive to storage does not start 
 | **M4-2** | ✅ Done. Canceled mounts skip the initial transfer and buffer allocation. | Streaming: chunked toolpath download, progressive display while loading, memory caps for huge files. |
 | **M4-3** | ✅ Done | Legend (feature types, colours, visibility toggles, per-feature time/filament), view-type switch (line type, height, width, speed, fan, temp, volumetric rate, filament, layer time, …). |
 | **M4-4** | ✅ Done | Vertical layer slider (with custom G-code markers: colour change, pause, custom) and horizontal move slider; adding a colour change re-slices as desktop does. |
-| **M4-5** | ✅ Done. Print actions use the configured queue. See M5 for Bambu. | Slice info panel: print time per mode, filament/cost, warnings; "export G-code / print plate / print all" actions. |
+| **M4-5** | ✅ Done. Print actions use the configured queue. Multi-plate export packages separate sliced 3MFs in a ZIP. See M5 for Bambu. | Slice info panel: print time per mode, filament/cost, warnings; "export G-code / print plate / print all" actions. |
 | **M4-6** | ✅ Done | Also render the object meshes (shells) in preview, ghosted, like desktop. |
 
 ### M5 — Bambu: print from the web (depends on M1-3, M0-10; parallel with M2–M4)
 
 | WP | Status | Task |
 |---|---|---|
-| **M5-1** | 🟡 Partial. Local plugin inventory only. Add consent, installation and updates. | Plugin manager in the server: download / version / install the Bambu network plugin into the datadir (port of `GUI_App::download_plugin` logic), show the plugin's licence/consent the way desktop does, load it via `BBLNetworkPlugin`. |
-| **M5-2** | ⬜ Open. Direct LAN transport currently bypasses the plugin host. | Printer-agent host: `NetworkAgent` + Bambu printer agent in the server (port `BBLPrinterAgent`'s two GUI touch points, bucket B), callbacks → server event bus. |
+| **M5-1** | 🟡 Partial. Consent and on-demand Linux x86-64 installation implemented. Verify the vendor download and add updates. | Plugin manager in the server: download / version / install the Bambu network plugin into the datadir (port of `GUI_App::download_plugin` logic), show the plugin's licence/consent the way desktop does, load it via `BBLNetworkPlugin`. |
+| **M5-2** | 🟡 Partial. Per-printer Linux workers feed LAN callbacks to the event bus. Verified with a test library. Verify the official plugin on a printer. | Printer-agent host: `NetworkAgent` + Bambu printer agent in the server (port `BBLPrinterAgent`'s two GUI touch points, bucket B), callbacks → server event bus. |
 | **M5-3** | 🟡 Partial. MQTT over TLS, reconnect and status streaming work. Complete report coverage and JSON diffs. | Device state: reuse `DeviceCore` and port `MachineObject`'s report parsing (bucket B) into a server-side `PrinterState`, streamed to the client as JSON diffs. |
-| **M5-4** | 🟡 Partial. One manually configured LAN target. Add discovery, binding UI and firmware mode checks. | Binding (LAN only): discovered printers (SSDP via the plugin) plus manual add (IP, serial, access code), stored in the datadir. Detect the printer's mode and firmware restrictions and explain any setting the user must change on the printer. |
+| **M5-4** | 🟡 Partial. Device supports saved LAN printers, certificate identification, manual setup and removal. Add discovery and firmware mode checks. | Binding (LAN only): discovered printers (SSDP via the plugin) plus manual add (IP, serial, access code), stored in the datadir. Detect the printer's mode and firmware restrictions and explain any setting the user must change on the printer. |
 | **M5-5** | 🟡 Partial. Native archives and metadata tests available. Compare sliced archives against desktop output. | Sliced-3MF export: produce `.gcode.3mf` per plate exactly as desktop (G-code, thumbnails from M2-7, slice_info, filament info). Golden test vs desktop/CLI output. |
-| **M5-6** | 🟡 Partial. Option rehearsal, nozzle checks and storage upload work. Live Bambu print submission remains. | Print request: port the request-building parts of `PrintJob` / `SelectMachineDialog` (bucket B): upload, plate index, bed levelling, flow calibration, timelapse, vibration compensation, bed type check, nozzle check. |
-| **M5-7** | 🟡 Partial. Review, thumbnails, options, simulated mapping and LAN checks work. Finish live printer selection and submission. | Client: "Print plate" dialog modelled on desktop's Send-to-printer dialog: printer picker, plate thumbnail, **filament → AMS slot mapping** (with colour/type matching from the printer's AMS state), options, progress of upload, errors in the desktop's wording. |
+| **M5-6** | 🟡 Partial. Reviewed FTPS print requests include bed type, nozzle checks, calibration and timelapse options. Verify actual firmware behavior and bed detection. | Print request: port the request-building parts of `PrintJob` / `SelectMachineDialog` (bucket B): upload, plate index, bed levelling, flow calibration, timelapse, vibration compensation, bed type check, nozzle check. |
+| **M5-7** | 🟡 Partial. Single-plate AMS or external spool review, upload and confirmed start. Sync and mapping use tray presence independently of the remaining estimate. Chromium fixtures cover the desktop send layout, slot selection and segmented calibration controls. Selected plates upload sequentially with stale-slice protection. Verify hardware. | Client: "Print plate" dialog modelled on desktop's Send-to-printer dialog: printer picker, plate thumbnail, **filament → AMS slot mapping** (with colour/type matching from the printer's AMS state), options, progress of upload, errors in the desktop's wording. |
 | **M5-8** | ✅ Done. FTPS upload tested with a fake server. Physical printer unverified. | "Send to printer" (upload to SD/storage without printing). |
 | **M5-9** | 🟡 Partial. Capability profiles, synthetic P1P/P2S fixtures and transport tests available. Expand family coverage and integrate LAN replay. | **Model coverage without owning the printers:** a capability endpoint built from `resources/printers/*.json` via `DevConfigUtil`; a fixture set of recorded push reports per model family (the P2S from M0-10, others recorded by volunteers or built from the desktop's parsing tests); server tests that parse every fixture; and a small **fake Bambu printer** for CI and demos that replays fixtures over the same LAN protocol the plugin speaks (MQTT over TLS, FTPS upload). |
+| **M5-10** | ✅ Done. A two-object Release slice preserved both assigned colours in the print plan. Browser checks cover tray sync, invalidation and Add/Remove filament. Release API checks cover compatible preset visibility, reload and in-use protection. | Manage material and colour assignments across Prepare, Preview and Device. Check that edits survive slicing and that print review shows the intended spool for every colour. Recheck assignments when trays change (M5-7, M6-3, M8-2). |
 
 ### M6 — Bambu: device monitor (depends on M5)
 
 | WP | Status | Task |
 |---|---|---|
-| **M6-1** | 🟡 Partial. Live status works. Pause, resume and stop control replay only. Add printer list and plate thumbnail. | Device tab layout modelled on desktop's Device page: printer list, status card (progress, layer, remaining time, plate thumbnail), pause / resume / stop. |
-| **M6-2** | ⬜ Open. Temperature readings only. | Controls: nozzle/bed/chamber temperatures, fans, light, speed profile, jog/home, extrude/retract. |
-| **M6-3** | 🟡 Partial. Trays are read-only. Add editing, loading and dryer controls. | AMS view: trays with colour/type/remaining, edit tray filament (`AMSMaterialsSetting` equivalent), load/unload, dryer controls where supported. |
-| **M6-4** | ⬜ Open | Camera (LAN only): proxy the printer's local stream to the browser, repackaged or transcoded server-side to something a browser plays (MJPEG first, WebRTC/HLS later). The stream type differs by model (RTSPS on some, a JPEG stream on others); pick it from the capability file, and confirm the P2S's in M0-10. Use the plugin's camera tools where needed. |
+| **M6-1** | 🟡 Partial. Status, Storage, Update and Assistant navigation, camera, job controls and recent-upload thumbnail lookup. Verify name matching on hardware. | Device tab layout modelled on desktop's Device page: printer list, status card (progress, layer, remaining time, plate thumbnail), pause / resume / stop. |
+| **M6-2** | 🟡 Partial. Temperature, fan, light, speed, jog, home and guarded 10 mm extrusion requests. Verify supported printer families and active extruder selection on multi-tool machines. | Controls: nozzle/bed/chamber temperatures, fans, light, speed profile, jog/home, extrude/retract. |
+| **M6-3** | 🟡 Partial. Tray edits, load/unload and remote drying use reported AMS data. Tested with simulated reports and commands. Drying reuses settings reported by the printer. Hardware verification remains. | AMS view: trays with colour/type/remaining, edit tray filament (`AMSMaterialsSetting` equivalent), load/unload, dryer controls where supported. |
+| **M6-4** | 🟡 Partial. P2S RTSPS returned JPEG frames over HTTPS before and after idle shutdown. Chromium playback and reconnect tested with synthetic JPEGs. Verify other models and live browser playback. | Camera (LAN only): proxy the printer's local stream to the browser, repackaged or transcoded server-side to something a browser plays (MJPEG first, WebRTC/HLS later). The stream type differs by model (RTSPS on some, a JPEG stream on others); pick it from the capability file, and confirm the P2S's in M0-10. Use the plugin's camera tools where needed. |
 | **M6-5** | ✅ Done. HMS lookup and opt-in browser alerts while Device is open. | HMS errors and notifications from `resources/hms`, print-finished/failed notifications (browser notifications). |
-| **M6-6** | 🟡 Partial. FTPS lists files and timelapses. Add playback and reprint. | Storage browser (SD card / internal storage over LAN: files, timelapses, reprint). |
-| **M6-7** | 🟡 Partial. Reported firmware is visible. Add calibration history and supported print options. | Firmware info, calibration history (`CaliHistoryDialog`), print options (AI monitoring, first-layer inspection), each shown only when the model's capability file says it is supported. |
+| **M6-6** | 🟡 Partial. Managed FTPS browse, bounded download, MP4 playback and confirmed deletion. Reprint requires a recent server slice. Arbitrary SD archives remain unsupported. | Storage browser (SD card / internal storage over LAN: files, timelapses, reprint). |
+| **M6-7** | 🟡 Partial. Update displays reported firmware. Firmware installation is unavailable. Add calibration history and supported print options. | Firmware info, calibration history (`CaliHistoryDialog`), print options (AI monitoring, first-layer inspection), each shown only when the model's capability file says it is supported. |
 
-### M7 — Other printers (lower priority; each WP independent)
+### M7 — Other printers (Centauri Carbon 2 first, each WP independent)
 
 | WP | Status | Task |
 |---|---|---|
-| **M7-1** | ⬜ Open | Physical printer configs: reuse `PhysicalPrinter` presets (host type, URL, API key, CA file) from the datadir; CRUD + "test connection". |
-| **M7-2** | ⬜ Open | PrintHost ports (bucket B): OctoPrint, Moonraker/Klipper, PrusaLink/PrusaConnect, Duet, Repetier, others as needed. Upload + start print, using `slic3r/Utils/Http.cpp` directly. |
+| **M7-1** | 🟡 Partial. Saved Moonraker IP, port, optional API key and connection check in the LAN registry. Desktop physical preset reuse remains. | Physical printer configs: reuse `PhysicalPrinter` presets (host type, URL, API key, CA file) from the datadir; CRUD + "test connection". |
+| **M7-2** | 🟡 Partial. Moonraker HTTP multipart upload and separate start verified against a simulator. Other hosts remain. | PrintHost ports (bucket B): OctoPrint, Moonraker/Klipper, PrusaLink/PrusaConnect, Duet, Repetier, others as needed. Upload + start print, using `slic3r/Utils/Http.cpp` directly. |
 | **M7-3** | ⬜ Open | Discovery via Bonjour/mDNS (`Bonjour.cpp`, zero-touch). |
 | **M7-4** | ⬜ Open | Device tab for these printers: embed the printer's own web UI (Mainsail/Fluidd/OctoPrint) as desktop does, through a server-side reverse proxy. |
-| **M7-5** | ⬜ Open | Moonraker native status via `OrcaPrinterAgent` / Moonraker agent. |
+| **M7-5** | 🟡 Partial. Native HTTP polling, printer state and typed controls verified against a simulator. Test with physical Klipper machines. | Moonraker native status via `OrcaPrinterAgent` / Moonraker agent. |
+| **M7-6** | 🟡 Partial. Release simulator covers registration, default PLA selection, slicing, transfer, fan scaling, calibration, motion, tray commands, storage, history and rechecking Canvas after upload. Browser tests cover multicolor selection and confirmation. MJPEG tested with synthetic frames. Verify firmware, actual mapping and physical operation on hardware. | Support the Elegoo Centauri Carbon 2 in the Web UI. Use the ECC2 profiles and the CC2 path in `src/slic3r/Utils/ElegooLink.cpp` as references. Verify profile selection, slicing, saved LAN connection, status, file transfer and print submission. Report simulated and physical checks separately. |
+| **M7-7** | 🟡 Partial. Elegoo Cloud under Add printer alongside CC2 LAN, one server account, initial desktop sign-in helper, persistent sessions, on-demand refresh and read-only printer and file catalogs in ordinary browsers. Simulated checks only. Live sign-in, Matrix coexistence, RTM, video and printing remain unverified or pending. | Offer Elegoo Cloud alongside LAN for CC2. Verify account disconnect and expiry, bound printers, status, controls, RTC camera, signed upload, CANVAS mapping and confirmed start. Check simultaneous Matrix notifications on hardware. |
 
 ### M8 — Advanced editing tools (depends on M2; each WP independent)
 
@@ -316,22 +330,38 @@ Bambu LAN monitoring is read-only. Sending an archive to storage does not start 
 | **M8-5** | ✅ Done | Simplify, mesh repair, boolean | libslic3r mesh ops |
 | **M8-6** | ✅ Done | Brim ears, variable layer height, support/seam previews | libslic3r |
 | **M8-7** | ✅ Done. Flow, pressure advance, temperature and retraction. | Calibration menus (flow, PA, temp towers…) | port of `CalibUtils` generation (bucket B) |
+| **M8-8** | 🟡 Partial. Two-part bounding box alignment, offset, undo and slicing verified. Arbitrary face mating remains. | Assembly | AdvancedEdit |
+| **M8-9** | 🟡 Partial. Whole-part height map, undo and slicing verified. Layer editing and interactive preview remain. | Texture displacement | TextureDisplacement |
+
+### Desktop parity review
+
+| Area | Desktop reference | Web coverage and gaps |
+|---|---|---|
+| Application menus | MainFrame, BBLTopbar | Project creation, open, import, save, recent projects, undo, redo, tab navigation and languages. ZIP and profile imports, selective preset export and Troubleshoot Center are available. |
+| Prepare | Plater, GUI_Factories, GLGizmosManager | Shared plate menu, object operations, transform and editing shortcuts. Copy, cut and paste across project tabs. See M8-8 and M8-9 for geometry limits. |
+| Settings | Tab, PresetBundle | Generated field layout, printer setup, filament catalog, local overrides and user presets. Check vendor-specific conditions and preset migrations against desktop. |
+| Preview | Preview, GCodeViewer | Layer and move controls, custom markers, sliced statistics, print and export actions. Desktop archive and toolpath comparisons remain under M1 and M5. |
+| Send | SelectMachine, PrintJob | Plate review, material checks, calibration and upload-only Send and Send all. Hardware option handling and printer-specific errors need verification. |
+| Device | StatusPanel, DeviceManager, supplied screenshots | Status, camera, controls, storage, firmware and HMS. Direct reprint from arbitrary archives, calibration history and model-specific inspection settings remain. |
+| Workspace | MainFrame, project files | Browser project tabs, persistence, recovery and 3MF exchange. Browser permissions and file pickers limit automatic file reload. |
 
 ### M9 — Productization (ongoing from M2, finishing last)
 
 | WP | Status | Task |
 |---|---|---|
 | **M9-1** | 🟡 Partial. Printer credentials stay on the server. Web access still lacks authentication. | Access: one password or token for the single user, secure cookie, CSRF and origin checks; HTTPS through a reverse proxy documented. Printer access codes and plugin tokens never reach the client. |
-| **M9-2** | 🟡 Partial. Home and Project switch live projects and restore browser-local 3MF autosaves. Verified restore and slicing after a server restart. Multi-project tabs remain. | Multi-project tabs, recent projects, autosave/recovery (desktop "restore unsaved project" behaviour). |
+| **M9-2** | ✅ Done. Browser tests cover viewport-aligned tabs with expanded and collapsed sidebars, recent projects, rename, close, reopen and local recovery. Release tests verify automatic server saves, recovery after process termination and independent slicing with different project settings. | Multi-project tabs, recent projects, autosave/recovery (desktop "restore unsaved project" behaviour). |
 | **M9-3** | 🟡 Partial. Themes and locale switching work. Verify translation coverage and accessibility. | Dark mode, all languages, accessibility pass. |
 | **M9-4** | 🟡 Partial. Standalone app manifest, install flow and offline retry page implemented. Verify installation on physical devices and complete large-scene performance work. | Performance: large models (decimated display meshes), many objects, low-end hardware; PWA install. |
 | **M9-5** | 🟡 Partial. Docker image available. Add NAS templates. | Packaging: Docker (amd64 first, since the Bambu plugin decides the architecture; arm64 if and when it works), Unraid/TrueNAS templates. |
 | **M9-6** | 🟡 Partial. Build and usage guides in [README.md](README.md). Add the HLSD design document. | Docs: `docs/HLSD/web-ui.md` describing the design as it stands (per AGENTS.md), user guide. |
 | **M9-7** *(later)* | ⬜ Open | Python plugins in the server (the Pages capability maps naturally to web). |
+| **M9-8** | ✅ Done. German navigation checked at 1440, 1150, 960 and 390 px. | Increase spacing between Home, Prepare, Preview, Device and Project on desktop. Check that longer translated labels fit alongside Slice and Export, and preserve the compact phone and tablet layouts. |
+| **M9-9** | ✅ Done. Dark surface pixels verified in Chromium at 2× scale in Prepare and Preview. | Match the supplied desktop dark palette for the build plate, sidebar and navigation while retaining the light palette. |
 
 ### M10 — Phones and touch
 
-**First priority is slicing and printing on a phone (M10-4).** Start with a project and a plate,
+**The first mobile priority is slicing and printing on a phone (M10-4).** Start with a project and a plate,
 check the printer, filament and process, slice, inspect the layers, then review and confirm the print.
 Prepare and Preview can progress using M2–M4 while live Bambu delivery continues in M5.
 Device monitoring follows that workflow and depends on M6.
@@ -343,7 +373,7 @@ All three use sample data. The live Canvas layout opens on `/prepare` and `/prev
 | WP | Status | Task |
 |---|---|---|
 | **M10-4** | 🟡 Partial. Real imports, plate selection, slicing, toolpaths, export and print review work on phones and tablets. Preview has a dedicated summary. Verified matching export and isolated local queue output. Verify physical devices and printer destinations. | Phone layout of Prepare/Preview: simplified flow (open project → pick plate → slice → print), sliders usable with a thumb. |
-| **M10-1** | 🟡 Partial. Touch layout includes printer selection, status, alerts, temperatures, AMS and supported browser notifications. LAN remains read-only. Live controls and camera depend on M6. | Phone layout of the Device tab after the slice and print workflow. Show status, camera, pause/stop, AMS and notifications. |
+| **M10-1** | 🟡 Partial. Touch layout includes printer selection, camera, controls, status, alerts, AMS and supported browser notifications. Verify on physical phones. | Phone layout of the Device tab after the slice and print workflow. Show status, camera, pause/stop, AMS and notifications. |
 | **M10-2** | 🟡 Partial. Phone and tablet settings sheets, landscape tool rail, orbit, two-finger pan and zoom, one-handed pan and reset work in Chromium touch emulation. Physical tablet checks remain. | Tablet layout of Prepare/Preview: collapsible sidebar as a bottom sheet, larger touch targets, touch camera gestures (one-finger orbit, two-finger pan/pinch zoom, double-tap to fit). |
 | **M10-3** | 🟡 Partial. Production meshes use touch handles, selectable rotation increments, numeric controls and undo. Compact landscape places controls beside the model. Check precision, Lay on Face and Cut on physical devices. | Touch gizmos: bigger handles, explicit mode switch instead of keyboard modifiers, numeric entry sheet. |
 | **M10-5** | 🟡 Partial. Process, Filament and Printer pages retain searches across switches. Live height sliders use printer limits. Exact values and server validation remain available. Verify the on-screen keyboard and slider precision on physical devices. | Settings on phones: one page at a time, search-first. |
@@ -356,7 +386,7 @@ M0 (all parallel, M0-10 Bambu spike is critical path)
          ├──▶ M3   (parallel with M2)
          ├──▶ M4   (needs M0-4/5 too)
          └──▶ M5 Bambu print ──▶ M6 Bambu monitor
-                                   M7 other printers: any time after M1, low priority
+                                   M7 other printers: after M1, Centauri Carbon 2 first
  M9 productization runs alongside from M2 onward
  M10 phone slicing and preview after M2–M4, print delivery with M5, monitoring with M6
 ```

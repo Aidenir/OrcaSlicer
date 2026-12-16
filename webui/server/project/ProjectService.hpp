@@ -6,6 +6,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <condition_variable>
+#include <thread>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -26,6 +28,7 @@ namespace Web {
 class BlobStore;
 class EventBus;
 class HttpServer;
+struct HttpResponse;
 class PresetService;
 
 // The open projects: each a Model, laid out on plates as the desktop lays them out, and changed by
@@ -64,6 +67,7 @@ public:
     {
         size_t object = 0;
         int    type   = 0;
+        std::string replace_id;
     };
     bool import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error,
                      std::optional<Into> into = std::nullopt, int plate = 0);
@@ -104,6 +108,7 @@ public:
 
     // /api/v1/projects…
     void add_routes(HttpServer& server);
+    void enable_storage(const std::string& directory);
 
     struct Project; // public only so ProjectService.cpp can name it
 
@@ -117,6 +122,15 @@ private:
     mutable std::mutex                              m_mutex; // m_projects, m_next
     std::map<std::string, std::shared_ptr<Project>> m_projects;
     uint64_t                                        m_next = 1;
+
+    HttpResponse archive(const std::string& id);
+    bool checkpoint(const std::string& id);
+    void restore_file(const std::string& id);
+    std::string m_directory;
+    std::mutex m_storage_mutex;
+    std::condition_variable m_wake;
+    bool m_stopping = false;
+    std::thread m_writer;
 };
 
 }} // namespace Slic3r::Web

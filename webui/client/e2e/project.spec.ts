@@ -1,3 +1,5 @@
+import { zipSync, unzipSync, strToU8 } from 'fflate';
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 import { encodeMesh } from '../src/prepare/meshBlob';
@@ -127,6 +129,9 @@ async function fakeServer(page: Page, presets: object = PRESETS) {
 
   await page.route('**/api/v1/health', (route) => route.fulfill({ json: HEALTH }));
   await page.route('**/api/v1/presets', (route) => route.fulfill({ json: presets }));
+  await page.route('**/api/v1/bambu/setup', (route) =>
+    route.fulfill({ json: { enabled: false, plugin: false, installed: false } }),
+  );
   await fakeSettings(page, fakeConfigs());
   await page.route('**/api/v1/jobs', (route) => route.fulfill({ json: { jobs: [] } }));
   await page.route('**/api/v1/projects', (route) =>
@@ -369,6 +374,8 @@ test("right-clicking an object opens the desktop's object menu", async ({ page }
   const { plate, menu } = await openMenuOnCube(page);
   await expect(plate).toHaveAttribute('data-selected', '0');
   await expect(menu.getByRole('menuitem')).toHaveText([
+    /^Cut/,
+    /^Copy/,
     /^Clone/,
     'Instances',
     'Center',
@@ -459,6 +466,21 @@ test("the plate's menu arranges it, and the toolbar arranges all plates", async 
     'Delete All',
     'Arrange',
     'Auto Rotate',
+    'Order By',
+    'Name',
+    'Filament',
+    'Height',
+    'Size',
+    'All Plates',
+    'Modify',
+    'Edit Plate Name',
+    'Lock',
+    'Delete Plate',
+    'Add Primitive',
+    'Add Handy models',
+    'Add Models',
+    'Reload All',
+    'Replace all with 3D files...',
   ]);
   await menu.getByRole('menuitem', { name: 'Arrange' }).click();
   await expect.poll(() => server.ops).toEqual([{ op: 'plate.arrange', plate: 0 }]);
@@ -1152,6 +1174,7 @@ test('reviews a plate, refuses changed slices and queues all reviewed plates tog
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));
   server.finishSlice();
+  await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [] }));
   const first = { plate: 0, name: 'cube.gcode', time: 120, slice_id: 'first', warnings: [] };
   const second = { ...first, plate: 1, name: 'second.gcode', slice_id: 'second' };
   const submissions: unknown[] = [];
@@ -1324,9 +1347,11 @@ test('checks simulated AMS mapping without submitting a print', async ({ page })
   await expect(check).toBeDisabled();
   await second.selectOption('1');
   await expect(dialog.getByText(/loaded color differs/)).toHaveCount(2);
-  await expect(dialog.getByLabel('Bed leveling')).toHaveValue('auto');
-  await dialog.getByLabel('Flow calibration').selectOption('on');
-  await dialog.getByLabel('Timelapse').check();
+  const option = (name: string, mode: string) =>
+    dialog.getByRole('group', { name }).getByRole('button', { name: mode, exact: true });
+  await expect(option('Auto Bed Leveling', 'Auto')).toHaveAttribute('aria-pressed', 'true');
+  await option('Flow Dynamics Calibration', 'On').click();
+  await option('Timelapse', 'On').click();
   await check.click();
   await expect(dialog.getByRole('status')).toContainText('Mapping verified in simulation');
   expect(calls).toEqual([
@@ -1343,7 +1368,7 @@ test('checks simulated AMS mapping without submitting a print', async ({ page })
     },
   ]);
   await page.screenshot({ path: 'test-results/ams.png' });
-  await dialog.getByLabel('Bed leveling').selectOption('off');
+  await option('Auto Bed Leveling', 'Off').click();
   await expect(dialog.getByRole('status')).toHaveCount(0);
   await check.click();
   await expect(dialog.getByRole('status')).toBeVisible();
@@ -1522,6 +1547,7 @@ test('browses and filters printer storage only on request', async ({ page }) => 
   );
   await page.goto('/device');
   const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Storage', exact: true }).click();
   await expect(main.getByText('Printer storage · Studio P2S')).toBeVisible();
   expect(reads).toEqual([]);
   await main.getByRole('button', { name: 'Print files' }).click();
@@ -1540,7 +1566,10 @@ test('checks LAN spools without printing and invalidates the result on a nozzle 
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));
   server.finishSlice();
-  const slots = [{ slot: 0, type: 'PLA', color: '#26A69A', remaining: 70 }];
+  const slots = [
+    { slot: 0, type: 'PETG', color: '#FFFFFF' },
+    { slot: 3, type: 'PLA', color: '#FFFFFF', remaining: 0 },
+  ];
   const device = {
     id: 'lan',
     model_id: 'N7',
@@ -1563,15 +1592,16 @@ test('checks LAN spools without printing and invalidates the result on a nozzle 
         name: 'Cube',
         time: 120,
         nozzle_diameters: [0.4],
-        materials: [{ filament: 0, type: 'PLA', color: '#26A69A' }],
+        materials: [{ filament: 0, type: 'PLA', color: '#FFFFFF' }],
       },
     ],
   };
   await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: [device] }));
   await page.route('**/api/v1/projects/1/print-plan', (route) => route.fulfill({ json: plan }));
-  await page.route('**/api/v1/projects/1/bambu/check', (route) =>
-    route.fulfill({ json: { simulated: false, plates: [{ plate: 0, ams_mapping: [0] }] } }),
-  );
+  await page.route('**/api/v1/projects/1/bambu/check', (route) => {
+    expect(route.request().postDataJSON().mapping).toEqual({ 0: 3 });
+    return route.fulfill({ json: { simulated: false, plates: [{ plate: 0, ams_mapping: [3] }] } });
+  });
   await page.goto('/');
   const group = page.getByRole('group', { name: 'Print plate' });
   await group.getByRole('button', { name: 'Options' }).click();
@@ -1579,6 +1609,14 @@ test('checks LAN spools without printing and invalidates the result on a nozzle 
   await group.getByRole('button', { name: 'Print plate', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: /^(Send to printer|Queue print)$/ })).toHaveCount(0);
+  const picker = dialog.getByRole('combobox', { name: 'Filament 1' });
+  await expect(picker).toHaveValue('3');
+  await expect(picker.locator('option[value="0"]')).toHaveJSProperty('disabled', true);
+  await expect(picker.locator('option[value="3"]')).toHaveJSProperty('disabled', false);
+  await picker.selectOption('');
+  await picker.selectOption('3');
+  await expect(dialog.getByText(/AMS estimates 0%/)).toBeVisible();
+  await page.screenshot({ path: 'test-results/ams-zero.png' });
   await dialog.getByRole('button', { name: 'Check mapping' }).click();
   await expect(dialog.getByRole('status')).toContainText('Mapping matches the reported AMS slots');
   await server.emit({
@@ -1661,6 +1699,10 @@ test('plate editing switches tools in place and Escape restores the selection', 
   await page.keyboard.press('Escape');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const panel = page.locator('.edit-panel');
+  await page.keyboard.press('p');
+  await expect(panel).toHaveAccessibleName('Seam painting');
+  await page.keyboard.press('p');
+  await expect(panel).toHaveCount(0);
   for (const name of [
     'Seam painting',
     'Fuzzy skin painting',
@@ -1987,4 +2029,909 @@ test('phone Home exposes install and opens a fresh project', async ({ page }) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.getByRole('button', { name: 'New project' }).click();
   await expect(page.locator('.plate-view')).toBeVisible();
+});
+
+test('binds LAN printers and asks before installing the optional network plugin', async ({ page }) => {
+  await fakeServer(page);
+  const devices: {
+    id: string;
+    name: string;
+    model_id: string;
+    transport: string;
+    state: object;
+    simulated: boolean;
+    revision: number;
+  }[] = [];
+  let installs = 0;
+  await page.route('**/api/v1/bambu/setup', (route) =>
+    route.fulfill({ json: { enabled: true, plugin: true, installed: installs > 0 } }),
+  );
+  await page.route('**/api/v1/bambu/devices', (route) => route.fulfill({ json: devices }));
+  await page.route('**/api/v1/bambu/storage', (route) => route.fulfill({ json: {} }));
+  await page.route('**/api/v1/bambu/plugin', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/bambu/models/*/image', (route) => route.fulfill({ status: 404 }));
+  await page.route('**/api/v1/bambu/install', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ consent: true });
+    installs++;
+    return route.fulfill({ json: true });
+  });
+  await page.route('**/api/v1/bambu/printers', (route) => {
+    const body = route.request().postDataJSON();
+    expect(body.access_code).toEqual('testonly');
+    expect(body.serial).toEqual('');
+    expect(body.transport).toEqual(installs ? 'plugin' : 'direct');
+    const id = 'printer-' + devices.length;
+    devices.push({
+      id,
+      name: body.name,
+      model_id: 'N7',
+      transport: body.transport,
+      state: { connection: 'online' },
+      simulated: false,
+      revision: 1,
+    });
+    return route.fulfill({ status: 201, json: { id } });
+  });
+  await page.route('**/api/v1/bambu/printers/printer-1', (route) => {
+    expect(route.request().method()).toBe('DELETE');
+    devices.pop();
+    return route.fulfill({ json: true });
+  });
+  await page.goto('/device');
+  for (const name of ['Studio', 'Workshop']) {
+    await page.getByRole('button', { name: 'Add printer' }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByLabel('IP address', { exact: true }).fill('192.168.1.20');
+    await modal.getByLabel('Access Code', { exact: true }).fill('testonly');
+    await modal.getByLabel('Printer name (optional)').fill(name);
+    if (name === 'Workshop') {
+      await modal.getByLabel('Connection method').selectOption('plugin');
+      await modal.getByRole('button', { name: 'Install and connect' }).click();
+      expect(installs).toBe(0);
+      await modal.getByLabel(/I agree/).check();
+    }
+    await modal.getByRole('button', { name: /connect/i }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  }
+  expect(installs).toBe(1);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('.printer-menu summary').click();
+  await page.getByRole('button', { name: 'Remove printer' }).click();
+  await expect(page.getByRole('heading', { name: 'Studio', exact: true })).toBeVisible();
+});
+
+test('sends typed commands only to the selected live printer and keeps the camera opt-in', async ({
+  page,
+}) => {
+  await fakeServer(page);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.route('**/api/v1/bambu/setup', (r) => r.fulfill({ json: { enabled: true } }));
+  const calls: unknown[] = [];
+  let frames = 0;
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 36;
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  });
+  const device = {
+    id: 'printer-2',
+    name: 'Workshop',
+    model_id: 'N7',
+    revision: 4,
+    simulated: false,
+    transport: 'direct',
+    controls: { camera: true, bed: 110, nozzle: 300, aux: true, exhaust: true },
+    state: {
+      connection: 'online',
+      gcode_state: 'IDLE',
+      bed_temper: 24,
+      nozzle_temper: 27,
+      nozzle_diameter: 0.4,
+      slots: [{ slot: 0, type: 'PLA', remaining: 70, color: '#26A69A' }],
+    },
+  };
+  await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [device] }));
+  await page.route('**/api/v1/bambu/storage', (r) => r.fulfill({ json: {} }));
+  await page.route('**/api/v1/bambu/plugin', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/v1/bambu/models/N7/image', (r) => r.fulfill({ status: 404 }));
+  await page.route('**/api/v1/bambu/printers/printer-2/command', (r) => {
+    calls.push(r.request().postDataJSON());
+    return r.fulfill({ json: true });
+  });
+  await page.route('**/api/v1/bambu/printers/printer-2/camera', (r) => {
+    expect(r.request().headers()['content-type']).toBe('application/json');
+    frames++;
+    if (frames === 1) return r.fulfill({ status: 503, json: {} });
+    if (frames === 2) return r.fulfill({ status: 202, json: null });
+    return r.fulfill({ contentType: 'image/jpeg', body: Buffer.from(jpeg, 'base64') });
+  });
+  await page.goto('/device');
+  const nav = page.locator('.device-nav');
+  await expect(nav.getByRole('button')).toHaveText(['Status', 'Storage', 'Update', 'Assistant(HMS)']);
+  await nav.getByText('Update').click();
+  await expect(page.getByText(/Use the printer screen/)).toBeVisible();
+  await nav.getByText('Assistant(HMS)').click();
+  await expect(page.getByText('No printer alerts reported.')).toBeVisible();
+  await nav.getByText('Status').click();
+  const controls = page.locator('.live-device');
+  const jogZ = controls.getByRole('button', { name: '+Z', exact: true });
+  await expect(jogZ).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const position = await jogZ.boundingBox();
+  await controls.getByRole('button', { name: 'On', exact: true }).click();
+  await expect(jogZ).toBeEnabled();
+  expect(await jogZ.boundingBox()).toEqual(position);
+  expect(calls).toEqual([{ action: 'lamp', value: 1, revision: 4 }]);
+  await controls.getByLabel('Nozzle (°C)').fill('301');
+  await controls.getByRole('button', { name: 'Set', exact: true }).first().click();
+  await controls.getByLabel('Nozzle (°C)').fill('');
+  page.once('dialog', (d) => d.dismiss());
+  await controls.getByRole('button', { name: 'Home all axes' }).click();
+  expect(calls).toHaveLength(1);
+  page.once('dialog', (d) => d.dismiss());
+  await jogZ.click();
+  expect(calls).toHaveLength(1);
+  page.once('dialog', (d) => d.accept());
+  await jogZ.click();
+  await expect.poll(() => calls.length).toBe(2);
+  await controls.getByRole('button', { name: '+X', exact: true }).press('Enter');
+  await expect.poll(() => calls.length).toBe(3);
+  await controls.getByRole('button', { name: '−Y', exact: true }).press('Enter');
+  await expect
+    .poll(() => calls.slice(1))
+    .toEqual([
+      { action: 'Z', value: 1, revision: 4 },
+      { action: 'X', value: 1, revision: 4 },
+      { action: 'Y', value: -1, revision: 4 },
+    ]);
+  await expect(jogZ).toBeEnabled();
+  expect(await jogZ.boundingBox()).toEqual(position);
+  expect(frames).toBe(0);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await controls.getByRole('button', { name: 'Open camera' }).click();
+    const frame = controls.locator('.camera-frame');
+    await expect.poll(() => frame.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(64);
+    const count = frames;
+    await expect.poll(() => frames).toBeGreaterThan(count);
+    await controls.getByRole('button', { name: 'Close camera' }).click();
+    await expect(frame).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 1600, height: 940 });
+  await page.evaluate(() => document.querySelector('.device-page')?.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: 'test-results/device-controls.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(controls.getByRole('button', { name: 'Load', exact: true })).toBeDisabled();
+  await controls.getByRole('combobox', { name: 'AMS slot' }).selectOption('0');
+  await expect(controls.getByRole('button', { name: 'Load', exact: true })).toBeEnabled();
+  expect(await controls.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+  await page.screenshot({ path: 'test-results/device-controls-mobile.png' });
+  await page.route('**/api/v1/bambu/printers/printer-2/command', (r) =>
+    r.fulfill({ status: 409, json: { message: 'Printer busy' } }),
+  );
+  await controls.getByRole('button', { name: 'Off', exact: true }).click();
+  await expect(controls.getByRole('alert')).toHaveText('Printer busy');
+});
+
+test('requires a current AMS check and explicit confirmation to start a single live plate', async ({
+  page,
+}) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  const slots = [{ slot: 0, type: 'PLA', color: '#26A69A', remaining: 70 }];
+  const materials = [{ filament: 0, type: 'PLA', color: '#26A69A' }];
+  const plan = {
+    plate: 0,
+    printer: 'Bambu Lab P2S 0.4 nozzle',
+    model_id: 'N7',
+    revision: 1,
+    items: [
+      {
+        plate: 0,
+        name: 'cube.gcode',
+        time: 16140,
+        weight_g: 139.82,
+        bed_type: 'hot_plate',
+        has_thumbnail: true,
+        slice_id: 'first',
+        materials,
+        nozzle_diameters: [0.4],
+      },
+    ],
+  };
+  const device = {
+    id: 'printer-1',
+    name: 'Workshop',
+    model_id: 'N7',
+    revision: 4,
+    simulated: false,
+    transport: 'direct',
+    print_options: {
+      bed_leveling: ['auto', 'on', 'off'],
+      flow_calibration: ['auto', 'on', 'off'],
+      timelapse: true,
+    },
+    controls: { bed: 110, nozzle: 300 },
+    state: { connection: 'online', gcode_state: 'IDLE', nozzle_diameter: 0.4, slots },
+  };
+  await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [device] }));
+  await page.route('**/api/v1/projects/1/print-plan', (r) => r.fulfill({ json: plan }));
+  const calls: unknown[] = [];
+  await page.route('**/api/v1/projects/1/bambu/check', (r) =>
+    r.fulfill({ json: { simulated: false, plates: [{ plate: 0, ams_mapping: [0] }] } }),
+  );
+  await page.route('**/api/v1/projects/1/bambu/start', (r) => {
+    calls.push(r.request().postDataJSON());
+    return r.fulfill({ status: 202, json: { job: 'live-1' } });
+  });
+  await page.route('**/api/v1/jobs/live-1', (r) => r.fulfill({ json: { state: 'done' } }));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.route('**/plates/1/sliced/first/thumbnail', (r) =>
+    r.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#aaa" d="M10 28L50 8L90 28L50 48Z"/><path fill="#777" d="M10 28L50 48V92L10 72Z"/><path fill="#999" d="M50 48L90 28V72L50 92Z"/></svg>',
+    }),
+  );
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Print plate', exact: true }).click();
+  await group.getByRole('button', { name: 'Print plate', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const start = dialog.getByRole('button', { name: 'Start print' });
+  await expect(dialog.getByText('High Temp Plate')).toBeVisible();
+  await expect(dialog.getByText('A1', { exact: false }).first()).toBeVisible();
+  await dialog.getByRole('button', { name: 'Refresh' }).click();
+  await page.screenshot({ path: 'test-results/send-job.png' });
+  await page.setViewportSize({ width: 390, height: 780 });
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: 'test-results/send-mobile.png' });
+  await expect(start).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Check mapping' }).click();
+  page.once('dialog', (d) => d.dismiss());
+  await start.click();
+  expect(calls).toHaveLength(0);
+  page.once('dialog', (d) => d.accept());
+  await start.click();
+  await expect(dialog.getByRole('status')).toContainText('Print request sent');
+  expect(calls).toMatchObject([{ plan, device: 'printer-1', slots, mapping: { 0: 0 } }]);
+});
+
+test('Centauri Carbon 2 submits only after explicit confirmation', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  const model_id = 'elegoo-elegoo-centauri-carbon-2';
+  const plan = {
+    plate: 0,
+    printer: 'Elegoo Centauri Carbon 2 0.4 nozzle',
+    model_id,
+    revision: 1,
+    items: [
+      {
+        plate: 0,
+        name: 'cube.gcode',
+        time: 120,
+        slice_id: 'first',
+        materials: [
+          { filament: 0, type: 'PLA', color: '#118855' },
+          { filament: 2, type: 'PLA', color: '#FF8800' },
+        ],
+        nozzle_diameters: [0.4],
+      },
+    ],
+  };
+  const device = {
+    id: 'cc2',
+    name: 'Workshop',
+    model_id,
+    revision: 1,
+    simulated: false,
+    transport: 'centauri',
+    can_submit: true,
+    state: {
+      connection: 'online',
+      gcode_state: 'IDLE',
+      canvas: [
+        { unit: 0, tray: 1, type: 'PLA', color: '#118855', loaded: true },
+        { unit: 0, tray: 3, type: 'PLA', color: '#FF8800' },
+        { unit: 0, tray: 2, type: 'PETG', color: '#AA8800' },
+      ],
+    },
+  };
+  await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [device] }));
+  await page.route('**/api/v1/projects/1/print-plan', (r) => r.fulfill({ json: plan }));
+  const calls: unknown[] = [];
+  await page.route('**/api/v1/projects/1/centauri/send', (r) => {
+    calls.push(r.request().postDataJSON());
+    return r.fulfill({ status: 202, json: { job: 'cc2-test' } });
+  });
+  await page.route('**/api/v1/jobs/cc2-test', (r) => r.fulfill({ json: { state: 'done' } }));
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Print plate', exact: true }).click();
+  await group.getByRole('button', { name: 'Print plate', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const start = dialog.getByRole('button', { name: 'Start print' });
+  await expect(dialog.getByRole('button', { name: 'Upload only' })).toBeVisible();
+  const second = dialog.getByLabel('Filament 3');
+  await expect(second.getByRole('option', { name: /PETG/ })).toBeDisabled();
+  await second.selectOption('0');
+  await expect(start).toBeDisabled();
+  await second.selectOption('1');
+  await dialog.getByLabel('Timelapse').check();
+  await dialog.getByLabel('Build plate').selectOption('B');
+  await page.screenshot({ path: 'test-results/centauri.png' });
+  page.once('dialog', (d) => d.dismiss());
+  await start.click();
+  expect(calls).toHaveLength(0);
+  page.once('dialog', (d) => d.accept());
+  await start.click();
+  await expect
+    .poll(() => calls)
+    .toEqual([
+      {
+        plan,
+        device: 'cc2',
+        start: true,
+        canvas: {
+          bed: 'B',
+          external: false,
+          timelapse: true,
+          leveling: true,
+          mapping: [
+            { unit: 0, tray: 1, tool: 0, color: '#118855' },
+            { unit: 0, tray: 3, tool: 2, color: '#FF8800' },
+          ],
+        },
+      },
+    ]);
+});
+
+test('translated tabs fit beside print actions and adapt to mobile widths', async ({ page }) => {
+  await fakeServer(page);
+  await page.addInitScript(() => localStorage.setItem('orca.language', 'de'));
+  await page.goto('/');
+  await expect(page.locator('.topbar-tab[data-tab=prepare]')).toHaveText(/Vorbereiten/);
+  for (const width of [1440, 1150, 960, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    expect(
+      await page.locator('.topbar-tabs').evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await page.locator('.topbar').evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+});
+
+test('workspace tabs switch preset context, rename, save, close and reopen without deleting', async ({
+  page,
+}) => {
+  const { project } = await fakeServer(page);
+  project.name = 'Housing';
+  const second = { ...project, id: '2', name: 'Untitled' };
+  const list = [project];
+  await page.route('**/api/v1/projects', (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().headers()['x-orca-project']).toBe('1');
+      list.push(second);
+      return route.fulfill({ json: second });
+    }
+    return route.fulfill({ json: { projects: list } });
+  });
+  await page.route('**/api/v1/projects/2', (route) => {
+    if (route.request().method() === 'PUT') {
+      const { name } = route.request().postDataJSON();
+      if (name) second.name = name;
+    }
+    return route.fulfill({ json: second });
+  });
+  const scopes: string[] = [];
+  await page.route('**/api/v1/presets', (r) => {
+    const id = r.request().headers()['x-orca-project'];
+    if (id) scopes.push(id);
+    return r.fulfill({ json: PRESETS });
+  });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/prepare');
+  const tabs = page.getByRole('group', { name: 'Project tabs' });
+  const tab = (name: string) => tabs.getByRole('button', { name, exact: true });
+  await expect(tab('Housing')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await expect(tab('Untitled')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => scopes.at(-1)).toBe('2');
+  page.once('dialog', (d) => d.accept('Cover'));
+  await page.getByRole('button', { name: 'Rename project', exact: true }).click();
+  await expect(tab('Cover')).toBeVisible();
+  await tab('Housing').click();
+  await expect.poll(() => scopes.at(-1)).toBe('1');
+  await page.reload();
+  await expect(tab('Housing')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tab('Cover')).toBeVisible();
+  await page.locator('.plate-view').waitFor();
+  await page.screenshot({ path: 'test-results/project-tabs.png' });
+  const tabEdge = () => page.locator('.workspace-bar').evaluate((el) => el.getBoundingClientRect().left);
+  const sidebar = (await page.locator('.sidebar').boundingBox())!;
+  expect(await tabEdge()).toBe(sidebar.x + sidebar.width);
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  expect(await tabEdge()).toBe(0);
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
+  expect(await tabEdge()).toBe(sidebar.x + sidebar.width);
+  await tab('Close Cover').click();
+  await expect(tab('Cover')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Project', exact: true }).click();
+  await page.getByRole('article').filter({ hasText: 'Cover' }).getByRole('button', { name: 'Open' }).click();
+  await expect(tab('Cover')).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 360, height: 720 });
+  await expect(page.locator('.plate-view')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test('uploads selected Moonraker plates in order without auto-start and stops on a stale slice', async ({
+  page,
+}) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  const items = [0, 1, 2].map((plate) => ({
+    plate,
+    name: 'plate-' + plate + '.gcode',
+    slice_id: 'slice-' + plate,
+    time: 20,
+    materials: [],
+    nozzle_diameters: [0.4],
+  }));
+  const device = {
+    id: 'klipper',
+    name: 'Workshop',
+    model_id: 'moonraker',
+    transport: 'moonraker',
+    simulated: false,
+    revision: 1,
+    can_submit: true,
+    controls: { bed: 100, nozzle: 260 },
+    state: { connection: 'online', gcode_state: 'IDLE' },
+  };
+  await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [device] }));
+  await page.route('**/api/v1/projects/1/print-plan', (r) => {
+    const { plate } = r.request().postDataJSON();
+    return r.fulfill({
+      json: {
+        plate,
+        printer: 'Klipper',
+        model_id: '',
+        revision: 1,
+        items: plate === null ? items : [plate === 2 ? { ...items[2], slice_id: 'changed' } : items[plate]],
+      },
+    });
+  });
+  const calls: unknown[] = [];
+  await page.route('**/api/v1/projects/1/moonraker/send', (r) => {
+    const { plan, device, start } = r.request().postDataJSON();
+    calls.push([plan.plate, device, start]);
+    return r.fulfill({ status: 202, json: { job: 'upload-' + plan.plate } });
+  });
+  await page.route('**/api/v1/jobs/upload-*', (r) =>
+    r.fulfill({ json: { state: 'done', result: { name: 'saved.gcode' } } }),
+  );
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Print all', exact: true }).click();
+  await group.getByRole('button', { name: 'Print all', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Upload selected plates' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Slice changed. Review the plates again.');
+  expect(calls).toEqual([
+    [0, 'klipper', false],
+    [1, 'klipper', false],
+  ]);
+  await page.screenshot({ path: 'test-results/klipper-batch.png' });
+});
+
+test('managed storage requires confirmation for deletion and downloads bytes', async ({ page }) => {
+  await fakeServer(page);
+  const device = {
+    id: 'managed',
+    name: 'Workshop',
+    model_id: 'N7',
+    revision: 1,
+    simulated: false,
+    transport: 'direct',
+    controls: { bed: 100 },
+    state: { connection: 'online', gcode_state: 'IDLE' },
+  };
+  await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [device] }));
+  const calls: string[] = [];
+  await page.route('**/api/v1/bambu/printers/managed/files', (r) => {
+    const { action } = r.request().postDataJSON();
+    calls.push(action);
+    return action === 'download'
+      ? r.fulfill({ body: 'test', contentType: 'application/octet-stream' })
+      : r.fulfill({ json: action === 'list' ? ['cube.3mf'] : true });
+  });
+  await page.goto('/device');
+  await page.getByText('Storage', { exact: true }).first().click();
+  await expect(page.getByText('cube.3mf')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('cube.3mf');
+  page.once('dialog', (d) => d.dismiss());
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  expect(calls).toEqual(['list', 'download']);
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect.poll(() => calls).toEqual(['list', 'download', 'delete', 'list']);
+});
+
+test('desktop clipboard copies from the object menu and pastes by shortcut', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  const calls: { key: string; action: string; plate: number; objects: number[] }[] = [];
+  await page.route('**/api/v1/projects/1/clipboard', (route) => {
+    const body = route.request().postDataJSON();
+    calls.push(body);
+    if (body.action === 'paste') server.project.objects.push(object('copy.stl', 80, 125, 10));
+    return route.fulfill({ json: server.project });
+  });
+  await page.goto('/');
+  const { menu, plate } = await openMenuOnCube(page);
+  await menu.getByRole('menuitem', { name: /^Copy/ }).click();
+  await expect.poll(() => calls.length).toBe(1);
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).hover();
+  await expect(page.getByRole('menuitem', { name: /^Paste/ })).toBeEnabled();
+  await page.screenshot({ path: 'test-results/edit-menu.png' });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+v');
+  await expect(plate).toHaveAttribute('data-selected', '1');
+  expect(calls.map((c) => c.action)).toEqual(['copy', 'paste']);
+  expect(calls[0]?.key).toBe(calls[1]?.key);
+  expect(calls[0]?.objects).toEqual([0]);
+});
+
+test('desktop File menu imports only model entries from a ZIP and opens diagnostics', async ({ page }) => {
+  const server = await fakeServer(page);
+  await page.goto('/');
+  const logo = page.getByRole('button', { name: 'OrcaSlicer', exact: true });
+  await logo.click();
+  await page.getByRole('menuitem', { name: 'File', exact: true }).hover();
+  const item = page.getByRole('menuitem', { name: 'Import ZIP Archive' });
+  await expect(item).toBeVisible();
+  await page.screenshot({ path: 'test-results/file-menu.png' });
+  const chooser = page.waitForEvent('filechooser');
+  await item.click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'models.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(
+      zipSync({
+        'nested/test.obj': strToU8('mesh'),
+        'two.stl': strToU8('mesh'),
+        '../other.stl': strToU8('skip'),
+        'readme.txt': strToU8('skip'),
+      }),
+    ),
+  });
+  await expect.poll(() => server.imported).toEqual(['test.obj', 'two.stl']);
+  await logo.click();
+  await page.getByRole('menuitem', { name: 'Help', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Troubleshoot Center' }).click();
+  await expect(page.getByRole('dialog')).toContainText('1a2b3c4d5e');
+  await page.screenshot({ path: 'test-results/diagnostics.png' });
+});
+
+test('desktop Send excludes print starts and all-plate export packages each archive', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  const items = [0, 1].map((plate) => ({ plate, slice_id: 's' + plate, time: 60, name: 'cube.gcode' }));
+  await page.route('**/api/v1/projects/1/print-plan', (r) => {
+    const { plate } = r.request().postDataJSON();
+    return r.fulfill({
+      json: {
+        plate,
+        items: plate === null ? items : [items[0]],
+        model_id: '',
+        revision: 1,
+        printer: 'Klipper',
+        queue: 'queue',
+      },
+    });
+  });
+  await page.route('**/api/v1/bambu/devices', (r) =>
+    r.fulfill({
+      json: [
+        {
+          id: 'dev',
+          transport: 'moonraker',
+          model_id: 'moonraker',
+          revision: 1,
+          simulated: false,
+          can_submit: true,
+          controls: { bed: 100 },
+          state: { connection: 'online', gcode_state: 'IDLE' },
+        },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/projects/1/plates/*/sliced/*', (r) =>
+    r.request().method() === 'POST'
+      ? r.fulfill({ json: { job: 'export' } })
+      : r.fulfill({ contentType: 'model/3mf', body: 'PK' + r.request().url().slice(-1) }),
+  );
+  await page.route('**/api/v1/jobs/export', (r) => r.fulfill({ json: { state: 'done' } }));
+  await page.goto('/');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  const choose = async (name: string) => {
+    await group.getByRole('button', { name: 'Options' }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+    await group.getByRole('button', { name, exact: true }).click();
+  };
+  for (const name of ['Send', 'Send all']) {
+    await choose(name);
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: /Upload/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /Start print|Queue print/ })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close' }).click();
+  }
+  const download = page.waitForEvent('download');
+  await choose('Export all sliced file');
+  const zip = await download;
+  expect(zip.suggestedFilename()).toBe('plates.zip');
+  const entries = unzipSync(await readFile(await zip.path()));
+  expect(Object.keys(entries)).toEqual(['plate_1.gcode.3mf', 'plate_2.gcode.3mf']);
+  expect(new TextDecoder().decode(entries['plate_2.gcode.3mf'])).toBe('PK1');
+});
+
+test('desktop profile picker exports printer and filament bundles with Orca manifests', async ({ page }) => {
+  await fakeServer(page);
+  const archive = zipSync({
+    'machine/Bench.json': strToU8(JSON.stringify({ name: 'Bench', printer_settings_id: 'Bench' })),
+    'filament/PLA.json': strToU8(JSON.stringify({ name: 'PLA Blue', filament_settings_id: ['PLA Blue'] })),
+    'process/Draft.json': strToU8(JSON.stringify({ name: 'Draft', print_settings_id: 'Draft' })),
+  });
+  await page.route('**/api/v1/presets/bundle', (r) =>
+    r.fulfill({ contentType: 'application/zip', body: Buffer.from(archive) }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'User presets', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'User presets' });
+  await dialog.getByRole('button', { name: 'Export printer and filament profiles' }).click();
+  const check = async (ext: string) => {
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: /Export selected/ }).click();
+    const result = await download;
+    expect(result.suggestedFilename()).toMatch(new RegExp(ext + '$'));
+    const files = unzipSync(await readFile(await result.path()));
+    const metadata = JSON.parse(new TextDecoder().decode(files['bundle_structure.json']));
+    return { metadata, files };
+  };
+  await dialog.getByLabel('Bench').check();
+  await dialog.getByLabel('PLA Blue').check();
+  await page.screenshot({ path: 'test-results/profile-picker.png' });
+  const printer = await check('orca_printer');
+  expect(printer.metadata.printer_config).toEqual(['printer/Bench.json']);
+  expect(printer.metadata.filament_config).toEqual(['filament/PLA Blue.json']);
+  expect(printer.files['process/Draft.json']).toBeUndefined();
+  await dialog.getByLabel('Export format').selectOption('orca_filament');
+  await dialog.getByLabel('Printer vendor').fill('BBL');
+  await dialog.getByLabel('PLA Blue').check();
+  const filament = await check('orca_filament');
+  expect(filament.metadata.printer_vendor).toEqual([{ vendor: 'BBL', filament_path: ['BBL/PLA Blue.json'] }]);
+  expect(Object.keys(filament.files)).toHaveLength(2);
+});
+
+test('desktop geometry tools expose assembly and height map controls', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('y');
+  await expect(page.locator('.edit-panel')).toContainText('Add a second part');
+  await page.getByRole('button', { name: 'Texture displacement', exact: true }).click();
+  const panel = page.locator('.edit-panel');
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, 4, 8);
+    return canvas.toDataURL().split(',')[1]!;
+  });
+  await panel
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'height.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(panel.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await page.screenshot({ path: 'test-results/texture.png' });
+  await panel.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => server.ops.at(-1)?.action).toBe('displace');
+});
+
+test('Centauri Canvas and storage use the selected printer', async ({ page }) => {
+  await fakeServer(page);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const device = {
+    id: 'cc-test',
+    name: 'Centauri workshop',
+    model_id: 'elegoo-elegoo-centauri-carbon-2',
+    simulated: false,
+    transport: 'centauri',
+    revision: 4,
+    controls: { bed: 110, nozzle: 300, aux: true, exhaust: true },
+    state: {
+      connection: 'online',
+      gcode_state: 'IDLE',
+      nozzle_temper: 24,
+      bed_temper: 22,
+      part_fan: 50,
+      canvas: [{ unit: 0, tray: 1, type: 'PLA', color: '#008870', loaded: true }],
+    },
+  };
+  await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [device] }));
+  await page.route('**/api/v1/bambu/setup', (r) => r.fulfill({ json: { enabled: true } }));
+  await page.route('**/api/v1/bambu/plugin', (r) => r.fulfill({ json: [] }));
+  const calls: unknown[] = [];
+  await page.route('**/bambu/printers/cc-test/command', (r) => {
+    calls.push(r.request().postDataJSON());
+    return r.fulfill({ json: true });
+  });
+  await page.route('**/centauri/printers/cc-test/library', (r) => {
+    const body = r.request().postDataJSON();
+    calls.push(body);
+    return r.fulfill({
+      json:
+        body.action === 'history'
+          ? [{ name: 'Previous job', task_status: 1 }]
+          : [{ name: 'cube.gcode', size: 1024 }],
+    });
+  });
+  await page.goto('/device');
+  await page.getByRole('button', { name: /PLA.*Loaded/ }).click();
+  await expect(page.getByLabel('Canvas tray')).toHaveValue('1');
+  await page.screenshot({ path: 'test-results/centauri-device.png' });
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Load', exact: true }).click();
+  await expect.poll(() => calls).toEqual([{ action: 'load', revision: 4, value: 1 }]);
+  await page.getByRole('button', { name: 'Storage', exact: true }).click();
+  await expect(page.getByText('cube.gcode')).toBeVisible();
+  await page.getByRole('button', { name: 'Print history' }).click();
+  await expect(page.getByText('Previous job')).toBeVisible();
+  await page.screenshot({ path: 'test-results/centauri-history.png' });
+  expect(calls.slice(1)).toEqual([
+    { action: 'list', medium: 'local', offset: 0 },
+    { action: 'history', medium: 'local', offset: 0 },
+  ]);
+});
+
+test('Elegoo signs in once and serves the same account to ordinary browsers', async ({
+  page,
+  browser,
+  baseURL,
+}, info) => {
+  let cancel = true;
+  let connected = false;
+  let expired = false;
+  let offline = false;
+  const printers = [
+    { serial: 'CC201', name: 'Studio' },
+    { serial: 'CC202', name: 'Workshop' },
+  ];
+  const launcher = '../scripts/elegoo-cloud.mjs';
+  const { enableLogin } = await import(launcher);
+  await enableLogin(
+    page,
+    baseURL,
+    async (url: URL, options: RequestInit) => {
+      expect(url.href).toBe(baseURL + '/api/v1/elegoo/cloud');
+      expect(options.redirect).toBe('error');
+      expect(JSON.parse(String(options.body))).toEqual({
+        action: 'login',
+        accessToken: 'secret-A',
+        refreshToken: 'secret-R',
+      });
+      connected = true;
+      return Response.json({ job: 'login' }, { status: 202 });
+    },
+    async () => {
+      const context = await browser.newContext();
+      await context.route('**/*', (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `<script>window.nativeIpc.request("${cancel ? 'report.skipLogin' : 'report.userInfo'}",{accessToken:'secret-A',refreshToken:'secret-R'})</script>`,
+        }),
+      );
+      return context;
+    },
+  );
+  async function open(p: Page) {
+    await fakeServer(p);
+    for (const [key, value] of Object.entries({
+      devices: [],
+      plugin: [],
+      setup: { enabled: true, plugin: false, installed: false },
+    }))
+      await p.route('**/api/v1/bambu/' + key, (route) => route.fulfill({ json: value }));
+    let result: unknown;
+    await p.route('**/api/v1/elegoo/cloud', (route) => {
+      const body = route.request().postDataJSON();
+      expect(JSON.stringify(body)).not.toContain('secret');
+      if (body.action === 'disconnect') connected = false;
+      if (offline && body.action === 'list') result = { error: 'unavailable' };
+      else if (body.action === 'files') {
+        expect(body.serial).toBe('CC202');
+        result = {
+          printers,
+          files: [body.page === 1 ? 'Bracket.gcode' : 'Clip.gcode'],
+          more: body.page === 1,
+        };
+      } else result = expired ? { error: 'expired' } : { printers: connected ? printers : null };
+      return route.fulfill({ status: 202, json: { job: 'cloud' } });
+    });
+    await p.route('**/api/v1/jobs/*', (route) =>
+      route.fulfill({
+        json: { state: 'done', result: route.request().url().endsWith('/login') ? { printers } : result },
+      }),
+    );
+    await p.goto('/device');
+    await expect(p.getByRole('button', { name: 'Elegoo Cloud' })).toHaveCount(0);
+    await p.getByRole('button', { name: 'Add printer' }).click();
+    const modal = p.getByRole('dialog', { name: 'Add printer' });
+    const method = modal.getByLabel('Connection method');
+    await method.selectOption('centauri');
+    await expect(modal.getByLabel('IP address', { exact: true })).toBeVisible();
+    await method.selectOption('cloud');
+    await expect(modal.getByLabel('IP address', { exact: true })).toHaveCount(0);
+    await expect(modal.getByLabel('Access Code', { exact: true })).toHaveCount(0);
+    return modal;
+  }
+  const loginDialog = await open(page);
+  const login = loginDialog.getByRole('button', { name: 'Sign in with Elegoo' });
+  await login.click();
+  await expect(login).toBeEnabled();
+  expect(connected).toBe(false);
+  cancel = false;
+  await login.click();
+  await expect(loginDialog.getByLabel('Cloud printer')).toBeVisible();
+  await page.route('https://unrelated.invalid/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<p>Other site</p>' }),
+  );
+  await page.goto('https://unrelated.invalid/');
+  expect(await page.evaluate('window.orcaElegooLogin()')).toEqual({ error: 'unavailable' });
+  await page.close();
+
+  const regular = await browser.newPage({ deviceScaleFactor: 2 });
+  try {
+    const dialog = await open(regular);
+    expect(await regular.evaluate('typeof window.orcaElegooLogin')).toBe('undefined');
+    await dialog.getByLabel('Cloud printer').selectOption('CC202');
+    await dialog.getByText('Browse files').click();
+    await expect(dialog.getByText('Bracket.gcode')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog.getByText('Clip.gcode')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Previous' }).click();
+    await expect(dialog.getByText('Bracket.gcode')).toBeVisible();
+    await regular.screenshot({ path: info.outputPath('elegoo-cloud.png') });
+    offline = true;
+    await dialog.getByRole('button', { name: 'Refresh' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Could not load');
+    await expect(dialog.getByLabel('Cloud printer')).toHaveCount(0);
+    await dialog.getByText('Disconnect').click();
+    await expect(dialog.getByText('Connect your Elegoo account')).toBeVisible();
+    expect(connected).toBe(false);
+    offline = false;
+    expired = true;
+    await dialog.getByRole('button', { name: 'Refresh' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('expired');
+  } finally {
+    await regular.close();
+  }
 });

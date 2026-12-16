@@ -25,6 +25,14 @@
         }
       }
     },
+    "server/ported/Centauri.cpp": {
+      "sources": {
+        "src/slic3r/Utils/ElegooLink.cpp": {
+          "sha256": "5e8e017407e1c0102ace5bc4d6309cd528d47712d2655599951883a95a8498fe",
+          "commit": "59c70e7981c561b9fe961df1f33676b2defb4375"
+        }
+      }
+    },
     "server/ported/ConfigManipulation.cpp": {
       "sources": {
         "src/slic3r/GUI/ConfigManipulation.cpp": {
@@ -275,6 +283,22 @@
         }
       }
     },
+    "server/ported/PluginHost.cpp": {
+      "sources": {
+        "src/slic3r/GUI/GUI_App.cpp": {
+          "sha256": "c6f32ca21ac5fbad2701bc846d1d2979c383267da5225a53ee5ff3f3d4c608f1",
+          "commit": "59c70e7981c561b9fe961df1f33676b2defb4375"
+        },
+        "src/slic3r/Utils/BBLNetworkPlugin.cpp": {
+          "sha256": "7c6c1997dfe46b06f5c909618d39b4724660e115e634cebc4ad39b3a600ef133",
+          "commit": "59c70e7981c561b9fe961df1f33676b2defb4375"
+        },
+        "src/slic3r/Utils/BBLPrinterAgent.cpp": {
+          "sha256": "accb491a04b1e943a5ea877c01fab5e66194a56ded7d5be401bfa9b415bd6619",
+          "commit": "59c70e7981c561b9fe961df1f33676b2defb4375"
+        }
+      }
+    },
     "server/ported/PresetName.cpp": {
       "sources": {
         "src/slic3r/GUI/SavePresetDialog.cpp": {
@@ -304,6 +328,30 @@
             }
           ],
           "commit": "36373487eaac2e2cfa3f67df1270935ee7987bae"
+        }
+      }
+    },
+    "server/ported/PrinterCommands.cpp": {
+      "sources": {
+        "src/slic3r/GUI/DeviceCore/DevFan.cpp": {
+          "sha256": "aac903d3b7db3bc4fc391e5630e64c0c8334f900fa0fc3cfdb8cd7e4bfbc16d5",
+          "commit": "59c70e7981c561b9fe961df1f33676b2defb4375"
+        },
+        "src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp": {
+          "sha256": "28eb2255587f77b85457ad31996ca679aafc68dd307a8cd464b7da513f0c1664",
+          "commit": "59c70e7981c561b9fe961df1f33676b2defb4375"
+        },
+        "src/slic3r/GUI/DeviceManager.cpp": {
+          "sha256": "31d216fd8ae87a2af9215bb13dd9ca358f4d0849f34753068e5a80fb259351c0",
+          "commit": "59c70e7981c561b9fe961df1f33676b2defb4375"
+        },
+        "src/slic3r/Utils/BBLPrinterAgent.cpp": {
+          "sha256": "accb491a04b1e943a5ea877c01fab5e66194a56ded7d5be401bfa9b415bd6619",
+          "commit": "59c70e7981c561b9fe961df1f33676b2defb4375"
+        },
+        "src/slic3r/Utils/IPrinterAgent.hpp": {
+          "sha256": "1fd2d7a1f951dc94541df078487103e387e072fcaa43f26f1b0b6a5310d846e9",
+          "commit": "59c70e7981c561b9fe961df1f33676b2defb4375"
         }
       }
     },

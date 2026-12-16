@@ -367,6 +367,7 @@ HttpResponse HttpServer::Impl::handle_api(const BeastRequest& request) const
     req.path         = target.substr(0, query_at);
     req.query        = query_at == std::string::npos ? std::string() : target.substr(query_at + 1);
     req.content_type = std::string(request[http::field::content_type]);
+    req.project_id   = std::string(request["X-Orca-Project"]);
     req.body         = request.body();
 
     const std::map<std::string, Handler>* methods = find_route(req.path, req.params);

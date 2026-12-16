@@ -22,6 +22,7 @@ struct HttpRequest
     std::string content_type;
     std::string body;
     std::map<std::string, std::string> params; // the {name} segments of the route's path, decoded
+    std::string project_id; // X-Orca-Project scopes preset edits to an open workspace.
 };
 
 struct HttpResponse

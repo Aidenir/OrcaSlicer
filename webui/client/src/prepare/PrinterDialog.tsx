@@ -1,3 +1,4 @@
+import { WindowTitle } from '../ui/WindowTitle';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { usePrinterCatalog, useSetInstalledVariants } from '../api/presets';
@@ -49,8 +50,8 @@ export function PrinterDialog({ open, onClose }: { open: boolean; onClose: () =>
 
   return (
     <dialog ref={ref} className="printer-dialog" aria-label={t('Printer')} onClose={onClose}>
-      <header className="dialog-header">
-        <h2>{t('Printer')}</h2>
+      <WindowTitle title={t('Printer')} />
+      <div className="dialog-header">
         <input
           type="search"
           className="dialog-search"
@@ -59,10 +60,7 @@ export function PrinterDialog({ open, onClose }: { open: boolean; onClose: () =>
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <button type="button" className="dialog-close" onClick={onClose}>
-          {t('Close')}
-        </button>
-      </header>
+      </div>
       <div className="printer-dialog-body" aria-busy={catalog.isPending || install.isPending}>
         {catalog.isPending && <p className="dialog-note">{t('Loading')}…</p>}
         {install.isError && <p className="dialog-error">{install.error.message}</p>}

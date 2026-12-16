@@ -1,3 +1,4 @@
+import { usePrepareSelection } from '../prepare/selection';
 import { useCompact } from '../app/useCompact';
 import { CameraButtons } from '../scene/CameraButtons';
 import { useIsMutating } from '@tanstack/react-query';
@@ -332,7 +333,16 @@ export function PreviewArea({
   };
 
   return (
-    <div className="plate-area preview-area" data-sliced={sliced ? 'true' : undefined}>
+    <div
+      onContextMenu={(e) => {
+        if ((e.target as HTMLElement).matches('.plate-canvas, .preview-area, .toolpath-view')) {
+          e.preventDefault();
+          usePrepareSelection.getState().setMenu({ x: e.clientX, y: e.clientY, objects: [] });
+        }
+      }}
+      className="plate-area preview-area"
+      data-sliced={sliced ? 'true' : undefined}
+    >
       <ToolpathCanvas
         bed={bed}
         plates={plates}

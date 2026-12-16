@@ -28,14 +28,21 @@ export function StorageBrowser() {
     retry: 1,
   });
   if (storage.error) return <section role="alert">{storage.error.message}</section>;
-  if (!storage.data?.name) return null;
+  if (storage.isPending) return <p>{t('Loading')}…</p>;
+  if (!storage.data?.name)
+    return (
+      <section>
+        <h2>{t('Storage')}</h2>
+        <p>{t('No printer storage is configured on the server.')}</p>
+      </section>
+    );
   const progress = status.data;
   const loading = read.isPending || (!!job && (status.isPending || progress?.state === 'running'));
   const files = progress?.state === 'done' ? (progress.result as { files: string[] }).files : undefined;
   const error = read.error?.message ?? status.error?.message ?? progress?.error;
   const filtered = files?.filter((name) => name.toLowerCase().includes(filter.toLowerCase()));
   return (
-    <section className="device-storage">
+    <section id="printer-storage" className="device-storage">
       <div className="device-heading">
         <h2>
           {t('Printer storage')} · {storage.data.name}
