@@ -93,7 +93,7 @@ export function Projects() {
         <h2>{t('Recovery copies')}</h2>
         <p>
           {t(
-            'The last 10 copies stay in this browser. Restore opens a new project with the current printer and presets.',
+            'This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.',
           )}
         </p>
         {failed && project.data && (
@@ -110,7 +110,10 @@ export function Projects() {
           <article key={d.key}>
             <div>
               <strong>{d.name}</strong>
-              <small>{new Date(d.saved).toLocaleString()}</small>
+              <small>
+                {d.revision !== undefined && t('Revision %s · ', String(d.revision))}
+                {new Date(d.saved).toLocaleString()}
+              </small>
               <small>
                 {t('Objects')} {d.objects} · {t('Plates')} {d.plates} · {Math.ceil(d.file.size / 1024)} KB
               </small>
@@ -124,6 +127,20 @@ export function Projects() {
               </>
             ) : (
               <>
+                <button
+                  onClick={() => {
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(d.file);
+                    link.download =
+                      d.name.replace(/\.3mf$/i, '') +
+                      (d.revision !== undefined ? '-r' + d.revision : '') +
+                      '.3mf';
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+                  }}
+                >
+                  {t('Download 3MF')}
+                </button>
                 <button disabled={action.isPending} onClick={() => action.mutate(d)}>
                   {t('Restore')}
                 </button>

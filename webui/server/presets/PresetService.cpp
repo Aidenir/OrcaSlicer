@@ -386,7 +386,9 @@ json PresetService::state_locked() const
               {"dirty", b.filaments.current_is_dirty()},
               {"presets", preset_list(b.filaments, true)}}},
             {"bed",
-             {{"area", points(printer.option<ConfigOptionPoints>("printable_area"))},
+             {{"custom_model", bed_asset_name(printer.opt_string("bed_custom_model"))},
+              {"custom_texture", bed_asset_name(printer.opt_string("bed_custom_texture"))},
+              {"area", points(printer.option<ConfigOptionPoints>("printable_area"))},
               {"exclude", points(printer.option<ConfigOptionPoints>("bed_exclude_area"))},
               {"height", height != nullptr ? height->value : 0.},
               {"types", std::move(bed_types)},
@@ -1219,6 +1221,26 @@ void PresetService::add_routes(HttpServer& server)
         });
     };
     route("GET", "/api/v1/presets", [this](const HttpRequest&) { return HttpResponse::json(200, state().dump()); });
+
+    route("POST", "/api/v1/presets/bed-assets/{asset}", [](const HttpRequest& req) {
+        try {
+            return HttpResponse::json(200, json{{"name", store_bed_asset(req.params.at("asset"), req.body)}}.dump());
+        } catch (const std::exception& e) {
+            return HttpResponse::error(422, "asset_failed", e.what());
+        }
+    });
+    route("GET", "/api/v1/presets/bed-assets/{asset}", [](const HttpRequest& req) {
+        try {
+            const auto& name = req.params.at("asset");
+            auto data = read_bed_asset(name);
+            const auto ext = name.substr(65);
+            return HttpResponse{200, ext == "png" ? "image/png" : ext == "svg" ? "image/svg+xml" : "model/stl",
+                                std::move(data), {{"Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"},
+                                                  {"X-Content-Type-Options", "nosniff"}}};
+        } catch (const std::exception&) {
+            return HttpResponse::error(404, "not_found", "Bed asset unavailable.");
+        }
+    });
 
     route("GET", "/api/v1/presets/bundle", [this](const HttpRequest&) {
         try {

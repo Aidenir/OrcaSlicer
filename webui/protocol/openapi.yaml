@@ -942,6 +942,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/presets/bed-assets/{asset}:
+    parameters:
+      - name: asset
+        in: path
+        required: true
+        description: File extension for upload or digest and extension for download.
+        schema: {type: string}
+    post:
+      operationId: uploadBedAsset
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: Content-addressed bed asset
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name]
+                properties:
+                  name: {type: string}
+        "422":
+          description: Unsupported asset
+    get:
+      operationId: getBedAsset
+      responses:
+        "200":
+          description: The original bed image or model
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "404":
+          description: Unknown asset
+
   /api/v1/presets/bundle:
     get:
       operationId: exportPresets
@@ -2835,6 +2872,8 @@ components:
               description: The bed types (curr_bed_type values) the printer model supports.
               type: array
               items: { type: string }
+            custom_model: {type: string}
+            custom_texture: {type: string}
             types_selectable:
               description: Whether a plate can choose its bed type (a Bambu printer, or support_multi_bed_types).
               type: boolean

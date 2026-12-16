@@ -392,6 +392,23 @@ test.describe('prepare', () => {
     await page.screenshot({ path: 'test-results/filament-settings.png' });
   });
 
+  test('custom build plate stores a selected texture on the printer preset', async ({ page }) => {
+    await fakeServer(page);
+    const name = 'a'.repeat(64) + '.svg';
+    await page.route('**/api/v1/presets/bed-assets/svg', (route) => route.fulfill({ json: { name } }));
+    await page.goto('/');
+    await combo(page, 'Printer').hover();
+    await page.getByRole('button', { name: 'Click to edit preset' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Printer settings' });
+    await dialog.getByText('Custom build plate').click();
+    const patch = page.waitForRequest((r) => r.method() === 'PATCH');
+    await dialog
+      .getByLabel('Texture (PNG or SVG)')
+      .setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+    expect((await patch).postDataJSON().changes).toEqual([{ key: 'bed_custom_texture', value: name }]);
+    await page.screenshot({ path: 'test-results/custom-bed.png' });
+  });
+
   test('edits bed dimensions, the second extruder and a G-code placeholder', async ({ page }) => {
     await fakeServer(page);
     await page.goto('/');

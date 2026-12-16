@@ -103,6 +103,42 @@ class SlicedArchive(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(self.api("presets/bundle"))) as exported:
             self.assertEqual(len(exported.namelist()), 4)
 
+    def test_bed_assets(self):
+        image = b'<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle r="5"/></svg>'
+        model = bytes(80) + struct.pack("<I12fH", 1, 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0)
+        prefix = "presets/bed-assets/"
+        with self.assertRaises(HTTPError):
+            self.api(prefix + "png", b"bad")
+        texture = self.api(prefix + "svg", image)["name"]
+        self.assertEqual(self.api(prefix + texture), image)
+        self.api("presets/printer/config", {"changes": [{"key":"bed_custom_texture", "value":texture}]}, "PATCH")
+        self.assertEqual(self.api("presets")["bed"]["custom_texture"], texture)
+        self.api("presets/printer/save", {"name":"My bed"})
+        with zipfile.ZipFile(io.BytesIO(self.api("presets/bundle"))) as z:
+            manifest = json.loads(z.read("bundle_structure.json"))
+            name = next(iter(manifest["printer_asset"]))
+            self.assertEqual(z.read(manifest["printer_asset"][name]["bed_custom_texture"]), image)
+            preset = json.loads(z.read(name))
+            preset["name"] = preset["printer_settings_id"] = "Desktop bed"
+        def package(path):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as archive:
+                entry = "printer/Desktop bed.json"
+                assets = {entry: {"bed_custom_model":path, "bed_custom_texture":"bed/0/texture.svg"}}
+                archive.writestr("bundle_structure.json",json.dumps({"printer_asset":assets, "printer_config":[entry]}))
+                archive.writestr(entry,json.dumps(preset))
+                archive.writestr("bed/0/model.stl",model)
+                archive.writestr("bed/0/texture.svg",image)
+            return data.getvalue()
+        with self.assertRaises(HTTPError):
+            self.api("presets/bundle", package("bed/../model.stl"))
+        self.assertEqual(self.api("presets/bundle",package("bed/0/model.stl"))["imported"],1)
+        with zipfile.ZipFile(io.BytesIO(self.api("presets/bundle"))) as z:
+            assets = json.loads(z.read("bundle_structure.json"))["printer_asset"]
+            fields = next(v for k, v in assets.items() if "Desktop bed" in k)
+            self.assertEqual(z.read(fields["bed_custom_model"]),model)
+            self.assertEqual(z.read(fields["bed_custom_texture"]),image)
+
     def contact(self, scene, volume, direction):
         obj = scene["objects"][0]
         part = obj["volumes"][volume]

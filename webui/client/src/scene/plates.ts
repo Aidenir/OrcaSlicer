@@ -6,6 +6,8 @@ import type { Project } from '../api/projects';
 /** The printer's bed, as GET /api/v1/presets gives it. */
 export interface Bed {
   profile?: string;
+  custom_texture?: string;
+  custom_model?: string;
   area: number[][];
   height: number;
 }
@@ -283,14 +285,15 @@ export function buildPlates(
     group.add(outline);
     target.add(group);
     const render = icons?.onIcon ?? redraw;
-    if (bed.profile && render)
+    if ((bed.profile || bed.custom_model || bed.custom_texture) && render)
       decorateBed(
-        bed.profile,
+        bed.profile ?? '',
         group,
         new THREE.Box2(new THREE.Vector2(minX, minY), new THREE.Vector2(maxX, maxY)),
         render,
         plate.bed_type ?? 'hot_plate',
         selected ? colors.plate : colors.otherPlate,
+        bed,
       );
   }
 

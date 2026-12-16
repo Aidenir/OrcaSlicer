@@ -34,18 +34,34 @@ export function decorateBed(
   render: () => void,
   bedType: string,
   surface: number,
+  custom: { custom_texture?: string; custom_model?: string },
 ) {
-  const assets = beds[key];
-  if (!assets) return;
-  const { bed_model: model, bed_texture: image } = assets;
+  const assets = beds[key] ?? {};
+  const url = (name: string) =>
+    import.meta.env.BASE_URL + 'api/v1/presets/bed-assets/' + encodeURIComponent(name);
+  const model = custom.custom_model
+    ? url(custom.custom_model)
+    : assets.bed_model
+      ? root + assets.bed_model
+      : undefined;
+  const image = custom.custom_texture
+    ? url(custom.custom_texture)
+    : assets.bed_texture
+      ? root + assets.bed_texture
+      : undefined;
   const center = box.getCenter(new THREE.Vector2());
   const size = box.getSize(new THREE.Vector2());
   const art =
-    key.startsWith('BBL/') && model === 'BBL/bbl-3dp-X1.stl' && size.x === 256 && size.y === 256
+    !custom.custom_texture &&
+    !custom.custom_model &&
+    key.startsWith('BBL/') &&
+    assets.bed_model === 'BBL/bbl-3dp-X1.stl' &&
+    size.x === 256 &&
+    size.y === 256
       ? decals[bedType]
       : undefined;
   if (model) {
-    const loading = models.get(model) ?? new STLLoader().loadAsync(root + model);
+    const loading = models.get(model) ?? new STLLoader().loadAsync(model);
     models.set(model, loading);
     void loading.then(
       (g) => {
@@ -108,5 +124,5 @@ export function decorateBed(
       height,
     );
     decal(icons + 'bbl_bed_' + bottom + '_bottom' + suffix + '.svg', box.min.x + 148, box.min.y - 4, 148, 12);
-  } else if (image) decal(root + image, center.x, center.y, size.x, size.y);
+  } else if (image) decal(image, center.x, center.y, size.x, size.y);
 }

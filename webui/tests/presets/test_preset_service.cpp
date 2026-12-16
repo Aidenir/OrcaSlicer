@@ -5,6 +5,10 @@
 #include "nanosvg/nanosvgrast.h"
 
 #include "presets/PresetService.hpp"
+#include "presets/PresetArchive.hpp"
+#include "libslic3r/AppConfig.hpp"
+#include "libslic3r/Preset.hpp"
+#include "libslic3r/PresetBundle.hpp"
 
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Utils.hpp"
@@ -608,4 +612,45 @@ TEST_CASE("User preset archives round trip and never replace existing profiles",
     CHECK(contains(names(service.state()["print"]["presets"]), "Z second"));
     CHECK(contains(names(service.state()["print"]["presets"]), "Travel preset"));
     CHECK(service.import_bundle(bytes)["skipped"] == 2);
+}
+
+TEST_CASE("Desktop preset import extracts the bed artwork from a Web archive", "[PresetService][BedAsset]")
+{
+    const std::string svg = R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle r="4"/></svg>)";
+    std::string archive;
+    {
+        DataDir source;
+        Web::PresetService web;
+        load(web);
+        const auto texture = Web::store_bed_asset("svg", svg);
+        std::string error;
+        INFO(error);
+        REQUIRE(web.edit_config("printer", json::array({{{"key", "bed_custom_texture"}, {"value", texture}}}), error));
+        REQUIRE(web.save_preset("printer", "Portable printer", false, error));
+        archive = web.export_bundle();
+    }
+    DataDir destination;
+    {
+        Web::PresetService web;
+        load(web);
+    }
+    const auto file = destination.path / "export.zip";
+    save_string_file(file, archive);
+    AppConfig config;
+    PresetBundle desktop;
+    desktop.setup_directories();
+    const auto rule = ForwardCompatibilitySubstitutionRule::EnableSystemSilent;
+    std::string errors;
+    desktop.load_presets(config, rule, PresetBundle::PresetPreferences(), &errors);
+    std::vector<std::string> files{file.string()};
+    desktop.import_presets(files, [](const std::string&) { return 0; }, rule, config);
+    REQUIRE_FALSE(files.empty());
+    const auto& printers = desktop.printers.get_presets();
+    const auto preset = std::find_if(printers.begin(), printers.end(), [](const Preset& item) {
+        return get_preset_bare_name(item.name) == "Portable printer";
+    });
+    REQUIRE(preset != printers.end());
+    std::string restored;
+    load_string_file(boost::filesystem::path(preset->config.opt_string("bed_custom_texture")), restored);
+    CHECK(restored == svg);
 }

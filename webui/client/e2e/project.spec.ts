@@ -2140,6 +2140,9 @@ test('recovery keeps the last good autosave across reload and restores into a ne
   });
   await page.goto('/home');
   await expect(page.getByText('No open projects')).toBeVisible();
+  const copyDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download 3MF' }).click();
+  expect(await readFile(await (await copyDownload).path())).toEqual(bytes);
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page).toHaveURL(/\/prepare$/);
   expect(received).toEqual(bytes);
@@ -2886,6 +2889,13 @@ test('desktop Send excludes print starts and all-plate export packages each arch
 test('desktop profile picker exports printer and filament bundles with Orca manifests', async ({ page }) => {
   await fakeServer(page);
   const archive = zipSync({
+    'bundle_structure.json': strToU8(
+      JSON.stringify({
+        printer_asset: { 'machine/Bench.json': { bed_custom_texture: 'bed/2/texture.svg' } },
+      }),
+    ),
+    'bed/2/texture.svg': strToU8('<svg/>'),
+    'machine/Spare.json': strToU8(JSON.stringify({ name: 'Spare', printer_settings_id: 'Spare' })),
     'machine/Bench.json': strToU8(JSON.stringify({ name: 'Bench', printer_settings_id: 'Bench' })),
     'filament/PLA.json': strToU8(JSON.stringify({ name: 'PLA Blue', filament_settings_id: ['PLA Blue'] })),
     'process/Draft.json': strToU8(JSON.stringify({ name: 'Draft', print_settings_id: 'Draft' })),
@@ -2911,8 +2921,14 @@ test('desktop profile picker exports printer and filament bundles with Orca mani
   await page.screenshot({ path: 'test-results/profile-picker.png' });
   const printer = await check('orca_printer');
   expect(printer.metadata.printer_config).toEqual(['printer/Bench.json']);
+  expect(printer.metadata.printer_asset['printer/Bench.json'].bed_custom_texture).toBe('bed/0/texture.svg');
+  expect(new TextDecoder().decode(printer.files['bed/0/texture.svg'])).toBe('<svg/>');
   expect(printer.metadata.filament_config).toEqual(['filament/PLA Blue.json']);
   expect(printer.files['process/Draft.json']).toBeUndefined();
+  await dialog.getByLabel('Spare').check();
+  const pair = await check('orca_printer');
+  expect(pair.metadata.printer_config.sort()).toEqual(['printer/Bench.json', 'printer/Spare.json']);
+  expect(Object.keys(pair.metadata.printer_asset)).toEqual(['printer/Bench.json']);
   await dialog.getByLabel('Export format').selectOption('orca_filament');
   await dialog.getByLabel('Printer vendor').fill('BBL');
   await dialog.getByLabel('PLA Blue').check();
@@ -3524,4 +3540,56 @@ test('large indexed meshes remain selectable and share one download across selec
   await page.keyboard.press('Escape');
   await openMenuOnCube(page);
   expect(requests).toBe(1);
+});
+
+test('reload linked files rereads the file after confirmation without another picker', async ({ page }) => {
+  const { project } = await fakeServer(page);
+  project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.addInitScript(() => {
+    let opens = 0,
+      reads = 0;
+    Object.defineProperty(window, 'showOpenFilePicker', {
+      value: async () => {
+        opens++;
+        return [{ getFile: async () => new File([opens + '-' + ++reads], 'cube.stl') }];
+      },
+    });
+  });
+  const sent: string[] = [];
+  await page.route('**/api/v1/projects/1/import?*', (route) => {
+    sent.push(route.request().postDataBuffer()!.toString());
+    project.revision++;
+    return route.fulfill({ json: project });
+  });
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/');
+  const plate = page.locator('.plate-view');
+  await expect(plate).toHaveAttribute('data-objects', '1');
+  const box = (await plate.boundingBox())!;
+  for (const [index, name] of ['Reload All', 'Reload linked files'].entries()) {
+    await page.mouse.click(box.x + box.width - 30, box.y + box.height / 2, { button: 'right' });
+    await page.getByRole('menuitem', { name, exact: true }).click();
+    await expect.poll(() => sent.length).toBe(index + 1);
+  }
+  expect(sent).toEqual(['1-1', '1-2']);
+});
+
+test('recovery retains the latest three successful revisions of an edited project', async ({ page }) => {
+  await fakeServer(page);
+  await page.route('**/api/v1/projects/1/project.3mf', (r) =>
+    r.fulfill({ body: Buffer.from('PK\x03\x04model') }),
+  );
+  await page.goto('/');
+  await page.locator('.plate-view').waitFor();
+  for (let i = 0; i < 4; i++) {
+    await dropFiles(page, '.plate-area', [{ name: 'version' + i + '.stl', text: 'model' }]);
+    await expect(page.locator('.plate-view')).toHaveAttribute('data-objects', String(i + 1));
+    await expect(page.locator('.save-status')).toHaveText('Saving…');
+    await expect(page.locator('.save-status')).toHaveText('Autosaved');
+  }
+  await page.goto('/home');
+  await expect(page.getByRole('button', { name: 'Download 3MF' })).toHaveCount(3);
+  await expect(page.getByText('Revision 5 ·', { exact: false })).toBeVisible();
+  await expect(page.getByText('Revision 2 ·', { exact: false })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/recovery-history.png' });
 });

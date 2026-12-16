@@ -49,6 +49,7 @@ export function PlateMenu({ bed, preview }: { bed: Bed; preview: boolean }) {
   const clipboard = useObjectClipboard();
   const input = useRef<HTMLInputElement>(null);
   const mode = useRef<'add' | 'reload' | 'replace'>('add');
+  const [linked, setLinked] = useState<{ project: string; plate: number; handles: FileSystemFileHandle[] }>();
   const [rename, setRename] = useState(false);
   const [sizing, setSizing] = useState<Shape>();
   const [error, setError] = useState('');
@@ -101,6 +102,7 @@ export function PlateMenu({ bed, preview }: { bed: Bed; preview: boolean }) {
       }));
       if (
         !pairs.length ||
+        (action === 'reload' && new Set(files.map((f) => f.name)).size !== files.length) ||
         pairs.some((p) => !p.file) ||
         (action === 'replace' && targets.length !== files.length)
       )
@@ -116,11 +118,29 @@ export function PlateMenu({ bed, preview }: { bed: Bed; preview: boolean }) {
             pairs.map((p) => p.name + ' → ' + p.file!.name).join('\n'),
         )
       )
-        return;
+        return false;
       for (const { object, part, file } of pairs)
         await importFile(id, file!, '&object=' + object + '&type=part&replace=' + part);
     }
     prepare();
+    return true;
+  };
+  const handles = linked?.project === id && linked.plate === plate ? linked.handles : undefined;
+  const reload = async (existing?: FileSystemFileHandle[]) => {
+    const picker = window as Window & {
+      showOpenFilePicker?: (options: { multiple: boolean }) => Promise<FileSystemFileHandle[]>;
+    };
+    if (!picker.showOpenFilePicker) return choose('reload');
+    try {
+      const sources = existing ?? (await picker.showOpenFilePicker({ multiple: true }));
+      const files = await Promise.all(sources.map((handle) => handle.getFile()));
+      if (await load(files, 'reload')) setLinked({ project: id, plate, handles: sources });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      if (error instanceof DOMException && !existing) return choose('reload');
+      if (existing) setLinked(undefined);
+      throw error;
+    }
   };
   const fail = (e: Error) => setError(e.message);
   async function handy(names: string[]) {
@@ -224,7 +244,16 @@ export function PlateMenu({ bed, preview }: { bed: Bed; preview: boolean }) {
     },
     { label: t('Add Models'), icon: 'menu_add_part', onSelect: () => choose('add') },
     'separator',
-    { label: t('Reload All'), disabled: empty, onSelect: () => choose('reload') },
+    { label: t('Reload All'), disabled: empty, onSelect: () => void reload().catch(fail) },
+    ...(handles
+      ? [
+          {
+            label: t('Reload linked files'),
+            disabled: empty,
+            onSelect: () => void reload(handles).catch(fail),
+          },
+        ]
+      : []),
     { label: t('Replace all with 3D files...'), disabled: empty, onSelect: () => choose('replace') },
   ];
   const shapeName = SHAPES.find(([shape]) => shape === sizing)?.[1];

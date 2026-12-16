@@ -267,7 +267,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | **M3-4** | ✅ Done | Preset management: dirty markers, save / save as / delete / rename, compare presets dialog, "unsaved changes" dialog, inheritance and system-vs-user distinction, import/export bundles. |
 | **M3-5** | ✅ Done | Per-object / per-part / per-layer-range / per-plate settings (TabPrintModel, TabPrintLayer, TabPrintPlate layouts), add-setting popup by category. |
 | **M3-6** | ✅ Done | Setup wizard / printer selection: reuse `resources/web/guide` pages or rebuild them in React against `/presets/vendors`. |
-| **M3-7** | 🟡 Partial. Browser checks cover multi-file import, Bambu Studio .bbscfg and .bbsflmt uploads and desktop manifests. Server round-trips saved profiles and skips duplicates. Verify desktop ingestion and add custom bed assets. | Exchange saved printer, filament and process presets as JSON, ZIP and desktop bundles | PresetArchive, PresetBundle |
+| **M3-7** | 🟡 Partial. Browser checks cover multi-file import, Bambu Studio .bbscfg and .bbsflmt uploads and desktop manifests. Server round-trips saved profiles and skips duplicates. Printer bundles and ZIPs carry custom SVG, PNG and STL beds. Desktop Orca’s native importer restores the exported SVG. Full vendor bundle coverage remains unverified. | Exchange saved printer, filament and process presets as JSON, ZIP and desktop bundles | PresetArchive, PresetBundle |
 
 ### M4 — Preview parity (depends on M0-4, M0-5, M1-3)
 
@@ -344,14 +344,14 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | Preview | Preview, GCodeViewer | Layer and move controls, custom markers, sliced statistics, print and export actions. Desktop archive and toolpath comparisons remain under M1 and M5. |
 | Send | SelectMachine, PrintJob | Plate review, material checks, calibration and upload-only Send and Send all. Hardware option handling and printer-specific errors need verification. |
 | Device | StatusPanel, DeviceManager, supplied screenshots | Status, camera, controls, storage, firmware and HMS. Print jobs, storage reprint, calibration history and inspection controls need hardware coverage. |
-| Workspace | MainFrame, project files | Browser project tabs, persistence, recovery and 3MF exchange. Browser permissions and file pickers limit automatic file reload. |
+| Workspace | MainFrame, project files | Browser project tabs, persistence, recovery and 3MF exchange. Reload linked files with browser permission or reselect files after a refresh. |
 
 ### M9 — Productization (ongoing from M2, finishing last)
 
 | WP | Status | Task |
 |---|---|---|
 | **M9-1** | 🟡 Partial. Printer credentials stay on the server. Web access still lacks authentication. | Access: one password or token for the single user, secure cookie, CSRF and origin checks; HTTPS through a reverse proxy documented. Printer access codes and plugin tokens never reach the client. |
-| **M9-2** | ✅ Done. Browser tests cover viewport-aligned tabs with expanded and collapsed sidebars, recent projects, rename, close, reopen and local recovery. Release tests verify automatic server saves, recovery after process termination and independent slicing with different project settings. | Multi-project tabs, recent projects, autosave/recovery (desktop "restore unsaved project" behaviour). |
+| **M9-2** | ✅ Done. Browser tests cover viewport-aligned tabs with expanded and collapsed sidebars, recent projects, rename, close, reopen, recovery history and 3MF downloads. Release tests verify automatic server saves, recovery after process termination and independent slicing with different project settings. | Multi-project tabs, recent projects, autosave/recovery (desktop "restore unsaved project" behaviour). |
 | **M9-3** | 🟡 Partial. Themes and locale switching work. Verify translation coverage and accessibility. | Dark mode, all languages, accessibility pass. |
 | **M9-4** | 🟡 Partial. Standalone app manifest, install flow and offline retry page implemented. Large meshes decode in workers. Compact indices, shared geometry with idle eviction and selection updates reduce rendering work. Verify on physical devices. | Performance: large models (decimated display meshes), many objects, low-end hardware; PWA install. |
 | **M9-5** | 🟡 Partial. Docker image available. Add NAS templates. | Packaging: Docker (amd64 first, since the Bambu plugin decides the architecture; arm64 if and when it works), Unraid/TrueNAS templates. |

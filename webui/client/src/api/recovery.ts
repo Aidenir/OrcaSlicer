@@ -6,6 +6,8 @@ import { queryClient } from './queryClient';
 
 export interface Draft {
   key: string;
+  group?: string;
+  revision?: number;
   name: string;
   saved: number;
   plates: number;
@@ -41,7 +43,18 @@ async function transaction(change?: Draft | string): Promise<Draft[]> {
       all.onsuccess = () => {
         rows = (all.result as Draft[]).sort((a, b) => b.saved - a.saved);
         // Prune only in the same atomic transaction as a successful replacement.
-        if (change) for (const old of rows.splice(10)) store.delete(old.key);
+        if (change) {
+          const counts = new Map<string, number>();
+          rows = rows.filter((row) => {
+            const group = row.group ?? row.key;
+            const count = counts.get(group) ?? 0;
+            counts.set(group, count + 1);
+            if (count < 3) return true;
+            store.delete(row.key);
+            return false;
+          });
+          for (const old of rows.splice(10)) store.delete(old.key);
+        }
       };
       tx.oncomplete = () => resolve(rows);
     });
@@ -57,7 +70,10 @@ export function useDrafts() {
 export async function updateDraft(change: Draft | string) {
   const rows = await transaction(change);
   for (const [id, key] of keys) {
-    if (useSaveState.getState()[id] === 'Autosaved' && !rows.some((row) => row.key === key))
+    if (
+      useSaveState.getState()[id] === 'Autosaved' &&
+      !rows.some((row) => (row.group ?? row.key) === key && row.revision === pending.get(id)?.revision)
+    )
       useSaveState.setState({ [id]: '' });
   }
   await queryClient.invalidateQueries({ queryKey: draftsKey });
@@ -100,7 +116,9 @@ export function schedule(project: Project) {
       if ((await file.slice(0, 4).text()) !== 'PK\x03\x04') throw new Error('Invalid 3MF');
       if (pending.get(id) !== entry) return;
       await updateDraft({
-        key,
+        key: key + '-' + revision,
+        group: key,
+        revision,
         name,
         saved: Date.now(),
         plates: plates.length,
