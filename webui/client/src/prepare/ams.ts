@@ -5,6 +5,12 @@ export type Plan = components['schemas']['PrintPlan'];
 type Material = components['schemas']['PlateMaterials'][number];
 export type Assignment = Record<number, number>;
 
+export function amsSlotLabel(slot: number) {
+  const unit = Math.floor(slot / 4);
+  if (unit >= 128) return 'HT' + (unit - 127);
+  return unit < 16 ? String.fromCharCode(65 + unit) + ((slot % 4) + 1) : String(slot + 1);
+}
+
 export function requirements(plan: Plan) {
   const materials = new Map<number, Material>();
   const peers = new Map<number, Set<number>>();

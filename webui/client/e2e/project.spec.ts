@@ -2272,6 +2272,8 @@ test('sends typed commands only to the selected live printer and keeps the camer
       connection: 'online',
       gcode_state: 'IDLE',
       ams_units: [{ id: 0, humidity_raw: 38, temp: 26 }],
+      remote_dry: true,
+      dryers: [{ id: 0, hours: -1, temperature: -1, minutes: 0, blocked: false, material: '' }],
       auto_refill: true,
       power_on_flag: false,
       insert_flag: true,
@@ -2363,7 +2365,10 @@ test('sends typed commands only to the selected live printer and keeps the camer
   expect(await controls.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
   await page.screenshot({ path: 'test-results/device-controls-mobile.png' });
   await expect(controls.getByText(/Humidity 38%/)).toBeVisible();
-  await controls.getByRole('button', { name: 'Select AMS slot 1' }).click();
+  await expect(controls.getByText(/Set drying material/)).toBeVisible();
+  await expect(controls.getByRole('button', { name: 'Stop drying' })).toBeDisabled();
+  await expect(controls.getByRole('button', { name: 'Start drying' })).toBeDisabled();
+  await controls.getByRole('button', { name: 'Select AMS slot A1' }).click();
   await controls.getByRole('button', { name: 'Read RFID' }).click();
   await controls.getByText('AMS settings').click();
   await controls.getByLabel('Automatic refill').click();

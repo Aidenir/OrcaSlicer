@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api, unwrap } from '../api/client';
 import type { components } from '../api/schema.gen';
 import { useT } from '../i18n/store';
-import { compatible, conflict, requirements, suggest, type Plan, type Slot } from './ams';
+import { amsSlotLabel, compatible, conflict, requirements, suggest, type Plan, type Slot } from './ams';
 
 export type PrinterReview = components['requestBodies']['PrinterReview']['content']['application/json'];
 type Mode = components['schemas']['CalibrationMode'];
@@ -140,10 +140,7 @@ export function AmsMapping({
                   </span>
                   <span className="send-slot">
                     <i style={{ background: spool?.color }} />
-                    {spool
-                      ? String.fromCharCode(65 + Math.floor(spool.slot / 4)) + ((spool.slot % 4) + 1)
-                      : t('Choose slot')}{' '}
-                    ▾
+                    {spool ? amsSlotLabel(spool.slot) : t('Choose slot')} ▾
                   </span>
                   <select
                     title={spool ? slotName(spool.slot) + ' · ' + spool.type : t('Choose slot')}

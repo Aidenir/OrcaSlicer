@@ -1,3 +1,4 @@
+import { amsSlotLabel } from '../prepare/ams';
 import { FirmwareRefresh } from './BambuSettings';
 import { CentauriFiles } from './CentauriFiles';
 import { PrinterFiles } from './PrinterFiles';
@@ -312,7 +313,7 @@ function Filament({
                     {slot && select && (
                       <button
                         className="slot-hit"
-                        aria-label={t('Select AMS slot %s', String(slot.slot + 1))}
+                        aria-label={t('Select AMS slot %s', amsSlotLabel(slot.slot))}
                         aria-pressed={selected === String(slot.slot)}
                         onClick={() => select(String(slot.slot))}
                       />
@@ -322,7 +323,7 @@ function Filament({
                     )}
                     <span className="device-spool" style={{ backgroundColor: slot?.color }} />
                     <div>
-                      {t('Slot')} {offset + 1}
+                      {amsSlotLabel(unit * 4 + offset)}
                       <strong>{slot?.type ?? '—'}</strong>
                     </div>
                     {slot?.remaining !== undefined && <span>{slot.remaining}%</span>}

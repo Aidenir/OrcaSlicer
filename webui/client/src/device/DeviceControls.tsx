@@ -1,3 +1,4 @@
+import { amsSlotLabel } from '../prepare/ams';
 import { BambuSettings } from './BambuSettings';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { usePresets } from '../api/presets';
@@ -418,42 +419,45 @@ export function DeviceControls({
             </section>
           )}
           {state.remote_dry &&
-            state.dryers?.map((d) => (
-              <div className="control-row" key={d.id}>
-                <span>
-                  AMS {d.id + 1} · {d.material} · {d.temperature} °C ·{' '}
-                  {d.minutes > 0 ? d.minutes + ' min' : d.hours + ' h'}
-                </span>
-                <button
-                  disabled={
-                    !idle ||
-                    busy ||
-                    d.blocked ||
-                    d.minutes !== 0 ||
-                    !d.material ||
-                    d.hours < 1 ||
-                    d.hours > 24 ||
-                    d.temperature < 35 ||
-                    d.temperature > 65
-                  }
-                  onClick={() =>
-                    void send(
-                      'dry',
-                      d.id,
-                      t('Check that all spools are suitable for the displayed settings. Start drying?'),
-                    )
-                  }
-                >
-                  {t('Start drying')}
-                </button>
-                <button
-                  disabled={!online || busy}
-                  onClick={() => void send('stop_drying', d.id, t('Stop drying this AMS?'))}
-                >
-                  {t('Stop drying')}
-                </button>
-              </div>
-            ))}
+            state.dryers?.map((d) => {
+              const configured =
+                !!d.material && d.hours >= 1 && d.hours <= 24 && d.temperature >= 35 && d.temperature <= 65;
+              return (
+                <div className="control-row" key={d.id}>
+                  <span>
+                    {d.id >= 128 ? 'AMS HT ' + (d.id - 127) : 'AMS ' + (d.id + 1)} ·{' '}
+                    {configured && (
+                      <>
+                        {d.material} · {d.temperature} °C ·{' '}
+                      </>
+                    )}
+                    {d.minutes > 0
+                      ? d.minutes + ' min'
+                      : configured
+                        ? d.hours + ' h'
+                        : t('Set drying material, temperature and duration on the printer.')}
+                  </span>
+                  <button
+                    disabled={!idle || busy || d.blocked || d.minutes !== 0 || !configured}
+                    onClick={() =>
+                      void send(
+                        'dry',
+                        d.id,
+                        t('Check that all spools are suitable for the displayed settings. Start drying?'),
+                      )
+                    }
+                  >
+                    {t('Start drying')}
+                  </button>
+                  <button
+                    disabled={!online || busy || d.minutes <= 0}
+                    onClick={() => void send('stop_drying', d.id, t('Stop drying this AMS?'))}
+                  >
+                    {t('Stop drying')}
+                  </button>
+                </div>
+              );
+            })}
           <fieldset disabled={!idle || busy}>
             {!!slots?.length && (
               <div className="control-row">
@@ -467,8 +471,10 @@ export function DeviceControls({
                     .filter((s) => s.slot < 64 || (s.slot >= 512 && s.slot < 544 && s.slot % 4 === 0))
                     .map((s) => (
                       <option key={s.slot} value={s.slot}>
-                        {cc ? 'Canvas' : s.slot >= 512 ? 'AMS HT' : 'AMS'}{' '}
-                        {Math.floor(s.slot / 4) + (s.slot >= 512 ? -127 : 1)} · {(s.slot % 4) + 1} · {s.type}
+                        {cc
+                          ? 'Canvas ' + (Math.floor(s.slot / 4) + 1) + ' · ' + ((s.slot % 4) + 1)
+                          : amsSlotLabel(s.slot)}{' '}
+                        · {s.type}
                       </option>
                     ))}
                 </select>

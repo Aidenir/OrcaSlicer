@@ -204,6 +204,7 @@ Assign objects from their context menu or paint individual faces, then slice aga
 
 In **Device**, select a reported slot and expand **Edit tray filament** to update the printer.
 A printer reporting remote drying support and dryer settings also shows drying controls.
+If the printer has no drying settings, configure them on its screen first.
 Start uses the settings displayed for that unit and requires an idle printer. Verify every
 spool in the unit can use that temperature and duration.
 
