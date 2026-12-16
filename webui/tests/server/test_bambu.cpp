@@ -274,3 +274,46 @@ TEST_CASE("AMS maps a detected PLA tray at zero percent but rejects PETG and rem
     REQUIRE(service.receive_report(report));
     CHECK(service.snapshot().at("state").at("slots").size() == 1);
 }
+
+TEST_CASE("Bambu settings decode packed fields and retain the independent AMS tray inventory", "[bambu]")
+{
+    const auto patch = bambu_status_patch(json::parse(R"({"print":{"command":"push_status","cfg":"69000",
+        "spd_lvl":"3","xcam":{"cfg":384},"ams":{"tray_now":"3","insert_flag":true,
+        "ams":[{"id":"0","humidity_raw":"34","temp":"27.5","sn":"private"}]}}})"));
+    CHECK(patch.at("active_tray") == 3);
+    CHECK(patch.at("ams_units") == json::parse(R"([{"id":0,"humidity_raw":34,"temp":27.5}])"));
+    CHECK(patch.at("insert_flag") == true);
+    CHECK(patch.at("auto_refill") == true);
+    CHECK(patch.at("calibrate_remain_flag") == true);
+    CHECK(patch.at("speed_mode") == 2);
+    CHECK(patch.at("spaghetti_detector") == true);
+    CHECK(patch.at("spaghetti_detector_level") == "medium");
+    CHECK(patch.at("first_layer_inspector") == true);
+    const auto legacy = bambu_status_patch(json::parse(R"({"print":{"command":"push_status","home_flag":1024,
+        "xcam":{"printing_monitor":false,"halt_print_sensitivity":"low"}}})"));
+    CHECK(legacy.at("auto_refill") == true);
+    CHECK(legacy.at("printing_monitor") == false);
+    CHECK(legacy.at("printing_monitor_level") == "low");
+}
+
+TEST_CASE("Calibration history accepts decimal strings and drops invalid values and identifiers", "[bambu]")
+{
+    const auto patch = bambu_status_patch(json::parse(R"({"print":{"command":"extrusion_cali_get","filaments":[
+        {"name":"PLA","k_value":"0.025","nozzle_diameter":"0.4","nozzle_sn":"private"},
+        {"k_value":-1},{"k_value":"nan"},{"k_value":11}]}})"));
+    CHECK(patch.at("calibrations") == json::parse(R"([{"name":"PLA","k":0.025,"diameter":0.4}])"));
+}
+
+TEST_CASE("Active extruder and tray use the current route rather than the next one", "[bambu]")
+{
+    const auto patch = bambu_status_patch(json::parse(R"({"print":{"command":"push_status","device":{
+        "extruder":{"state":18,"info":[{"id":0,"temp":29},{"id":1,"temp":210,"snow":258,"star":0}]}}}})"));
+    CHECK(patch.at("active_extruder") == 1);
+    CHECK(patch.at("nozzle_temper") == 210);
+    CHECK(patch.at("active_tray") == 6);
+    CHECK(patch.at("active_tool_hot") == true);
+    const auto switching = bambu_status_patch(json::parse(R"({"print":{"command":"push_status","device":{
+        "extruder":{"state":242,"info":[{"id":0,"temp":210}]}}}})"));
+    CHECK(switching.at("active_extruder") == -1);
+    CHECK(switching.at("active_tool_hot") == false);
+}

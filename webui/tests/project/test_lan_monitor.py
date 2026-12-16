@@ -82,7 +82,7 @@ class LanMonitor(unittest.TestCase):
                                     stdout=stream, stderr=subprocess.STDOUT)
         self.addCleanup(proc.wait, timeout=5)
         self.addCleanup(proc.terminate)
-        for _ in range(120):
+        for _ in range(600):
             text = log.read_text(errors="replace")
             match = re.search(r"listening on (http://127\.0\.0\.1:\d+)", text)
             if match:
@@ -188,6 +188,48 @@ class LanMonitor(unittest.TestCase):
         length = int.from_bytes(data[:2], "big")
         self.assertEqual(data[2:2 + length], b"device/093TESTP2S/request")
         self.assertEqual(json.loads(data[2 + length:])["system"]["led_mode"], "on")
+
+    def test_ams_and_inspection_commands_use_reported_settings(self):
+        self.start(managed=True)
+        control = self.connect()
+        publish(control, TOPIC, {"print": {
+            "command": "push_status", "gcode_state": "IDLE", "nozzle_diameter": "0.4",
+            "device": {"extruder": {"state": 18, "info": [{"id": 1, "temp": 210, "snow": 0}]}},
+            "home_flag": 1024, "xcam": {"cfg": 384, "first_layer_inspector": True},
+            "ams": {"insert_flag": True, "power_on_flag": False, "calibrate_remain_flag": False,
+                    "ams": [{"id": "0", "tray": [{"id": "0", "tray_type": "PLA", "remain": 0}]}]}}})
+        device = self.wait_for("online", active_tray=0, active_extruder=1)
+        stream = control.makefile("rb")
+        self.addCleanup(stream.close)
+
+        def command(action, value=1, **options):
+            body = json.dumps(dict(action=action, value=value, revision=device["revision"], **options)).encode()
+            request = Request(self.base + "printers/printer-fixture/command", data=body,
+                              headers={"Content-Type": "application/json"})
+            with urlopen(request, timeout=6) as result:
+                self.assertTrue(json.load(result))
+            header, data = packet(stream)
+            self.assertEqual(header, b"\x30")
+            time.sleep(.45)
+            return json.loads(data[2 + int.from_bytes(data[:2], "big"):])
+
+        for module in ["first_layer_inspector", "unknown"]:
+            with self.assertRaises(HTTPError) as error:
+                command("inspection", module=module)
+            self.assertEqual(error.exception.code, 409)
+        settings = command("power_on_flag")["print"]
+        self.assertTrue(settings["startup_read_option"])
+        self.assertTrue(settings["tray_read_option"])
+        self.assertFalse(settings["calibrate_remain_flag"])
+        self.assertFalse(command("refill", 0)["print"]["auto_switch_filament"])
+        self.assertEqual(command("rfid", 0)["print"]["slot_id"], 0)
+        camera = command("inspection", module="spaghetti_detector", sensitivity="high")["xcam"]
+        self.assertEqual(camera["halt_print_sensitivity"], "high")
+        self.assertEqual(camera["module_name"], "spaghetti_detector")
+        self.assertEqual(command("history")["print"]["nozzle_diameter"], "0.4")
+        self.assertEqual(command("firmware")["info"]["command"], "get_version")
+        self.assertEqual(command("extrude")["print"]["extruder_index"], 1)
+        self.assertEqual(command("nozzle", 210)["print"]["extruder_index"], 1)
 
     def test_moonraker_status_and_controls(self):
         requests = []

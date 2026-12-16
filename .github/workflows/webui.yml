@@ -27,6 +27,10 @@ on:
       # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
       - 'src/slic3r/GUI/LibVGCode/**'
       - 'src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevCalib.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp'
       - 'src/slic3r/GUI/DeviceCore/DevHMS.cpp'
       - 'src/slic3r/GUI/DeviceManager.cpp'
       - 'src/slic3r/Utils/bambu_networking.hpp'
@@ -72,6 +76,10 @@ on:
       # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
       - 'src/slic3r/GUI/LibVGCode/**'
       - 'src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevCalib.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp'
+      - 'src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp'
       - 'src/slic3r/GUI/DeviceCore/DevHMS.cpp'
       - 'src/slic3r/GUI/DeviceManager.cpp'
       - 'src/slic3r/Utils/bambu_networking.hpp'

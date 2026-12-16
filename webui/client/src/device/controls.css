@@ -429,3 +429,49 @@
 .tray-editor .control-row {
   margin-inline: 0;
 }
+#printer-filament .device-trays > div {
+  position: relative;
+}
+#printer-filament .device-trays .slot-hit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+#printer-filament .selected-tray,
+#printer-filament .slot-hit:is(:hover, :focus-visible) {
+  outline: 2px solid var(--orca-accent);
+  outline-offset: -2px;
+}
+.bambu-settings details {
+  padding: 10px 12px;
+  border-top: 1px solid var(--orca-border);
+  overflow-wrap: anywhere;
+}
+.bambu-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.bambu-settings summary ~ * {
+  margin-top: 10px;
+}
+.bambu-settings :is(div, label) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bambu-settings div {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.bambu-settings input {
+  accent-color: var(--orca-accent);
+}
+.bambu-settings table {
+  width: 100%;
+  text-align: left;
+  table-layout: fixed;
+}

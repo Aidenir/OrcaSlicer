@@ -166,7 +166,9 @@ paths:
               required: [revision, action]
               properties:
                 revision: {type: integer}
-                action: {type: string, enum: [pause, resume, stop, lamp, part, aux, exhaust, bed, nozzle, chamber, home, X, Y, Z, load, unload, tray, dry, stop_drying, speed, refill, extrude, retract, level, vibration]}
+                action: {type: string, enum: [pause, resume, stop, lamp, part, aux, exhaust, bed, nozzle, chamber, home, X, Y, Z, load, unload, tray, dry, stop_drying, speed, refill, extrude, retract, level, vibration, firmware, history, inspection, rfid, insert_flag, power_on_flag, calibrate_remain_flag]}
+                module: {type: string, enum: [printing_monitor, spaghetti_detector, pileup_detector, clump_detector, airprint_detector, first_layer_inspector, buildplate_marker_detector]}
+                sensitivity: {type: string, enum: [low, medium, high, never_halt]}
                 preset: {type: string}
                 color: {type: string}
                 value: {type: integer}
@@ -468,6 +470,11 @@ paths:
                     controls:
                       type: object
                       properties:
+                        ai: {type: boolean}
+                        marker: {type: boolean}
+                        first_layer: {type: boolean}
+                        history: {type: boolean}
+                        backup: {type: boolean}
                         camera: {type: boolean}
                         bed: {type: integer}
                         nozzle: {type: integer}
@@ -2038,6 +2045,45 @@ components:
         exhaust_fan: {type: integer}
         chamber_target_temper: {type: number}
         remote_dry: {type: boolean}
+        printing_monitor: {type: boolean}
+        spaghetti_detector: {type: boolean}
+        pileup_detector: {type: boolean}
+        clump_detector: {type: boolean}
+        airprint_detector: {type: boolean}
+        first_layer_inspector: {type: boolean}
+        buildplate_marker_detector: {type: boolean}
+        insert_flag: {type: boolean}
+        power_on_flag: {type: boolean}
+        calibrate_remain_flag: {type: boolean}
+        printing_monitor_level: {type: string}
+        spaghetti_detector_level: {type: string}
+        pileup_detector_level: {type: string}
+        clump_detector_level: {type: string}
+        airprint_detector_level: {type: string}
+        active_tool_hot: {type: boolean}
+        active_extruder: {type: integer}
+        extruder_count: {type: integer}
+        active_tray: {type: integer}
+        ams_units:
+          type: array
+          items:
+            type: object
+            required: [id]
+            properties:
+              id: {type: integer}
+              temp: {type: number}
+              humidity: {type: number}
+              humidity_raw: {type: number}
+        calibrations:
+          type: array
+          items:
+            type: object
+            required: [k]
+            properties:
+              k: {type: number}
+              diameter: {type: number}
+              name: {type: string}
+              filament_id: {type: string}
         dryers:
           type: array
           items:

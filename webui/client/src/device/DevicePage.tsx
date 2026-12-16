@@ -1,3 +1,4 @@
+import { FirmwareRefresh } from './BambuSettings';
 import { CentauriFiles } from './CentauriFiles';
 import { PrinterFiles } from './PrinterFiles';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -257,34 +258,81 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
   );
 }
 
-function Filament({ device }: { device: Devices[number] }) {
+function Filament({
+  device,
+  selected,
+  select,
+}: {
+  device: Devices[number];
+  selected?: string;
+  select?: (slot: string) => void;
+}) {
   const { t } = useT();
   const { state } = device;
-  const units = [...new Set(state.slots?.map((slot) => Math.floor(slot.slot / 4)))];
+  const units = [
+    ...new Set([
+      ...(state.ams_units ?? []).map((unit) => unit.id),
+      ...(state.slots ?? []).map((slot) => Math.floor(slot.slot / 4)),
+    ]),
+  ];
   return (
     <section>
       <h2>{t('Filament')}</h2>
       {!units.length && <p>{t('No loaded AMS slots reported.')}</p>}
-      {units.map((unit) => (
-        <div key={unit}>
-          <h3>AMS {unit + 1}</h3>
-          <div className="device-trays">
-            {[0, 1, 2, 3].map((offset) => {
-              const slot = state.slots?.find((s) => s.slot === unit * 4 + offset);
-              return (
-                <div key={offset}>
-                  <span className="device-spool" style={{ backgroundColor: slot?.color }} />
-                  <div>
-                    {t('Slot')} {offset + 1}
-                    <strong>{slot?.type ?? '—'}</strong>
+      {state.active_tray === 254 && <p>{t('External spool active')}</p>}
+      {units.map((unit) => {
+        const info = state.ams_units?.find((row) => row.id === unit);
+        return (
+          <div key={unit}>
+            <h3>
+              {unit >= 128 ? 'AMS HT ' + (unit - 127) : 'AMS ' + (unit + 1)}
+              {info?.temp !== undefined && <small> · {info.temp} °C</small>}
+              {info?.humidity_raw !== undefined ? (
+                <small>
+                  {' '}
+                  · {t('Humidity')} {info.humidity_raw}%
+                </small>
+              ) : (
+                info?.humidity !== undefined && (
+                  <small>
+                    {' '}
+                    · {t('Humidity level')} {info.humidity}
+                  </small>
+                )
+              )}
+            </h3>
+            <div className="device-trays">
+              {(unit >= 128 ? [0] : [0, 1, 2, 3]).map((offset) => {
+                const slot = state.slots?.find((s) => s.slot === unit * 4 + offset);
+                return (
+                  <div
+                    key={offset}
+                    className={slot && selected === String(slot.slot) ? 'selected-tray' : undefined}
+                  >
+                    {slot && select && (
+                      <button
+                        className="slot-hit"
+                        aria-label={t('Select AMS slot %s', String(slot.slot + 1))}
+                        aria-pressed={selected === String(slot.slot)}
+                        onClick={() => select(String(slot.slot))}
+                      />
+                    )}
+                    {slot && state.active_tray === (unit >= 128 ? unit : slot.slot) && (
+                      <small>{t('Active')}</small>
+                    )}
+                    <span className="device-spool" style={{ backgroundColor: slot?.color }} />
+                    <div>
+                      {t('Slot')} {offset + 1}
+                      <strong>{slot?.type ?? '—'}</strong>
+                    </div>
+                    {slot?.remaining !== undefined && <span>{slot.remaining}%</span>}
                   </div>
-                  {slot?.remaining !== undefined && <span>{slot.remaining}%</span>}
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </section>
   );
 }
@@ -386,6 +434,9 @@ export function DevicePage() {
               <p>
                 {t('Firmware')} · {device.state.firmware ?? t('Not reported')}
               </p>
+              {device.controls && (device.transport === 'direct' || device.transport === 'plugin') && (
+                <FirmwareRefresh key={device.id} device={device} />
+              )}
               <p>{t('Use the printer screen to check for firmware updates.')}</p>
             </section>
           )}
@@ -423,7 +474,9 @@ export function DevicePage() {
                   key={device.id}
                   device={device}
                   refresh={() => void devices.refetch()}
-                  filament={<Filament device={device} />}
+                  filament={(selected, select) => (
+                    <Filament device={device} selected={selected} select={select} />
+                  )}
                 >
                   <Monitor device={device} refresh={() => void devices.refetch()} />
                 </DeviceControls>

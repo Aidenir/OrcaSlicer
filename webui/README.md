@@ -145,6 +145,16 @@ Camera viewing uses a direct LAN connection even for plugin printers. Linux serv
 `python3-av` and `python3-pil` for the on-demand camera worker. It verifies the printer certificate,
 returns JPEG frames and disconnects after eight seconds without requests.
 
+Select a spool in **Device** to edit the material, read its RFID tag or load it.
+The active tray, AMS temperature, humidity and speed mode follow printer reports.
+**AMS settings** offers automatic refill and RFID preferences when available.
+The three RFID preferences are written together, so editing requires all three values
+and an idle printer. **Print options** shows the inspection switches and sensitivity
+levels supported by the model and reported by its firmware. Changes follow live reports.
+**Flow dynamics calibration history** requests records for the current nozzle.
+Under **Update**, **Refresh firmware version** requests the installed version.
+It does not install firmware.
+
 To print, slice one plate and open **Print plate**. In **Send print job**, review the
 sliced preview, time, weight, printer and bed type. The refresh button updates the
 printer list. Select a filament tile to change its AMS slot. A1 is the first slot in the

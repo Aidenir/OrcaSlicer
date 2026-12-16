@@ -2258,10 +2258,28 @@ test('sends typed commands only to the selected live printer and keeps the camer
     revision: 4,
     simulated: false,
     transport: 'direct',
-    controls: { camera: true, bed: 110, nozzle: 300, aux: true, exhaust: true },
+    controls: {
+      camera: true,
+      bed: 110,
+      nozzle: 300,
+      aux: true,
+      exhaust: true,
+      ai: true,
+      backup: true,
+      history: true,
+    },
     state: {
       connection: 'online',
       gcode_state: 'IDLE',
+      ams_units: [{ id: 0, humidity_raw: 38, temp: 26 }],
+      auto_refill: true,
+      power_on_flag: false,
+      insert_flag: true,
+      calibrate_remain_flag: true,
+      spaghetti_detector: true,
+      spaghetti_detector_level: 'medium',
+      first_layer_inspector: true,
+      calibrations: [{ name: 'Matte', k: 0.018, diameter: 0.4 }],
       bed_temper: 24,
       nozzle_temper: 27,
       nozzle_diameter: 0.4,
@@ -2344,6 +2362,28 @@ test('sends typed commands only to the selected live printer and keeps the camer
   await expect(controls.getByRole('button', { name: 'Load', exact: true })).toBeEnabled();
   expect(await controls.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
   await page.screenshot({ path: 'test-results/device-controls-mobile.png' });
+  await expect(controls.getByText(/Humidity 38%/)).toBeVisible();
+  await controls.getByRole('button', { name: 'Select AMS slot 1' }).click();
+  await controls.getByRole('button', { name: 'Read RFID' }).click();
+  await controls.getByText('AMS settings').click();
+  await controls.getByLabel('Automatic refill').click();
+  await controls.getByLabel('Read RFID at startup').click();
+  await controls.getByText('Print options', { exact: true }).click();
+  await expect(controls.getByText('First layer inspection')).toHaveCount(0);
+  await controls.getByLabel('Spaghetti detection sensitivity').selectOption('high');
+  await controls.getByText('Flow dynamics calibration history').click();
+  await expect(controls.getByText('0.018')).toBeVisible();
+  await controls.getByRole('button', { name: 'Read from printer' }).click();
+  await expect
+    .poll(() => calls.slice(4))
+    .toEqual([
+      { action: 'rfid', revision: 4, value: 0 },
+      { action: 'refill', revision: 4, value: 0 },
+      { action: 'power_on_flag', revision: 4, value: 1 },
+      { action: 'inspection', revision: 4, value: 1, module: 'spaghetti_detector', sensitivity: 'high' },
+      { action: 'history', revision: 4 },
+    ]);
+  expect(await controls.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
   await page.route('**/api/v1/bambu/printers/printer-2/command', (r) =>
     r.fulfill({ status: 409, json: { message: 'Printer busy' } }),
   );

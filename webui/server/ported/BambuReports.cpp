@@ -1,3 +1,7 @@
+// Ported from src/slic3r/GUI/DeviceCore/DevCalib.cpp
+// Ported from src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp
+// Ported from src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp
+// Ported from src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp
 // Ported from src/slic3r/GUI/DeviceCore/DevHMS.cpp
 // Ported from src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp
 // Ported from src/slic3r/GUI/DeviceManager.cpp
@@ -5,6 +9,7 @@
 
 #include <charconv>
 #include <cstdio>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <system_error>
@@ -153,6 +158,119 @@ static json health_messages(const json& items)
     return alerts;
 }
 
+// Keep measurements separate from the tray identity used during print review.
+static double measurement(const json& value)
+{
+    if (value.is_number()) return value.get<double>();
+    if (!value.is_string()) return -1;
+    const auto& text = value.get_ref<const std::string&>();
+    const auto end = text.data() + text.size();
+    double number;
+    const auto result = std::from_chars(text.data(), end, number);
+    return result.ec == std::errc{} && result.ptr == end && std::isfinite(number) ? number : -1;
+}
+
+static void ams_status(const json& ams, json& patch)
+{
+    for (const auto key : {"insert_flag", "power_on_flag", "calibrate_remain_flag"})
+        if (ams.contains(key) && ams.at(key).is_boolean()) patch[key] = ams.at(key);
+    if (ams.contains("tray_now")) {
+        const auto slot = integer(ams.at("tray_now"));
+        if (slot >= 0 && slot <= 255) patch["active_tray"] = slot;
+    }
+    if (!ams.contains("ams") || !ams.at("ams").is_array()) return;
+    auto& units = patch["ams_units"] = json::array();
+    for (const auto& unit : ams.at("ams")) {
+        if (!unit.contains("id")) continue;
+        const auto id = integer(unit.at("id"));
+        if (id < 0 || id >= 254 || units.size() >= 32) continue;
+        json row{{"id", id}};
+        for (const auto key : {"humidity", "humidity_raw", "temp"}) {
+            if (!unit.contains(key)) continue;
+            const auto v = measurement(unit.at(key));
+            if (v >= 0 && v <= 100) row[key] = v;
+        }
+        units.push_back(row);
+    }
+}
+
+// MachineObject::parse_status and DevPrintOptions accept both packed and legacy reports.
+static void inspection_status(const json& camera, json& patch)
+{
+    for (const auto key : {"first_layer_inspector", "buildplate_marker_detector", "printing_monitor", "spaghetti_detector"})
+        if (camera.contains(key) && camera.at(key).is_boolean()) patch[key] = camera.at(key);
+    if (camera.contains("halt_print_sensitivity")) {
+        const auto& level = camera.at("halt_print_sensitivity");
+        if (level == "low" || level == "medium" || level == "high" || level == "never_halt")
+            patch[camera.contains("printing_monitor") ? "printing_monitor_level" : "spaghetti_detector_level"] = level;
+    }
+    if (!camera.contains("cfg")) return;
+    const auto cfg = integer(camera.at("cfg"));
+    if (cfg < 0) return;
+    int bit = 7;
+    for (const auto key : {"spaghetti_detector", "pileup_detector", "clump_detector", "airprint_detector"}) {
+        patch[key] = ((cfg >> bit) & 1) != 0;
+        const auto level = (cfg >> (bit + 1)) & 3;
+        if (level < 3) patch[std::string(key) + "_level"] = level == 0 ? "low" : level == 1 ? "medium" : "high";
+        bit += 3;
+    }
+}
+
+static void calibration_history(const json& reply, json& patch)
+{
+    if (!reply.contains("filaments") || !reply.at("filaments").is_array()) return;
+    auto& rows = patch["calibrations"] = json::array();
+    for (const auto& f : reply.at("filaments")) {
+        if (!f.contains("k_value") || rows.size() >= 256) continue;
+        const auto k = measurement(f.at("k_value"));
+        if (k < 0 || k > 10) continue;
+        json row{{"k", k}};
+        for (const auto key : {"name", "filament_id"})
+            if (f.contains(key) && f.at(key).is_string() && f.at(key).get_ref<const std::string&>().size() <= 100)
+                row[key] = f.at(key);
+        if (f.contains("nozzle_diameter")) {
+            const auto diameter = measurement(f.at("nozzle_diameter"));
+            if (diameter > 0 && diameter <= 2) row["diameter"] = diameter;
+        }
+        rows.push_back(row);
+    }
+}
+
+// DevExtruderSystem::ParseV2_0 packs the active tool and its AMS route separately.
+static void extruder_status(const json& extruder, json& patch)
+{
+    if (!extruder.contains("state")) return;
+    const auto flags = integer(extruder.at("state"));
+    const int count = flags & 15;
+    if (flags < 0 || count == 0) return;
+    const int active = (flags >> 4) & 15;
+    patch["extruder_count"] = count;
+    patch["active_extruder"] = active < count ? active : -1;
+    // Do not reuse the previous tool's heat reading to authorize extrusion.
+    if (count > 1) patch["active_tool_hot"] = false;
+    if (!extruder.contains("info") || !extruder.at("info").is_array()) return;
+    for (const auto& tool : extruder.at("info")) {
+        if (!tool.contains("id") || integer(tool.at("id")) != active || active >= count) continue;
+        if (tool.contains("snow")) {
+            const auto route = integer(tool.at("snow"));
+            const auto unit = (route >> 8) & 255;
+            const auto tray = route & 255;
+            if (route >= 0)
+                patch["active_tray"] = unit < 16 && tray < 4 ? unit * 4 + tray : unit >= 128 ? unit : 255;
+        }
+        if (tool.contains("temp")) {
+            const auto temperatures = integer(tool.at("temp"));
+            const auto actual = temperatures & 65535;
+            const auto target = (temperatures >> 16) & 65535;
+            if (temperatures >= 0 && actual <= 500 && target <= 500) {
+                if (count > 1) patch["active_tool_hot"] = actual >= 180;
+                patch["nozzle_temper"] = actual;
+                patch["nozzle_target_temper"] = target;
+            }
+        }
+    }
+}
+
 json bambu_status_patch(const json& report, AmsInventory* inventory)
 {
     json patch = json::object();
@@ -170,8 +288,28 @@ json bambu_status_patch(const json& report, AmsInventory* inventory)
         }
     }
     const auto it = report.find("print");
+    if (it != report.end() && it->is_object() && it->contains("command") && it->at("command") == "extrusion_cali_get")
+        calibration_history(*it, patch);
     if (it == report.end() || !it->is_object() || !it->contains("command") || it->at("command") != "push_status")
         return patch;
+    if (it->contains("home_flag")) {
+        const auto flags = integer(it->at("home_flag"));
+        if (flags >= 0) patch["auto_refill"] = (flags & (1 << 10)) != 0;
+    }
+    if (it->contains("cfg") && it->at("cfg").is_string()) {
+        const auto& text = it->at("cfg").get_ref<const std::string&>();
+        uint64_t bits;
+        const auto end = text.data() + text.size();
+        const auto result = std::from_chars(text.data(), end, bits, 16);
+        if (result.ec == std::errc{} && result.ptr == end) {
+            patch["auto_refill"] = (bits & (1 << 18)) != 0;
+            patch["calibrate_remain_flag"] = (bits & (1 << 17)) != 0;
+            patch["first_layer_inspector"] = (bits & (1 << 12)) != 0;
+            patch["printing_monitor"] = (bits & (1 << 15)) != 0;
+            const char* levels[] = {"never_halt", "low", "medium", "high"};
+            patch["printing_monitor_level"] = levels[(bits >> 13) & 3];
+        }
+    }
     for (const auto& entry : it->items()) {
         const auto& key = entry.key();
         const auto& value = entry.value();
@@ -181,6 +319,7 @@ json bambu_status_patch(const json& report, AmsInventory* inventory)
             patch["remote_dry"] = flags.size() >= 2 &&
                 std::string("2367abefABEF").find(flags[flags.size() - 2]) != std::string::npos;
         } else if (key == "ams" && value.is_object()) {
+            ams_status(value, patch);
             AmsInventory local;
             update_ams(value, inventory ? *inventory : local, patch);
             if (!value.contains("ams") || !value.at("ams").is_array())
@@ -201,6 +340,10 @@ json bambu_status_patch(const json& report, AmsInventory* inventory)
             }
             patch["dryers"] = dryers;
         }
+        else if (key == "xcam" && value.is_object())
+            inspection_status(value, patch);
+        else if (key == "spd_lvl" && integer(value) >= 1 && integer(value) <= 4)
+            patch["speed_mode"] = integer(value) - 1;
         else if (key == "hms" && value.is_array())
             patch["hms"] = health_messages(value);
         else if (key == "job_attr" && value.is_number_integer())
@@ -241,6 +384,8 @@ json bambu_status_patch(const json& report, AmsInventory* inventory)
             }
         }
     }
+    if (it->contains("device") && it->at("device").contains("extruder"))
+        extruder_status(it->at("device").at("extruder"), patch);
     return patch;
 }
 

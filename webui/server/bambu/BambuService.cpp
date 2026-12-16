@@ -284,7 +284,12 @@ void BambuService::enable_controls(bool camera)
         const auto range = print.value(key, json::array());
         return range.is_array() && range.size() == 2 && range[1].is_number() ? range[1].get<int>() : 0;
     };
-    m_device["controls"] = {{"camera", camera && print.contains("ipcam")}, {"bed", limit("bed_temp_range")},
+    m_device["controls"] = {{"ai", print.value("support_ai_monitoring", false)},
+        {"first_layer", print.value("support_first_layer_inspect", false)},
+        {"marker", print.value("support_build_plate_marker_detect", false)},
+        {"backup", print.value("support_filament_backup", false)},
+        {"history", print.value("support_flow_calibration", false) || print.value("support_extrusion_cali", false)},
+        {"camera", camera && print.contains("ipcam")}, {"bed", limit("bed_temp_range")},
         {"nozzle", limit("nozzle_temp_range")}, {"aux", print.value("support_aux_fan", false)},
         {"exhaust", print.value("support_chamber_fan", false)}, {"core_xy", profile.value("printer_arch", "") == "core_xy"},
         {"chamber", print.value("support_chamber_temp_edit", false) ? limit("support_chamber_temp_edit_range") : 0}};

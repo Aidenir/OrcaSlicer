@@ -1,3 +1,4 @@
+import { BambuSettings } from './BambuSettings';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { usePresets } from '../api/presets';
 import { api, unwrap } from '../api/client';
@@ -6,7 +7,8 @@ import { Icon } from '../ui/Icon';
 import { useT } from '../i18n/store';
 import type { Devices } from './state';
 
-type Action = operations['controlPrinter']['requestBody']['content']['application/json']['action'];
+type Command = operations['controlPrinter']['requestBody']['content']['application/json'];
+type Action = Command['action'];
 type Device = Devices[number];
 
 function Camera({ id }: { id: string }) {
@@ -97,7 +99,7 @@ export function DeviceControls({
   device: Device;
   refresh: () => void;
   children: ReactNode;
-  filament: ReactNode;
+  filament: (selected: string, select: (slot: string) => void) => ReactNode;
 }) {
   const { t } = useT();
   const [busy, setBusy] = useState(false);
@@ -121,7 +123,7 @@ export function DeviceControls({
     action: Action,
     value?: number,
     confirmation?: string,
-    tray?: { preset: string; color: string },
+    options?: Pick<Command, 'module' | 'sensitivity' | 'preset' | 'color'>,
   ) => {
     if (!online || busy || (confirmation && !window.confirm(confirmation))) return;
     setBusy(true);
@@ -130,7 +132,7 @@ export function DeviceControls({
       await unwrap(
         api.POST('/api/v1/bambu/printers/{id}/command', {
           params: { path: { id } },
-          body: { action, revision, value, ...tray },
+          body: { action, revision, value, ...options },
         }),
       );
     } catch (e) {
@@ -206,7 +208,7 @@ export function DeviceControls({
                 ).map((label, index) => (
                   <button
                     key={index}
-                    aria-pressed={cc ? state.speed_mode === index : undefined}
+                    aria-pressed={!moon ? state.speed_mode === index : undefined}
                     onClick={() => void send('speed', index + 1)}
                   >
                     {label}
@@ -216,11 +218,21 @@ export function DeviceControls({
             )}
             {!cc && (
               <div className="control-row">
-                <strong>{t('Extruder')}</strong>
+                <strong>
+                  {t('Extruder')}{' '}
+                  {(state.extruder_count ?? 1) > 1 &&
+                    state.active_extruder !== undefined &&
+                    state.active_extruder >= 0 &&
+                    state.active_extruder + 1}
+                </strong>
                 {(['extrude', 'retract'] as const).map((action) => (
                   <button
                     key={action}
-                    disabled={!idle || (state.nozzle_temper ?? 0) < 180}
+                    disabled={
+                      !idle ||
+                      (state.nozzle_temper ?? 0) < 180 ||
+                      ((state.extruder_count ?? 1) > 1 && !state.active_tool_hot)
+                    }
                     onClick={() =>
                       void send(action, undefined, t('Move 10 mm of filament through the hot nozzle?'))
                     }
@@ -377,7 +389,7 @@ export function DeviceControls({
           </fieldset>
         </section>
         <div id="printer-filament">
-          {!cc && !moon && filament}
+          {!cc && !moon && filament(slot, setSlot)}
           {cc && state.canvas && (
             <section>
               <strong>Canvas</strong>
@@ -452,10 +464,11 @@ export function DeviceControls({
                 >
                   <option value="">{t('Select a slot')}</option>
                   {slots
-                    .filter((s) => s.slot < 64)
+                    .filter((s) => s.slot < 64 || (s.slot >= 512 && s.slot < 544 && s.slot % 4 === 0))
                     .map((s) => (
                       <option key={s.slot} value={s.slot}>
-                        {cc ? 'Canvas' : 'AMS'} {Math.floor(s.slot / 4) + 1} · {(s.slot % 4) + 1} · {s.type}
+                        {cc ? 'Canvas' : s.slot >= 512 ? 'AMS HT' : 'AMS'}{' '}
+                        {Math.floor(s.slot / 4) + (s.slot >= 512 ? -127 : 1)} · {(s.slot % 4) + 1} · {s.type}
                       </option>
                     ))}
                 </select>
@@ -470,6 +483,9 @@ export function DeviceControls({
                 <button
                   disabled={
                     !selected ||
+                    (!cc &&
+                      state.active_tray !== undefined &&
+                      state.active_tray !== (selected.slot >= 512 ? selected.slot / 4 : selected.slot)) ||
                     (cc &&
                       !state.canvas?.some(
                         (row) => row.unit * 4 + row.tray === selected.slot && (row.active || row.loaded),
@@ -481,6 +497,11 @@ export function DeviceControls({
                 >
                   {t('Unload')}
                 </button>
+                {!cc && !moon && (
+                  <button disabled={!selected} onClick={() => void send('rfid', Number(slot))}>
+                    {t('Read RFID')}
+                  </button>
+                )}
               </div>
             )}
             {selected && (
@@ -528,6 +549,7 @@ export function DeviceControls({
               </details>
             )}
           </fieldset>
+          {!cc && !moon && <BambuSettings device={device} busy={busy} idle={idle} send={send} />}
         </div>
         {error && <p role="alert">{error}</p>}
       </div>

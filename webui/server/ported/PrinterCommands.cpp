@@ -1,3 +1,4 @@
+// Ported from src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp
 #include "bambu/Moonraker.hpp"
 // Ported from src/slic3r/Utils/IPrinterAgent.hpp
 // Ported from src/slic3r/Utils/BBLPrinterAgent.cpp
@@ -151,13 +152,20 @@ json command(const json& device, const json& body, PresetService& presets)
         msg.update({{"command", action}, {"param", ""}});
     } else {
         const auto value = body.value("value", json(nullptr));
-        const bool has_value = value.is_number_integer() && value >= -10 && value <= 500;
+        const bool has_value = value.is_number_integer() && value >= -10 &&
+            (value <= 500 || ((action == "load" || action == "unload" || action == "tray" || action == "rfid") && value <= 543));
         const int n = has_value ? value.get<int>() : -1;
         auto gcode = [&](const std::string& line) {
             msg["command"] = "gcode_line";
             msg["param"] = line + "\n";
         };
         auto script = [](const std::string& code) { return "/printer/gcode/script?script=" + code; };
+        auto active_tool = [&]() {
+            const int tool = state.value("active_extruder", 0);
+            require(tool >= 0 && tool < state.value("extruder_count", 1));
+            return tool;
+        };
+        const bool multiple = state.value("extruder_count", 1) > 1;
         if (action == "speed") {
             require(running && n >= 1 && n <= 4);
             if (cc) return method(1031, {{"mode", n - 1}});
@@ -166,8 +174,55 @@ json command(const json& device, const json& body, PresetService& presets)
             return {{"print", msg}};
         }
         if (action == "refill") {
-            require(cc && state.contains("auto_refill") && (n == 0 || n == 1));
-            return method(2004, {{"auto_refill", n == 1}});
+            require(state.contains("auto_refill") && (n == 0 || n == 1));
+            if (cc) return method(2004, {{"auto_refill", n == 1}});
+            require(!moon && controls.value("backup", false));
+            msg.update({{"command", "print_option"}, {"auto_switch_filament", n == 1}});
+            return {{"print", msg}};
+        }
+        if (!cc && !moon && action == "firmware") {
+            msg["command"] = "get_version";
+            return {{"info", msg}};
+        }
+        if (!cc && !moon && action == "history") {
+            require(controls.value("history", false) && state.contains("nozzle_diameter"));
+            const auto diameter = state.at("nozzle_diameter").get<double>();
+            const auto tenths = static_cast<int>(diameter * 10 + 0.5);
+            require(tenths == 2 || tenths == 4 || tenths == 6 || tenths == 8);
+            if (multiple) msg["extruder_id"] = active_tool();
+            msg.update({{"command", "extrusion_cali_get"}, {"filament_id", ""},
+                        {"nozzle_diameter", "0." + std::to_string(tenths)}});
+            return {{"print", msg}};
+        }
+        if (!cc && !moon && (action == "insert_flag" || action == "power_on_flag" || action == "calibrate_remain_flag")) {
+            require(idle(state) && (n == 0 || n == 1));
+            // The firmware writes all three switches together. Never default an unreported sibling.
+            auto setting = [&](const char* key) {
+                require(state.contains(key) && state.at(key).is_boolean());
+                return action == key ? n == 1 : state.at(key).get<bool>();
+            };
+            msg.update({{"command", "ams_user_setting"}, {"ams_id", -1},
+                        {"startup_read_option", setting("power_on_flag")}, {"tray_read_option", setting("insert_flag")},
+                        {"calibrate_remain_flag", setting("calibrate_remain_flag")}});
+            return {{"print", msg}};
+        }
+        if (!cc && !moon && action == "inspection") {
+            const auto key = body.at("module").get<std::string>();
+            const bool ai = key == "printing_monitor" || key == "spaghetti_detector" || key == "pileup_detector" ||
+                            key == "clump_detector" || key == "airprint_detector";
+            require((ai && controls.value("ai", false)) ||
+                    (key == "first_layer_inspector" && controls.value("first_layer", false)) ||
+                    (key == "buildplate_marker_detector" && controls.value("marker", false)));
+            require(state.contains(key) && state.at(key).is_boolean() && (n == 0 || n == 1));
+            msg.update({{"command", "xcam_control_set"}, {"module_name", key}, {"control", n == 1},
+                        {"enable", n == 1}, {"print_halt", true}});
+            if (ai) {
+                const auto level = body.value("sensitivity", state.value(key + "_level", ""));
+                require(level.empty() || level == "low" || level == "medium" || level == "high" ||
+                        (key == "printing_monitor" && level == "never_halt"));
+                if (!level.empty()) msg["halt_print_sensitivity"] = level;
+            }
+            return {{"xcam", msg}};
         }
         if (action == "lamp") {
             require(!moon);
@@ -208,7 +263,9 @@ json command(const json& device, const json& body, PresetService& presets)
             require(limit > 0 && n >= 0 && n <= limit && (n == 0 || idle(state) || running || status == "PAUSE"));
             if (cc) return method(1028, {{action == "bed" ? "heater_bed" : action == "nozzle" ? "extruder" : "box", n}});
             if (moon) return script((action == "bed" ? "M140%20S" : "M104%20S") + std::to_string(n));
-            if (action == "chamber")
+            if (action == "nozzle" && multiple)
+                msg.update({{"command", "set_nozzle_temp"}, {"extruder_index", active_tool()}, {"target_temp", n}});
+            else if (action == "chamber")
                 msg.update({{"command", "set_ctt"}, {"ctt_val", n}});
             else
                 gcode((action == "bed" ? "M140 S" : "M104 S") + std::to_string(n));
@@ -242,12 +299,12 @@ json command(const json& device, const json& body, PresetService& presets)
             }
 
             if (action == "extrude" || action == "retract") {
-                require(state.value("nozzle_temper", 0.0) >= 180);
+                require(state.value("nozzle_temper", 0.0) >= 180 && (!multiple || state.value("active_tool_hot", false)));
                 const int length = action == "extrude" ? 10 : -10;
                 if (moon)
                     return script("SAVE_GCODE_STATE%20NAME=orca_feed%0AM83%0AG1%20E" +
                         std::to_string(length) + "%20F300%0ARESTORE_GCODE_STATE%20NAME=orca_feed");
-                msg.update({{"command", "set_extrusion_length"}, {"extruder_index", 0}, {"length", length}});
+                msg.update({{"command", "set_extrusion_length"}, {"extruder_index", active_tool()}, {"length", length}});
                 return {{"print", msg}};
             }
             if (moon) {
@@ -266,12 +323,18 @@ json command(const json& device, const json& body, PresetService& presets)
                       std::to_string(step) + " F600\nM1002 pop_ref_mode\nM211 R");
             } else {
                 const bool load = action == "load";
-                require(load || action == "unload" || action == "tray");
+                require(load || action == "unload" || action == "tray" || action == "rfid");
                 bool found = false;
                 for (const auto& slot : state.at("slots"))
                     if (slot.at("slot") == n)
                         found = true;
-                require(found && n >= 0 && n < 64);
+                require(found && n >= 0 && (n < 64 || (n >= 512 && n < 544 && n % 4 == 0)));
+                if (action == "rfid") {
+                    msg.update({{"command", "ams_get_rfid"}, {"ams_id", n / 4}, {"slot_id", n % 4}});
+                    return {{"print", msg}};
+                }
+                if (action == "unload" && state.contains("active_tray"))
+                    require(state.at("active_tray") == (n >= 512 ? n / 4 : n));
                 if (action == "tray") {
                     const auto color = body.at("color").get<std::string>();
                     require(color.size() == 7 && color[0] == '#' && color.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos);
@@ -287,8 +350,9 @@ json command(const json& device, const json& body, PresetService& presets)
                     }
                     throw std::invalid_argument("Choose a filament with AMS settings.");
                 }
+                if (multiple) msg["extruder_id"] = active_tool();
                 msg.update({{"command", "ams_change_filament"}, {"ams_id", n / 4}, {"slot_id", load ? n % 4 : 255},
-                            {"target", load ? n : 255}, {"curr_temp", 210}, {"tar_temp", 210}});
+                            {"target", load ? (n >= 512 ? n / 4 : n) : 255}, {"curr_temp", 210}, {"tar_temp", 210}});
             }
         }
     }
