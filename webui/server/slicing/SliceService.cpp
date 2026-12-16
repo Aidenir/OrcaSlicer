@@ -1,3 +1,4 @@
+#include "libslic3r/Exception.hpp"
 #include "project/Calibration.hpp"
 #include "SliceService.hpp"
 #include "bambu/Storage.hpp"
@@ -307,6 +308,8 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
             print->process();
             ctx.throw_if_cancelled();
             result->gcode_path = print->export_gcode(result->gcode_path, &processed, thumbnails);
+        } catch (const SlicingErrors& errors) {
+            throw std::runtime_error(print->slicing_errors_message(errors));
         } catch (const CanceledException&) {
             throw JobCancelled();
         }

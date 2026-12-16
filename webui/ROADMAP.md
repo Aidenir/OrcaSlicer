@@ -237,7 +237,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 |---|---|---|---|
 | **M1-1** | ✅ Done | Preset service: load `PresetBundle` from resources + datadir, list/select printer/filament/process, compatibility filtering, apply selected to a `DynamicPrintConfig`. Reference: CLI `load_settings` paths and `PresetBundle`. | REST endpoints; tests against bundled profiles. |
 | **M1-2** | ✅ Done. Two-plate desktop 3MF import verified in M2-8. | Project service: create/import (STL/3MF/OBJ/STEP via `Model::read_from_file` / `bbs_3mf`), plate data, revisioned scene graph, mesh blobs by content hash. Reference: CLI 3MF + plate handling. | Import a desktop-made multi-plate 3MF and list plates/objects identical to desktop. |
-| **M1-3** | 🟡 Partial. Slicing and export work. Ten automated CLI comparisons flag G-code and timing differences between Web 2.6.0-dev and desktop 2.5.3. Repeat with matching versions. | Slicing service: per-plate `Print` (FFF), background job on TBB with cancel, progress → WS, `validate()` warnings, G-code export incl. `GCodeProcessor` post-processing. Port the export/post-process steps of `BackgroundSlicingProcess` (bucket B). | **Golden test**: server G-code == CLI G-code for 10 fixture projects. |
+| **M1-3** | ✅ Done. All ten 2.6.0-dev CLI comparisons match executable G-code, time and filament. Packaging differences remain under M5-5. | Slicing service: per-plate `Print` (FFF), background job on TBB with cancel, progress → WS, `validate()` warnings, G-code export incl. `GCodeProcessor` post-processing. Port the export/post-process steps of `BackgroundSlicingProcess` (bucket B). | **Golden test**: server G-code == CLI G-code for 10 fixture projects. |
 | **M1-4** | ✅ Done. Job list refresh preserves concurrent progress events. | WebSocket event bus + job registry (progress, cancel, errors). | Client can watch and cancel a slice. |
 | **M1-5** | ✅ Done | Client: minimal shell — top bar, sidebar with three preset combos, file drop, "Slice plate", progress bar, download G-code. | End-to-end Playwright test. |
 | **M1-6** | 🟡 Partial. Docker image and run instructions available. Add a Compose example. | Docker image (multi-stage) + `docker compose` example with a volume for the datadir. | `docker run` → working UI on `:8080`. |
@@ -324,15 +324,15 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 
 | WP | Status | Task | Core reused |
 |---|---|---|---|
-| **M8-1** | ✅ Done. Axis-aligned planes, pins and loose dowels. | Cut tool (planar + dowels/connectors) | `CutUtils` |
+| **M8-1** | ✅ Done. Axis-aligned and tilted planes, pins and loose dowels. | Cut tool (planar + dowels/connectors) | `CutUtils` |
 | **M8-2** | ✅ Done | Painting: support/seam/fuzzy-skin/MMU brush & fill — client paints on a local copy of the triangle selector state, server applies strokes | `TriangleSelector`, `MultiMaterialSegmentation` (consider compiling `TriangleSelector` to WASM for brush latency) |
-| **M8-3** | ✅ Done. Planar faces. | Text / SVG emboss | `Emboss`, `EmbossShape`, `TextConfiguration` |
+| **M8-3** | ✅ Done. Flat extrusion and curved surface projection, verified by slicing embossed text on a sphere. | Text / SVG emboss | `Emboss`, `EmbossShape`, `TextConfiguration` |
 | **M8-4** | ✅ Done | Measure | `Measure` |
 | **M8-5** | ✅ Done | Simplify, mesh repair, boolean | libslic3r mesh ops |
 | **M8-6** | ✅ Done | Brim ears, variable layer height, support/seam previews | libslic3r |
 | **M8-7** | ✅ Done. Flow, pressure advance, temperature and retraction. | Calibration menus (flow, PA, temp towers…) | port of `CalibUtils` generation (bucket B) |
-| **M8-8** | 🟡 Partial. Two-part bounding box alignment, offset, undo and slicing verified. Arbitrary face mating remains. | Assembly | AdvancedEdit |
-| **M8-9** | 🟡 Partial. Whole-part height map, undo and slicing verified. Layer editing and interactive preview remain. | Texture displacement | TextureDisplacement |
+| **M8-8** | ✅ Done. Align bounding boxes or mate two picked contacts with opposing face normals and an optional gap. | Assembly | AdvancedEdit |
+| **M8-9** | 🟡 Partial. Live displacement preview matches the applied mesh. Undo and slicing verified. Independent layer editing remains. | Texture displacement | TextureDisplacement |
 
 ### Desktop parity review
 
@@ -353,7 +353,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | **M9-1** | 🟡 Partial. Printer credentials stay on the server. Web access still lacks authentication. | Access: one password or token for the single user, secure cookie, CSRF and origin checks; HTTPS through a reverse proxy documented. Printer access codes and plugin tokens never reach the client. |
 | **M9-2** | ✅ Done. Browser tests cover viewport-aligned tabs with expanded and collapsed sidebars, recent projects, rename, close, reopen and local recovery. Release tests verify automatic server saves, recovery after process termination and independent slicing with different project settings. | Multi-project tabs, recent projects, autosave/recovery (desktop "restore unsaved project" behaviour). |
 | **M9-3** | 🟡 Partial. Themes and locale switching work. Verify translation coverage and accessibility. | Dark mode, all languages, accessibility pass. |
-| **M9-4** | 🟡 Partial. Standalone app manifest, install flow and offline retry page implemented. Verify installation on physical devices and complete large-scene performance work. | Performance: large models (decimated display meshes), many objects, low-end hardware; PWA install. |
+| **M9-4** | 🟡 Partial. Standalone app manifest, install flow and offline retry page implemented. Large meshes decode in workers. Compact indices, shared geometry with idle eviction and selection updates reduce rendering work. Verify on physical devices. | Performance: large models (decimated display meshes), many objects, low-end hardware; PWA install. |
 | **M9-5** | 🟡 Partial. Docker image available. Add NAS templates. | Packaging: Docker (amd64 first, since the Bambu plugin decides the architecture; arm64 if and when it works), Unraid/TrueNAS templates. |
 | **M9-6** | 🟡 Partial. Build and usage guides in [README.md](README.md). Add the HLSD design document. | Docs: `docs/HLSD/web-ui.md` describing the design as it stands (per AGENTS.md), user guide. |
 | **M9-7** *(later)* | ⬜ Open | Python plugins in the server (the Pages capability maps naturally to web). |

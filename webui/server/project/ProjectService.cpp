@@ -1639,6 +1639,29 @@ void ProjectService::add_routes(HttpServer& server)
         return HttpResponse::json(200, faces->dump());
     });
 
+    // A scratch object gives exactly the same texture as Apply without modifying the project or undo stack.
+    server.route("POST", "/api/v1/projects/{id}/texture-preview", [this](const HttpRequest& req) {
+        auto body = json::parse(req.body, nullptr, false);
+        const auto project = find(req.params.at("id"));
+        if (!project || !body.is_object() || body["action"] != "displace" || !body["object"].is_number_unsigned() ||
+            !body["volume"].is_number_unsigned())
+            return HttpResponse::error(400, "bad_request", "Select a part to preview.");
+        Model scratch;
+        {
+            std::lock_guard lock(project->mutex);
+            const auto object = body["object"].get<size_t>();
+            if (body["revision"] != project->revision || object >= project->model.objects.size())
+                return HttpResponse::error(409, "revision", "The model changed. Reopen the texture tool.");
+            scratch.add_object(*project->model.objects[object]);
+        }
+        body["object"] = 0;
+        std::string error;
+        if (advanced_edit(AdvancedEdit{body}, scratch, DynamicPrintConfig{}, 1, error) != OpResult::Changed)
+            return HttpResponse::error(422, "op_refused", error);
+        const auto bytes = encode_mesh(scratch.objects.front()->volumes.at(body["volume"].get<size_t>())->mesh().its);
+        return HttpResponse{200, "application/octet-stream", std::string(bytes.begin(), bytes.end()), {}};
+    });
+
     // One operation on the project's objects (ProjectOps.hpp); the reply is the project after it.
     server.route("POST", "/api/v1/projects/{id}/ops", [this, scene_response](const HttpRequest& req) {
         const json  body = json::parse(req.body, nullptr, false);

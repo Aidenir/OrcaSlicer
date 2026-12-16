@@ -1,4 +1,6 @@
 import * as T from 'three';
+import type { cutFrame } from './cutFrame';
+import { decodeMesh } from './meshBlob';
 import { paintOverlay, type PaintPatch } from './paintOverlay';
 import type { SceneView } from './sceneView';
 import type { ModelObject } from '../api/projects';
@@ -11,7 +13,7 @@ export type Preview = {
   markers: T.Vector3[];
   plane?: number;
   movePlane?: (height: number) => void;
-  axis: number;
+  frame: ReturnType<typeof cutFrame>;
   radii: number[];
   snap: boolean;
   connect: boolean;
@@ -77,7 +79,7 @@ export async function editScene(
   onPick: (hit: Hit, select: (radius: number, fill: boolean) => number[]) => void,
 ) {
   const part = model.volumes[volume]!;
-  const source = await geometry(part.mesh);
+  const source = await geometry(part.mesh, signal);
   if (signal.aborted) return;
   const g = source.toNonIndexed();
   const world = new T.Matrix4()
@@ -94,6 +96,26 @@ export async function editScene(
   g.setAttribute('color', colors);
   const material = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.72 });
   const mesh = new T.Mesh(g, material);
+  const displaced = new T.Mesh(
+    new T.BufferGeometry(),
+    new T.MeshPhongMaterial({ color: colorHex, flatShading: true, side: T.DoubleSide }),
+  );
+  displaced.matrixAutoUpdate = false;
+  displaced.matrix.copy(world);
+  displaced.visible = false;
+  scene.add(displaced);
+  function texture(buffer?: ArrayBuffer) {
+    displaced.geometry.dispose();
+    displaced.geometry = new T.BufferGeometry();
+    if (buffer) {
+      const data = decodeMesh(buffer);
+      displaced.geometry.setAttribute('position', new T.BufferAttribute(data.positions, 3));
+      displaced.geometry.setIndex(new T.BufferAttribute(data.indices, 1));
+    }
+    displaced.visible = !!buffer;
+    mesh.visible = !buffer;
+    render();
+  }
   const overlay = paintOverlay(scene, g, world);
   scene.add(mesh);
   const cut = { axis: { value: new T.Vector3() }, offset: { value: 0 }, active: { value: false } };
@@ -164,6 +186,8 @@ export async function editScene(
   // Claim only presses that hit the model. The same orbit, pan and zoom controls
   // remain available around the part throughout the edit.
   let pointer: number | undefined;
+  let span = 0,
+    minimum = 0;
   let movePlane: Preview['movePlane'];
   let drag: ((e: PointerEvent) => void) | undefined;
   // Project one millimetre of travel along the active cut axis onto the screen.
@@ -175,8 +199,7 @@ export async function editScene(
       ((to.x - from.x) * canvas.clientWidth) / 2,
       ((from.y - to.y) * canvas.clientHeight) / 2,
     );
-    const span = bounds.getSize(new T.Vector3()).dot(cut.axis.value);
-    const initial = cut.offset.value - bounds.min.dot(cut.axis.value);
+    const initial = cut.offset.value - minimum;
     if (direction.length() < 0.5) direction.set(0, -canvas.clientHeight / Math.max(1, span));
     return (event: PointerEvent) => {
       const delta = new T.Vector2(event.clientX - start.clientX, event.clientY - start.clientY);
@@ -212,6 +235,8 @@ export async function editScene(
     { signal },
   );
   signal.addEventListener('abort', () => {
+    displaced.geometry.dispose();
+    displaced.material.dispose();
     overlay.dispose();
 
     for (const item of [
@@ -246,12 +271,13 @@ export async function editScene(
     colors.needsUpdate = true;
     plane.visible = state.plane !== undefined;
     cut.active.value = plane.visible;
-    cut.axis.value.set(0, 0, 0).setComponent(state.axis, 1);
-    cut.offset.value = bounds.min.getComponent(state.axis) + (state.plane ?? 0);
-    plane.position
-      .copy(center)
-      .setComponent(state.axis, bounds.min.getComponent(state.axis) + (state.plane ?? 0));
-    plane.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), new T.Vector3().setComponent(state.axis, 1));
+    const { normal, min } = state.frame;
+    span = state.frame.span;
+    minimum = min;
+    cut.axis.value.copy(normal);
+    cut.offset.value = min + (state.plane ?? 0);
+    plane.position.copy(center).addScaledVector(normal, cut.offset.value - center.dot(normal));
+    plane.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), normal);
     dots.clear();
     for (const [i, p] of state.markers.entries()) {
       const radius = state.radii[i];
@@ -271,5 +297,5 @@ export async function editScene(
     }
     render();
   }
-  return { bounds, faces: colors.count / 3, preview };
+  return { bounds, faces: colors.count / 3, preview, texture };
 }

@@ -1534,6 +1534,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/texture-preview:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: texturePreview
+      summary: Displace a scratch copy of a part and return its mesh in local coordinates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdvancedEditOp" }
+      responses:
+        "200":
+          description: Mesh in OMSH format
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "409":
+          description: Project changed
+        "422":
+          description: Invalid displacement
   /api/v1/projects/{id}/objects/{object}/faces:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -3004,6 +3025,11 @@ components:
           items: {type: integer, minimum: 0, maximum: 255}
         height: { type: number }
         axis: { type: integer, minimum: 0, maximum: 2 }
+        surface: {type: boolean}
+        fixed_face: {type: integer, minimum: 0}
+        fixed_point: {type: array, items: {type: number}}
+        tilt: {type: number, minimum: -90, maximum: 90}
+        azimuth: {type: number, minimum: -180, maximum: 180}
         pins:
           type: array
           items:

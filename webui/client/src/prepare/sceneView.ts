@@ -202,7 +202,11 @@ export class SceneView {
     this.showTooltip();
     this.cancelPreview();
   }
+  private meshes = new AbortController();
   private generation = 0;
+  private sourceObjects?: readonly ModelObject[];
+  private sourceColors?: readonly string[];
+  private sourceRevision?: number;
   private readonly outline = new SelectionOutline();
   private selected = false;
   private editing?: { object: number; volume: number; isolate: boolean };
@@ -368,6 +372,8 @@ export class SceneView {
   }
 
   dispose(): void {
+    this.meshes.abort();
+    ++this.generation;
     cancelAnimationFrame(this.frame);
     this.cancelLongPress();
     this.transform.dispose();
@@ -420,7 +426,33 @@ export class SceneView {
     objects: readonly ModelObject[],
     colors: readonly string[],
     selected: ReadonlySet<number>,
+    revision?: number,
   ): void {
+    if (
+      objects === this.sourceObjects &&
+      colors === this.sourceColors &&
+      revision === this.sourceRevision &&
+      !this.moving?.moved
+    ) {
+      this.selection = selected;
+      this.selected = selected.size > 0;
+      for (const d of this.drawn)
+        for (const child of d.group.children) {
+          if (child.userData.volume === undefined) continue;
+          if (selected.has(d.object)) child.layers.enable(SELECTED_LAYER);
+          else child.layers.disable(SELECTED_LAYER);
+        }
+      this.placeGizmo();
+      this.placeCorners();
+      this.buildFaces();
+      this.render();
+      return;
+    }
+    this.sourceObjects = objects;
+    this.sourceColors = colors;
+    this.sourceRevision = revision;
+    this.meshes.abort();
+    this.meshes = new AbortController();
     const generation = ++this.generation;
     disposeChildren(this.objects);
     this.selected = selected.size > 0;
@@ -454,7 +486,7 @@ export class SceneView {
             transparent: !instance.inside || volume.type !== 'part',
             opacity: volume.type !== 'part' ? 0.4 : instance.inside ? 1 : 0.55,
           });
-          void geometry(volume.mesh).then(
+          void geometry(volume.mesh, this.meshes.signal).then(
             (g) => {
               if (generation !== this.generation) return material.dispose();
               const mesh = new THREE.Mesh(g, material);
@@ -464,7 +496,7 @@ export class SceneView {
               mesh.userData.instance = instanceIndex;
               mesh.userData.volume = volumeIndex;
               this.showSource(mesh);
-              if (selected.has(index)) mesh.layers.enable(SELECTED_LAYER);
+              if (this.selection.has(index)) mesh.layers.enable(SELECTED_LAYER);
               group.add(mesh);
               this.render();
             },

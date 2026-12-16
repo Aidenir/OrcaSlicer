@@ -108,7 +108,7 @@ export function PlateView({
 
   useEffect(() => {
     // A server revision can clamp a move back to the same (structurally shared) objects.
-    view.current?.setObjects(objects, colors, selected);
+    view.current?.setObjects(objects, colors, selected, revision);
   }, [objects, colors, selected, revision]);
 
   useEffect(() => {

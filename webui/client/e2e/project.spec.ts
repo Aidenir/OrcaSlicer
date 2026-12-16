@@ -1732,6 +1732,10 @@ test('plate editing switches tools in place and Escape restores the selection', 
   await page.mouse.move(x, y - 4, { steps: 2 });
   await page.mouse.up();
   await expect(height).not.toHaveValue('10');
+  await panel.getByLabel('Tilt (°)').fill('35');
+  await panel.getByLabel('Azimuth (°)').fill('20');
+  await expect(height).not.toHaveValue('10');
+  await page.screenshot({ path: 'test-results/angled.png' });
   await height.fill('8');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
@@ -2920,6 +2924,9 @@ test('desktop profile picker exports printer and filament bundles with Orca mani
 test('desktop geometry tools expose assembly and height map controls', async ({ page }) => {
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.route('**/texture-preview', (r) =>
+    r.fulfill({ body: Buffer.from(CUBE), contentType: 'application/octet-stream' }),
+  );
   await page.goto('/');
   await openMenuOnCube(page);
   await page.keyboard.press('Escape');
@@ -2939,6 +2946,8 @@ test('desktop geometry tools expose assembly and height map controls', async ({ 
     .locator('input[type=file]')
     .setInputFiles({ name: 'height.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await expect(panel.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await expect(panel.getByText('Preview ready')).toBeVisible();
+  expect(server.ops).toHaveLength(0);
   await page.screenshot({ path: 'test-results/texture.png' });
   await panel.getByRole('button', { name: 'Apply' }).click();
   await expect.poll(() => server.ops.at(-1)?.action).toBe('displace');
@@ -3497,4 +3506,22 @@ test('Bambu saved jobs, discovery, mapping and object skipping', async ({ page }
   await page.getByRole('button', { name: 'Check mapping' }).click();
   await expect.poll(() => calls[2]).toMatchObject({ action: 'check', key: 'past' });
   await expect(page.getByRole('button', { name: 'Start print' })).toHaveCount(0);
+});
+
+test('large indexed meshes remain selectable and share one download across selections', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  const positions = new Float32Array(180000 * 3);
+  positions.set(new Float32Array(CUBE, 16, 24));
+  const mesh = encodeMesh({ positions, indices: new Uint32Array(CUBE, 16 + 24 * 4) });
+  let requests = 0;
+  await page.route('**/api/v1/blobs/cube', (r) => {
+    requests++;
+    return r.fulfill({ body: Buffer.from(mesh), contentType: 'application/octet-stream' });
+  });
+  await page.goto('/');
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  await openMenuOnCube(page);
+  expect(requests).toBe(1);
 });

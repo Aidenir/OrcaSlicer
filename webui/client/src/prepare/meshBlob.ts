@@ -17,11 +17,11 @@ export function decodeMesh(buffer: ArrayBuffer): MeshData {
   const triangles = view.getUint32(12, true);
   const size = 16 + vertices * 12 + triangles * 12;
   if (buffer.byteLength !== size) throw new Error(`A mesh of ${buffer.byteLength} bytes, expected ${size}`);
-  // Both arrays start at multiples of 4, so they view the buffer as it is; copies keep the parts apart.
-  const positions = new Float32Array(buffer.slice(16, 16 + vertices * 12));
-  const indices = new Uint32Array(buffer.slice(16 + vertices * 12));
-  for (const index of indices)
-    if (index >= vertices) throw new Error('A triangle names a vertex the mesh lacks');
+  // The wire header and vertex section are aligned to four bytes.
+  const positions = new Float32Array(buffer, 16, vertices * 3);
+  const indices = new Uint32Array(buffer, 16 + vertices * 12, triangles * 3);
+  for (let i = 0; i < indices.length; i++)
+    if (indices[i]! >= vertices) throw new Error('A triangle names a vertex the mesh lacks');
   return { positions, indices };
 }
 

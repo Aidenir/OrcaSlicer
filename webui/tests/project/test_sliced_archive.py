@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import tempfile
 import time
@@ -102,6 +103,46 @@ class SlicedArchive(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(self.api("presets/bundle"))) as exported:
             self.assertEqual(len(exported.namelist()), 4)
 
+    def contact(self, scene, volume, direction):
+        obj = scene["objects"][0]
+        part = obj["volumes"][volume]
+        data = self.api("blobs/" + part["mesh"])
+        vertices, faces = struct.unpack_from("<II", data, 8)
+        def world(i):
+            point = struct.unpack_from("<fff", data, 16 + 12*i)
+            for matrix in [part["transform"], obj["instances"][0]["transform"]]:
+                point = [sum(matrix[4*j+k]*v for j, v in enumerate([*point, 1])) for k in range(3)]
+            return point
+        def center(face):
+            indices = struct.unpack_from("<III", data, 16 + 12*(vertices + face))
+            return [sum(coords)/3 for coords in zip(*(world(i) for i in indices))]
+        return max(((i, center(i)) for i in range(faces)), key=lambda row: row[1][2]*direction)
+
+    def test_angled_cut_and_surface(self):
+        project = "projects/" + self.api("projects", {})["id"]
+        ops = project + "/ops"
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        self.api(project + "/import?filename=cube.obj", cube)
+        op = dict(op="object.edit", object=0, volume=0)
+        plane = dict(op, action="cut", pins=[], height=14, tilt=32, azimuth=20)
+        with self.assertRaises(HTTPError):
+            self.api(ops, dict(plane, tilt=91))
+        split = self.api(ops, plane)
+        self.assertEqual(len(split["objects"]), 2)
+        self.run_job(project + "/plates/1/slice")
+        project = "projects/" + self.api("projects", {})["id"]
+        scene = self.api(project + "/ops", dict(op="plate.edit", action="primitive", plate=0,
+                         shape="Sphere", size=[32], revision=self.api(project)["revision"]))
+        face, point = self.contact(scene, 0, 1)
+        text = dict(op, action="text", face=face, point=point, size=6, depth=1,
+                    surface=True, content="AB", engrave=False)
+        curved = self.api(project + "/ops", text)
+        self.assertEqual(len(curved["objects"][0]["volumes"]), 2)
+        self.run_job(project + "/plates/1/slice")
+        self.api(project + "/undo", {})
+        flat = self.api(project + "/ops", dict(text, surface=False))
+        self.assertNotEqual(flat["objects"][0]["volumes"][1]["mesh"], curved["objects"][0]["volumes"][1]["mesh"])
+
     def test_assembly_and_displacement(self):
         project = "projects/" + self.api("projects", {})["id"]
         cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
@@ -112,11 +153,24 @@ class SlicedArchive(unittest.TestCase):
                        depth=.3, size=6, rotation=0, resolution=1)
         with self.assertRaises(HTTPError):
             self.api(project + "/ops", dict(texture, width=600))
+        preview = self.api(project + "/texture-preview", dict(texture, revision=scene["revision"]))
+        self.assertEqual(self.api(project)["revision"], scene["revision"])
         baked = self.api(project + "/ops", texture)
+        self.assertEqual(preview, self.api("blobs/" + baked["objects"][0]["volumes"][0]["mesh"]))
+        with self.assertRaises(HTTPError):
+            self.api(project + "/texture-preview", dict(texture, revision=scene["revision"]))
         self.assertNotEqual(baked["objects"][0]["volumes"][0]["mesh"], scene["objects"][0]["volumes"][0]["mesh"])
         self.run_job(project + "/plates/1/slice")
         self.api(project + "/undo", {})
         self.api(project + "/import?filename=part.obj&object=0&type=part", cube)
+        parts = self.api(project)
+        face, point = self.contact(parts, 0, 1)
+        fixed, target = self.contact(parts, 1, 1)
+        aligned = self.api(project + "/ops", dict(op, action="assemble", other=1, face=face, point=point,
+                                                   fixed_face=fixed, fixed_point=target, gap=1))
+        bounds = aligned["objects"][0]["instances"][0]["bbox"]
+        self.assertAlmostEqual(bounds["max"][2]-bounds["min"][2], 41, places=2)
+        self.api(project + "/undo", {})
         joined = self.api(project + "/ops", dict(op, action="assemble", other=1, axis=0, side=1, gap=2))
         box = joined["objects"][0]["instances"][0]["bbox"]
         self.assertAlmostEqual(box["max"][0] - box["min"][0], 42, places=2)

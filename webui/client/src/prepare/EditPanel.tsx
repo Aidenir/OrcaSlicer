@@ -1,4 +1,6 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useState, useMemo } from 'react';
+import { useCurrentProject } from '../api/projects';
+import { cutFrame } from './cutFrame';
 import { Vector3 } from 'three';
 import type { ModelObject, ProjectOp } from '../api/projects';
 import type { components } from '../api/schema.gen';
@@ -67,7 +69,11 @@ function Workspace({
   const { t } = useT();
   const tool = active.tool;
   const channel: Channel = active.tool === 'Paint' ? active.channel : 'support';
-  const isolate = tool === 'Paint' || tool === 'Cut';
+  const [surface, setSurface] = useState(false);
+  const [mate, setMate] = useState(false);
+  const [fixedHit, setFixedHit] = useState<Hit>();
+  const [choosingFixed, setChoosingFixed] = useState(false);
+  const isolate = mate || tool === 'Paint' || tool === 'Cut';
   const [connectors, setConnectors] = useState(false);
   const [scene, setScene] = useState<Awaited<ReturnType<typeof editScene>>>();
   const [failure, setFailure] = useState('');
@@ -76,7 +82,10 @@ function Workspace({
   const height = box.max[2]! - box.min[2]!;
   const [axis, setAxis] = useState(2);
   const [snap, setSnap] = useState(false);
-  const cutSpan = box.max[axis]! - box.min[axis]!;
+  const [tilt, setTilt] = useState(0);
+  const [azimuth, setAzimuth] = useState(0);
+  const frame = useMemo(() => cutFrame(axis, tilt, azimuth, box), [axis, tilt, azimuth, box]);
+  const cutSpan = frame.span;
   const [z, setZ] = useState(Number((height / 2).toFixed(2)));
   const [radius, setRadius] = useState(2);
   const [depth, setDepth] = useState(3);
@@ -116,21 +125,21 @@ function Workspace({
   }>();
   const [reading, setReading] = useState(false);
   const [other, setOther] = useState(volume === 0 ? 1 : 0);
+  const options = model.volumes
+    .map((part, i) => ({ part, i }))
+    .filter(({ part, i }) => i !== volume && part.type === 'part');
+  const fixed = options.find((o) => o.i === other) ?? options[0];
+  const editingVolume = mate && choosingFixed && fixed ? fixed.i : volume;
   const pick = useEffectEvent((hit: Hit, select: (radius: number, fill: boolean) => number[]) => {
     const { x, y } = hit.point;
     if (tool === 'Measure') setPoints((old) => (old.length === 3 ? [hit.point] : [...old, hit.point]));
     if (tool === 'Emboss') setAnchor(hit);
+    if (mate) {
+      if (choosingFixed) setFixedHit(hit);
+      else setAnchor(hit);
+    }
     if (tool === 'Cut' && connectors)
-      setPins((old) => [
-        ...old,
-        [
-          hit.point.getComponent((axis + 1) % 3),
-          hit.point.getComponent((axis + 2) % 3),
-          radius,
-          depth,
-          loose,
-        ],
-      ]);
+      setPins((old) => [...old, [hit.point.dot(frame.u), hit.point.dot(frame.v), radius, depth, loose]]);
     if (tool === 'Brim ears') setEars((old) => [...old, [x, y, radius]]);
     if (tool === 'Paint') {
       const selected = select(radius, fill);
@@ -146,7 +155,7 @@ function Workspace({
   });
   useEffect(() => {
     const abort = new AbortController();
-    editScene(view, index, isolate, baseColor, model, volume, abort.signal, (hit, select) =>
+    editScene(view, index, isolate, baseColor, model, editingVolume, abort.signal, (hit, select) =>
       pick(hit, select),
     )
       .then((view) => {
@@ -156,7 +165,7 @@ function Workspace({
       })
       .catch((e: Error) => setFailure(e.message));
     return () => abort.abort();
-  }, [view, index, isolate, baseColor, model, volume]);
+  }, [view, index, isolate, baseColor, model, editingVolume]);
   const painted = part.painting?.[channel] ?? emptyPaint;
   useEffect(() => {
     if (!scene) return;
@@ -196,31 +205,36 @@ function Workspace({
     const markers =
       tool === 'Measure'
         ? points
-        : tool === 'Emboss' && anchor
-          ? [anchor.point]
-          : tool === 'Cut'
-            ? pins.map((p) =>
-                new Vector3()
-                  .setComponent(axis, box.min[axis]! + z)
-                  .setComponent((axis + 1) % 3, Number(p[0]))
-                  .setComponent((axis + 2) % 3, Number(p[1])),
-              )
-            : tool === 'Brim ears'
-              ? ears.map((p) => new Vector3(p[0], p[1], 0))
-              : [];
+        : mate
+          ? (choosingFixed ? fixedHit : anchor)
+            ? [(choosingFixed ? fixedHit : anchor)!.point]
+            : []
+          : tool === 'Emboss' && anchor
+            ? [anchor.point]
+            : tool === 'Cut'
+              ? pins.map((p) =>
+                  frame.normal
+                    .clone()
+                    .multiplyScalar(frame.min + z)
+                    .addScaledVector(frame.u, Number(p[0]))
+                    .addScaledVector(frame.v, Number(p[1])),
+                )
+              : tool === 'Brim ears'
+                ? ears.map((p) => new Vector3(p[0], p[1], 0))
+                : [];
     scene.preview({
       markers,
       radii:
         tool === 'Cut' ? pins.map((p) => Number(p[2])) : tool === 'Brim ears' ? ears.map((p) => p[2]!) : [],
       snap: tool === 'Measure' && snap,
-      axis: tool === 'Cut' ? axis : 2,
+      frame,
       colors: palette,
       patches,
       plane: tool === 'Cut' ? z : undefined,
       movePlane: tool === 'Cut' && !connectors ? setZ : undefined,
       connect: tool === 'Measure',
       brush: tool === 'Paint' && !fill,
-      interactive: tool !== 'Mesh' && tool !== 'Layer height',
+      interactive: !['Texture', 'Mesh', 'Layer height'].includes(tool) && (tool !== 'Assembly' || mate),
     });
   }, [
     scene,
@@ -233,12 +247,83 @@ function Workspace({
     pins,
     ears,
     z,
-    box,
+    frame,
+    mate,
+    fixedHit,
+    choosingFixed,
     anchor,
     fill,
     axis,
     snap,
     connectors,
+  ]);
+  const project = useCurrentProject((s) => s.id);
+  const [live, setLive] = useState(true);
+  const [previewStatus, setPreviewStatus] = useState('');
+  useEffect(() => {
+    if (tool !== 'Texture' || !scene || !project) return;
+    if (!texture || !live) {
+      scene.texture();
+      return;
+    }
+    const abort = new AbortController();
+    const timer = setTimeout(async () => {
+      setPreviewStatus('Building preview…');
+      try {
+        const response = await fetch(
+          import.meta.env.BASE_URL + 'api/v1/projects/' + encodeURIComponent(project) + '/texture-preview',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: abort.signal,
+            body: JSON.stringify({
+              action: 'displace',
+              op: 'object.edit',
+              object: index,
+              volume,
+              revision,
+              width: texture.width,
+              height: texture.height,
+              pixels: texture.pixels,
+              size,
+              depth: relief,
+              rotation,
+              invert: engrave,
+              resolution,
+            }),
+          },
+        );
+        if (!response.ok) throw new Error();
+        const data = await response.arrayBuffer();
+        if (!abort.signal.aborted) {
+          scene.texture(data);
+          setPreviewStatus('Preview ready');
+        }
+      } catch {
+        if (!abort.signal.aborted) {
+          scene.texture();
+          setPreviewStatus('Preview unavailable');
+        }
+      }
+    }, 450);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [
+    tool,
+    scene,
+    project,
+    texture,
+    live,
+    index,
+    volume,
+    revision,
+    size,
+    relief,
+    rotation,
+    engrave,
+    resolution,
   ]);
   const field = (
     label: string,
@@ -255,7 +340,7 @@ function Workspace({
         value={value}
         min={min}
         max={max}
-        step={step}
+        step={label === 'Cut height (mm)' ? 'any' : step}
         onChange={(e) => set(+e.target.value)}
       />
     </label>
@@ -310,7 +395,7 @@ function Workspace({
       );
       break;
     case 'Cut':
-      edit = { ...base, action: 'cut', height: z, pins, axis };
+      edit = { ...base, action: 'cut', height: z, pins, axis, ...(tilt || azimuth ? { tilt, azimuth } : {}) };
       valid = model.volumes.length === 1 && model.instances.length === 1;
       panel = valid ? (
         <>
@@ -321,6 +406,8 @@ function Workspace({
               onChange={(e) => {
                 const i = +e.target.value;
                 setAxis(i);
+                setTilt(0);
+                setAzimuth(0);
                 setPins([]);
                 setZ(Number(((box.max[i]! - box.min[i]!) / 2).toFixed(2)));
               }}
@@ -332,6 +419,30 @@ function Workspace({
               ))}
             </select>
           </label>
+          {field(
+            'Tilt (°)',
+            tilt,
+            (n) => {
+              setTilt(n);
+              setPins([]);
+              setZ(cutFrame(axis, n, azimuth, box).span / 2);
+            },
+            -90,
+            90,
+            1,
+          )}
+          {field(
+            'Azimuth (°)',
+            azimuth,
+            (n) => {
+              setAzimuth(n);
+              setPins([]);
+              setZ(cutFrame(axis, tilt, n, box).span / 2);
+            },
+            -180,
+            180,
+            1,
+          )}
           {field('Cut height (mm)', z, setZ, 0.01, cutSpan - 0.01, 0.01)}
           <input
             aria-label={t('Cut plane')}
@@ -441,13 +552,18 @@ function Workspace({
         size,
         depth: relief,
         engrave,
+        ...(surface ? { surface } : {}),
         point: anchor?.point.toArray(),
         face: anchor?.face,
       };
       valid = !!anchor && !!edit.content?.trim();
       panel = (
         <>
-          <p>{t('Click a flat face to place the center of your design.')}</p>
+          <p>{t('Click the surface to place the center of your design.')}</p>
+          <label>
+            {t('Follow curved surface')}
+            <input type="checkbox" checked={surface} onChange={(e) => setSurface(e.target.checked)} />
+          </label>
           <label>
             {t('Source')}
             <select value={Number(useSvg)} onChange={(e) => setUseSvg(Boolean(+e.target.value))}>
@@ -483,18 +599,35 @@ function Workspace({
       );
       break;
     case 'Assembly': {
-      const options = model.volumes
-        .map((part, i) => ({ part, i }))
-        .filter(({ part, i }) => i !== volume && part.type === 'part');
-      const fixed = options.find((o) => o.i === other) ?? options[0];
-      valid = !!fixed;
-      edit = { ...base, action: 'assemble', other: fixed?.i, side, axis, gap };
+      valid = !!fixed && (!mate || !!(anchor && fixedHit));
+      edit = {
+        ...base,
+        action: 'assemble',
+        other: fixed?.i,
+        side,
+        axis,
+        gap,
+        ...(mate
+          ? {
+              face: anchor?.face,
+              point: anchor?.point.toArray(),
+              fixed_face: fixedHit?.face,
+              fixed_point: fixedHit?.point.toArray(),
+            }
+          : {}),
+      };
       panel = fixed ? (
         <>
           <p>{t('Move the selected part relative to a fixed part. Both parts remain editable.')}</p>
           <label>
             {t('Fixed part')}
-            <select value={fixed.i} onChange={(e) => setOther(Number(e.target.value))}>
+            <select
+              value={fixed.i}
+              onChange={(e) => {
+                setOther(Number(e.target.value));
+                setFixedHit(undefined);
+              }}
+            >
               {options.map(({ part, i }) => (
                 <option key={i} value={i}>
                   {part.name}
@@ -503,29 +636,59 @@ function Workspace({
             </select>
           </label>
           <label>
-            {t('Alignment')}
-            <select value={side} onChange={(e) => setSide(Number(e.target.value) as -1 | 0 | 1)}>
-              <option value={1}>{t('Positive side')}</option>
-              <option value={-1}>{t('Negative side')}</option>
-              <option value={0}>{t('Center to center')}</option>
-            </select>
+            {t('Mate picked faces')}
+            <input
+              type="checkbox"
+              checked={mate}
+              onChange={(e) => {
+                setMate(e.target.checked);
+                setChoosingFixed(false);
+              }}
+            />
           </label>
-          {side !== 0 && (
+          {mate ? (
             <>
-              <label>
-                {t('Axis')}
-                <select value={axis} onChange={(e) => setAxis(Number(e.target.value))}>
-                  {['X', 'Y', 'Z'].map((label, i) => (
-                    <option key={i} value={i}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <p>
+                {t(
+                  choosingFixed
+                    ? 'Pick the contact point on the fixed part.'
+                    : 'Pick the contact point on the moving part.',
+                )}
+              </p>
+              <div className="edit-row">
+                {reset(anchor ? 'Reselect moving face' : 'Pick moving face', () => setChoosingFixed(false))}
+                {reset(fixedHit ? 'Reselect fixed face' : 'Pick fixed face', () => setChoosingFixed(true))}
+              </div>
               {field('Gap (mm)', gap, setGap, 0, 1000)}
             </>
+          ) : (
+            <>
+              <label>
+                {t('Alignment')}
+                <select value={side} onChange={(e) => setSide(Number(e.target.value) as -1 | 0 | 1)}>
+                  <option value={1}>{t('Positive side')}</option>
+                  <option value={-1}>{t('Negative side')}</option>
+                  <option value={0}>{t('Center to center')}</option>
+                </select>
+              </label>
+              {side !== 0 && (
+                <>
+                  <label>
+                    {t('Axis')}
+                    <select value={axis} onChange={(e) => setAxis(Number(e.target.value))}>
+                      {['X', 'Y', 'Z'].map((label, i) => (
+                        <option key={i} value={i}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {field('Gap (mm)', gap, setGap, 0, 1000)}
+                </>
+              )}
+              <p>{t('Alignment uses the bounding boxes. Applying it resets variable layer heights.')}</p>
+            </>
           )}
-          <p>{t('Alignment uses the bounding boxes. Applying it resets variable layer heights.')}</p>
         </>
       ) : (
         <p>{t('Add a second part to this object to use Assembly.')}</p>
@@ -609,6 +772,11 @@ function Workspace({
             {t('Invert')}
             <input type="checkbox" checked={engrave} onChange={(e) => setEngrave(e.target.checked)} />
           </label>
+          <label>
+            {t('Live preview')}
+            <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
+          </label>
+          {texture && live && previewStatus && <p role="status">{t(previewStatus)}</p>}
           <p>{t('Apply bakes the texture into the mesh. Undo restores the original part.')}</p>
         </>
       );
