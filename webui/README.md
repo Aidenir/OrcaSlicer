@@ -224,6 +224,10 @@ in order. Extra filament slots are retained so existing assignments keep their n
 Choose compatible presets for unmatched materials, check the swatches and click **Apply**.
 Assign objects from their context menu or paint individual faces, then slice again.
 
+On a Centauri Carbon 2, purge volumes are recalculated when the printer, a filament preset or
+a colour changes, with ElegooSlicer's x1.0 multiplier and colour overrides. Other printers keep
+the default volumes. There is no editor for them yet.
+
 In **Device**, select a reported slot and expand **Edit tray filament** to update the printer.
 A printer reporting remote drying support and dryer settings also shows drying controls.
 If the printer has no drying settings, configure them on its screen first.

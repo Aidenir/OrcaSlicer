@@ -268,6 +268,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | **M3-5** | ✅ Done | Per-object / per-part / per-layer-range / per-plate settings (TabPrintModel, TabPrintLayer, TabPrintPlate layouts), add-setting popup by category. |
 | **M3-6** | ✅ Done | Setup wizard / printer selection: reuse `resources/web/guide` pages or rebuild them in React against `/presets/vendors`. |
 | **M3-7** | 🟡 Partial. Browser checks cover multi-file import, Bambu Studio .bbscfg and .bbsflmt uploads and desktop manifests. Server round-trips saved profiles and skips duplicates. Verify desktop ingestion and add custom bed assets. | Exchange saved printer, filament and process presets as JSON, ZIP and desktop bundles | PresetArchive, PresetBundle |
+| **M3-8** | 🟡 Partial. The server calculates purge volumes on the Centauri Carbon 2 only, when the printer, a filament preset or a colour changes, with ElegooSlicer's x1.0 multiplier and colour overrides. Server tests only. Other printers, the editor and a printed check remain. | Flush volumes as on desktop: automatic calculation, and the Flushing volumes dialog (matrix and multiplier editor). |
 
 ### M4 — Preview parity (depends on M0-4, M0-5, M1-3)
 
