@@ -347,6 +347,31 @@ paths:
                 required: [job]
                 properties:
                   job: {type: string}
+  /api/v1/elegoo/live:
+    post:
+      operationId: elegooLive
+      description: Temporary cloud link for one browser. Requires printer control mode and a matching lease. Credentials and signed downloads are single-use responses outside job history.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, owner, serial]
+              additionalProperties: true
+              properties:
+                action: {type: string, enum: [heartbeat, credentials, release, upload, download, prepare]}
+                owner: {type: string, writeOnly: true}
+                serial: {type: string}
+      responses:
+        "200":
+          description: Private response specific to the requested operation.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {type: boolean}
+                  - {type: object, additionalProperties: true}
   /api/v1/elegoo/cloud:
     post:
       operationId: elegooCloud
@@ -359,7 +384,8 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [login, list, files, disconnect] }
+                action: { type: string, enum: [login, list, files, disconnect, connect, renew] }
+                owner: { type: string, writeOnly: true }
                 accessToken: { type: string, writeOnly: true }
                 refreshToken: { type: string, writeOnly: true }
                 serial: { type: string }

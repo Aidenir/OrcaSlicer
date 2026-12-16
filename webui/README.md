@@ -268,9 +268,25 @@ Orca attempts to refresh an expired token on demand when a refresh token is avai
 **Disconnect** removes the saved session across browsers without revoking other
 Elegoo clients. Previously loaded printer and file names can remain in job history.
 
-The preview covers read-only account operations. Live sign-in, social login, firmware
-compatibility and simultaneous Matrix operation remain unverified. Cloud control,
-camera and print submission are unavailable.
+For a Matrix-paired Centauri Carbon 2, enable `--bambu-controls` and choose **Connect cloud printer**.
+Anyone with access to this server can then use the account to control printers and send files.
+One tab holds the live connection for one printer. Keep it open during transfers.
+Use **Close cloud connection** to switch tabs or printers without signing out. After a
+lost connection, allow up to 90 seconds for the previous tab's reservation to expire.
+LAN printers remain available independently.
+
+The browser loads integrity-checked Agora libraries from jsDelivr on demand for
+messaging and, when you open the camera, video. It receives short-lived connection
+credentials. The account session stays on the server. Device polls the printer for
+status and CANVAS trays and provides controls, storage and history. For a single
+sliced CC2 plate under 500 MiB, review the tray mapping and approve sending G-code
+through Elegoo storage. The server uploads the file and passes the signed download
+URL to the connected tab. **Start print** asks for separate confirmation after
+the printer downloads the file. Declining leaves the downloaded file on the printer.
+
+The cloud and LAN simulators exercise these protocols without a physical printer.
+Real sign-in, firmware compatibility, video, printing and concurrent Matrix app
+notifications including spaghetti alerts still require hardware verification.
 
 ### Connect Klipper through Moonraker
 

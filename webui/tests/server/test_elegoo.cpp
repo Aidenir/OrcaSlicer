@@ -22,13 +22,13 @@ struct CloudServer {
     JobRegistry jobs{bus};
     HttpServer http;
 
-    CloudServer(const std::filesystem::path& data, ElegooRequest request) : http([] {
+    CloudServer(const std::filesystem::path& data, ElegooRequest request, ElegooLive live = {}) : http([] {
         HttpServer::Options opts;
         opts.port = 0;
         return opts;
     }())
     {
-        register_elegoo_cloud(http, jobs, data, std::move(request));
+        register_elegoo_cloud(http, jobs, data, std::move(request), std::move(live));
         std::string error;
         if (!http.start(error))
             throw std::runtime_error(error);
@@ -111,4 +111,36 @@ TEST_CASE("Elegoo rejects invalid sessions and preserves credentials on temporar
     CHECK(server.run(list).at("printers").is_null());
     CHECK(server.run(login).at("error") == "expired");
     CHECK(server.run(list).at("printers").is_null());
+}
+
+TEST_CASE("Elegoo leases one linked printer, keeps credentials out of jobs and invalidates on disconnect", "[elegoo]")
+{
+    webui_test::TempDir dir;
+    ElegooLive live;
+    live.submit = [](const json&, const std::string&, ElegooUpload) { return "test"; };
+    CloudServer server(dir.path, [](const std::string& path, const auto&, const auto&) -> json {
+        if (path.find("agora-token?source=slicer") == std::string::npos) return printers;
+        return {{"code", 0}, {"data", {{"devices", printers.at("data")},
+            {"agoraToken", {{"rtmToken", "secret-rtm"}, {"userId", 12}, {"rtmUserId", "client"},
+                            {"rtcToken", "secret-video"}, {"rtcUserId", 42}}}}}};
+    }, live);
+    REQUIRE(server.run(login).at("live") == true);
+    json link{{"action", "connect"}, {"serial", "CC2"}, {"owner", std::string(32, 'a')}};
+    auto get = [&](std::string owner, unsigned status) {
+        const json body{{"action", "credentials"}, {"serial", "CC2"}, {"owner", owner}};
+        auto response = webui_test::fetch(server.http.port(), boost::beast::http::verb::post,
+                                          "/api/v1/elegoo/live", body.dump());
+        REQUIRE(response.status == status);
+        return json::parse(response.body);
+    };
+    REQUIRE(server.run(link).at("ready") == true);
+    CHECK(server.run(link).at("error") == "in_use");
+    get(std::string(32, 'b'), 409);
+    CHECK(get(link.at("owner"), 200).at("token") == "secret-rtm");
+    get(link.at("owner"), 409);
+    link["action"] = "renew";
+    CHECK(server.run(link).at("ready") == true);
+    CHECK(get(link.at("owner"), 200).at("video") == "secret-video");
+    server.run({{"action", "disconnect"}});
+    get(link.at("owner"), 409);
 }

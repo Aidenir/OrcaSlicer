@@ -1,3 +1,4 @@
+import { useWithCloud, isCloud } from './elegooLink';
 import { amsSlotLabel } from '../prepare/ams';
 import { FirmwareRefresh } from './BambuSettings';
 import { CentauriFiles } from './CentauriFiles';
@@ -360,13 +361,14 @@ export function DevicePage() {
     retry: false,
   });
   const pluginSeries = plugins.data?.find((p) => p.files.length)?.series;
-  const device = devices.data?.find((row) => row.id === selected) ?? devices.data?.[0];
+  const all = useWithCloud(devices.data);
+  const device = all.find((row) => row.id === selected) ?? all[0];
   return (
     <div className={device?.controls ? 'device-page managed' : 'device-page'}>
       <div className="device-layout">
         <aside>
           <PrinterSetup
-            devices={devices.data ?? []}
+            devices={all}
             select={(id) => {
               setSelected(id);
               setView('status');
@@ -459,15 +461,17 @@ export function DevicePage() {
               <div className="device-heading">
                 <h1>{device.name ?? device.model_id}</h1>
                 <strong>
-                  {device.simulated
-                    ? t('Simulation')
-                    : device.transport === 'moonraker'
-                      ? 'Klipper / Moonraker'
-                      : device.transport === 'centauri'
-                        ? 'Elegoo Centauri Carbon 2'
-                        : device.controls
-                          ? t('LAN')
-                          : t('LAN') + ' · ' + t('Read only')}
+                  {isCloud(device.id)
+                    ? 'Elegoo Cloud'
+                    : device.simulated
+                      ? t('Simulation')
+                      : device.transport === 'moonraker'
+                        ? 'Klipper / Moonraker'
+                        : device.transport === 'centauri'
+                          ? 'Elegoo Centauri Carbon 2'
+                          : device.controls
+                            ? t('LAN')
+                            : t('LAN') + ' · ' + t('Read only')}
                 </strong>
               </div>
               {device.controls ? (

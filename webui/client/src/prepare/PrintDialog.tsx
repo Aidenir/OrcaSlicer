@@ -1,3 +1,4 @@
+import { getCloud, isCloud, useWithCloud } from '../device/elegooLink';
 import { CentauriReview, type CentauriOptions } from './CentauriReview';
 import { Icon } from '../ui/Icon';
 import { printerCoverUrl, usePresets } from '../api/presets';
@@ -78,6 +79,8 @@ export function PrintDialog({
     gcTime: 0,
     retry: false,
   });
+  const [cloudProgress, setCloudProgress] = useState(0);
+  const [storedOnly, setStoredOnly] = useState(false);
   const submit = useMutation({
     mutationFn: ({
       body,
@@ -90,33 +93,39 @@ export function PrintDialog({
       start?: PrinterReview;
       transfer?: { device: string; start: boolean; transport?: string; canvas?: CentauriOptions };
     }) =>
-      transfer
-        ? unwrap(
-            api.POST(
-              transfer.transport === 'moonraker'
-                ? '/api/v1/projects/{id}/moonraker/send'
-                : transfer.transport === 'centauri'
-                  ? '/api/v1/projects/{id}/centauri/send'
-                  : '/api/v1/projects/{id}/bambu/send',
-              {
-                params,
-                body: {
-                  device: transfer.device,
-                  start: transfer.start,
-                  plan: body,
-                  ...(transfer.canvas ? { canvas: transfer.canvas } : {}),
+      transfer && isCloud(transfer.device)
+        ? getCloud(transfer.device).send(id, body, transfer.canvas, setCloudProgress, () => {
+            const start = window.confirm(t('The CC2 has downloaded the file. Start printing now?'));
+            setStoredOnly(!start);
+            return start;
+          })
+        : transfer
+          ? unwrap(
+              api.POST(
+                transfer.transport === 'moonraker'
+                  ? '/api/v1/projects/{id}/moonraker/send'
+                  : transfer.transport === 'centauri'
+                    ? '/api/v1/projects/{id}/centauri/send'
+                    : '/api/v1/projects/{id}/bambu/send',
+                {
+                  params,
+                  body: {
+                    device: transfer.device,
+                    start: transfer.start,
+                    plan: body,
+                    ...(transfer.canvas ? { canvas: transfer.canvas } : {}),
+                  },
                 },
-              },
-            ),
-          )
-        : start
-          ? unwrap(api.POST('/api/v1/projects/{id}/bambu/start', { params, body: start }))
-          : upload
-            ? unwrap(api.POST('/api/v1/projects/{id}/bambu/upload', { params, body }))
-            : unwrap(api.POST('/api/v1/projects/{id}/print', { params, body })),
+              ),
+            )
+          : start
+            ? unwrap(api.POST('/api/v1/projects/{id}/bambu/start', { params, body: start }))
+            : upload
+              ? unwrap(api.POST('/api/v1/projects/{id}/bambu/upload', { params, body }))
+              : unwrap(api.POST('/api/v1/projects/{id}/print', { params, body })),
     retry: false,
   });
-  const live = !!submit.variables?.start || !!submit.variables?.transfer?.start;
+  const live = !storedOnly && (!!submit.variables?.start || !!submit.variables?.transfer?.start);
   const job = submit.data?.job;
   const status = useQuery({
     queryKey: ['print-job', job],
@@ -150,12 +159,13 @@ export function PrintDialog({
     gcTime: 0,
   });
   const [printerId, setPrinterId] = useState<string>(reprint?.printer ?? '');
-  const printers = devices.data
+  const printers = useWithCloud(devices.data)
     ?.filter(
       (d) =>
         !sendOnly ||
         (!d.simulated && d.controls && (d.transport === 'moonraker' || d.model_id === plan?.model_id)),
     )
+    .filter((d) => plate !== null || !isCloud(d.id))
     .filter((d) =>
       d.transport === 'moonraker'
         ? true
@@ -181,7 +191,7 @@ export function PrintDialog({
     plan.items[0]?.nozzle_diameters?.length === 1 &&
     (printer.state.gcode_state === 'IDLE' || printer.state.gcode_state === 'FINISH') &&
     !printer.state.print_error;
-  const storage = submit.variables?.upload ?? destination === 'storage';
+  const storage = storedOnly || (submit.variables?.upload ?? destination === 'storage');
   const cancel = useMutation({
     mutationFn: (id: string) => unwrap(api.POST('/api/v1/jobs/{id}/cancel', { params: { path: { id } } })),
     retry: false,
@@ -482,6 +492,13 @@ export function PrintDialog({
                             sendOnly ? 'preset-dialog-button preset-dialog-primary' : 'preset-dialog-button'
                           }
                           onClick={() =>
+                            (!isCloud(printer.id) ||
+                              window.confirm(
+                                t(
+                                  'Upload this slice through Elegoo Cloud to %s?',
+                                  printer.name ?? printer.model_id,
+                                ),
+                              )) &&
                             submit.mutate({
                               body: plan,
                               upload: true,
@@ -538,6 +555,13 @@ export function PrintDialog({
                   item={single}
                   actions={actions}
                   onStart={(canvas) =>
+                    (!isCloud(printer.id) ||
+                      window.confirm(
+                        t(
+                          'Transfer this slice through Elegoo Cloud to %s? You will confirm the print after the download.',
+                          printer.name ?? printer.model_id,
+                        ),
+                      )) &&
                     submit.mutate({
                       body: plan,
                       upload: false,
@@ -591,6 +615,11 @@ export function PrintDialog({
         {error && (
           <p role="alert" className="dialog-error">
             {error.message}
+          </p>
+        )}
+        {submit.isPending && isCloud(submit.variables?.transfer?.device) && (
+          <p role="status">
+            {t('Sending through Elegoo Cloud. Keep this tab open.')} {cloudProgress}%
           </p>
         )}
         {job && !error && (

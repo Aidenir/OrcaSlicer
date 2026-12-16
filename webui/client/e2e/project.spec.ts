@@ -3217,3 +3217,160 @@ test.describe('Wide mobile viewport', () => {
     await expect(page.getByRole('button', { name: '30°', exact: true })).toBeInViewport({ ratio: 1 });
   });
 });
+
+test('Elegoo Cloud connects, controls and starts a reviewed Canvas print in one tab', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  server.finishSlice();
+  await page.addInitScript(() => {
+    const append = Node.prototype.appendChild;
+    Node.prototype.appendChild = function <T extends Node>(child: T): T {
+      if (child instanceof HTMLScriptElement && child.src.startsWith('https://cdn.jsdelivr.net/npm/agora-')) {
+        queueMicrotask(() => child.dispatchEvent(new Event('load')));
+        return child;
+      }
+      return append.call(this, child) as T;
+    };
+    Object.assign(window, {
+      AgoraRTM: {
+        RTM: class {
+          receive!: (event: unknown) => void;
+          addEventListener(name: string, cb: (event: unknown) => void) {
+            if (name === 'message') this.receive = cb;
+          }
+          async login() {}
+          async subscribe() {}
+          async logout() {}
+          async publish(publisher: string, text: string) {
+            const { id, method, params } = JSON.parse(text);
+            document.body.dataset['sent' + method] = 'yes';
+            const replies: Record<number, unknown> = {
+              1001: { machine_model: 'Elegoo Centauri Carbon 2' },
+              1002: {
+                machine_status: { status: 1, exception_status: [] },
+                print_status: { progress: 0 },
+                nozzle_diameter: 0.4,
+              },
+              2005: {
+                canvas_info: {
+                  canvas_list: [
+                    {
+                      connected: 1,
+                      canvas_id: 0,
+                      tray_list: [{ tray_id: 1, status: 2, filament_type: 'PLA', filament_color: '118855' }],
+                    },
+                  ],
+                },
+              },
+            };
+            this.receive({ publisher: 'wrong', message: JSON.stringify({ id, method, error: true }) });
+            this.receive({
+              publisher,
+              message: JSON.stringify({ id, method, result: replies[method] ?? {} }),
+            });
+            if (method === 1057)
+              this.receive({
+                publisher,
+                message: JSON.stringify({
+                  method: 6006,
+                  result: { taskID: params.taskID, progress: 100, status: 0 },
+                }),
+              });
+          }
+        },
+      },
+      AgoraRTC: {
+        setLogLevel() {},
+        createClient() {
+          return {
+            on() {},
+            remoteUsers: [],
+            async join() {
+              document.body.dataset.joined = 'yes';
+            },
+            async leave() {
+              document.body.dataset.left = 'yes';
+            },
+            removeAllListeners() {},
+            async setClientRole() {},
+          };
+        },
+      },
+    });
+  });
+  for (const [key, value] of Object.entries({
+    devices: [],
+    plugin: [],
+    setup: { enabled: true, plugin: false, installed: false },
+  }))
+    await page.route('**/api/v1/bambu/' + key, (r) => r.fulfill({ json: value }));
+  await page.route('**/api/v1/projects/1/print-plan', (r) =>
+    r.fulfill({
+      json: {
+        plate: 0,
+        printer: 'Elegoo Centauri Carbon 2 0.4 nozzle',
+        model_id: 'elegoo-elegoo-centauri-carbon-2',
+        revision: 1,
+        items: [
+          {
+            plate: 0,
+            name: 'cube.gcode',
+            time: 120,
+            slice_id: 'first',
+            materials: [{ filament: 0, type: 'PLA', color: '#118855' }],
+            nozzle_diameters: [0.4],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/elegoo/cloud', (r) =>
+    r.fulfill({ status: 202, json: { job: r.request().postDataJSON().action } }),
+  );
+  const results: Record<string, unknown> = {
+    list: { printers: [{ name: 'Cloud CC2', serial: 'CC2' }], live: true },
+    connect: { ready: true },
+    upload: { name: 'cube.gcode' },
+  };
+  await page.route('**/api/v1/jobs/*', (r) =>
+    r.fulfill({ json: { state: 'done', result: results[r.request().url().split('/').pop()!] } }),
+  );
+  await page.route('**/api/v1/elegoo/live', (r) => {
+    const body = r.request().postDataJSON();
+    const replies: Record<string, unknown> = {
+      credentials: { user: 1, id: 'rtm', token: 'mock', video: 'mock', uid: 1 },
+      heartbeat: {},
+      release: {},
+      upload: { job: 'upload', name: 'cube.gcode' },
+      download: { filename: 'cube.gcode' },
+      prepare: { method: body.control ? 1029 : 1020, params: {} },
+    };
+    return r.fulfill({ json: replies[body.action] });
+  });
+  await page.goto('/device');
+  await page.getByRole('button', { name: 'Add printer' }).click();
+  await page.getByLabel('Connection method').selectOption('cloud');
+  await page.getByRole('button', { name: 'Connect cloud printer' }).click();
+  const controls = page.locator('.live-device');
+  await controls.getByRole('button', { name: 'On', exact: true }).click();
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-sent1029', 'yes');
+  await page.getByRole('button', { name: 'Open camera' }).click();
+  await expect(body).toHaveAttribute('data-joined', 'yes');
+  await page.locator('.topbar-tab[data-tab=prepare]').click();
+  await expect(body).toHaveAttribute('data-left', 'yes');
+  const group = page.getByRole('group', { name: 'Print plate' });
+  await group.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Print plate', exact: true }).click();
+  await group.getByRole('button', { name: 'Print plate', exact: true }).click();
+  const confirmations: string[] = [];
+  page.on('dialog', async (dialog) => {
+    confirmations.push(dialog.message());
+    await dialog.accept();
+  });
+  await page.getByRole('button', { name: 'Start print' }).click();
+  await expect(body).toHaveAttribute('data-sent1057', 'yes');
+  await expect(body).toHaveAttribute('data-sent1020', 'yes');
+  expect(confirmations).toHaveLength(2);
+  await expect(controls).toBeVisible({ timeout: 10000 });
+});

@@ -1,3 +1,4 @@
+import { connectCloud, disconnectCloud, useCloudDevice } from './elegooLink';
 import { api, unwrap } from '../api/client';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useT } from '../i18n/store';
@@ -7,6 +8,7 @@ type Action = 'login' | 'list' | 'files' | 'disconnect';
 type Result = {
   printers?: Printer[] | null;
   files?: string[];
+  live?: boolean;
   more?: boolean;
   error?: string;
 };
@@ -40,13 +42,32 @@ export function ElegooCloud({
   busy,
   setBusy,
   close,
+  select,
 }: {
   busy: boolean;
   setBusy: (value: boolean) => void;
   close: () => void;
+  select: (id: string) => void;
 }) {
   const { t } = useT();
   const started = useRef(false);
+  const [available, setAvailable] = useState(false);
+  const linked = useCloudDevice((s) => s.device);
+  async function connect() {
+    setBusy(true);
+    setError('');
+    try {
+      const row = printers?.find((row) => row.serial === serial);
+      if (!row) return;
+      const id = await connectCloud(serial, row.name);
+      select(id);
+      close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('Could not connect to the cloud printer.'));
+    } finally {
+      setBusy(false);
+    }
+  }
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [serial, setSerial] = useState('');
   const [files, setFiles] = useState<string[]>();
@@ -60,7 +81,9 @@ export function ElegooCloud({
     setBusy(true);
     setError('');
     try {
+      if (action === 'disconnect') await disconnectCloud();
       const result = await cloud(action, serial, page);
+      if (action !== 'files') setAvailable(!!result.live);
       setOffline(false);
       if (result.error) {
         if (result.error === 'expired') {
@@ -142,6 +165,24 @@ export function ElegooCloud({
               ))}
             </select>
           </label>
+          {available && (
+            <>
+              <p>
+                {t(
+                  'Connect loads Agora from jsDelivr. Keep this browser tab open. Close other slicer connections first. Video loads only when you open the camera.',
+                )}
+              </p>
+              {linked ? (
+                <button type="button" disabled={busy} onClick={() => void disconnectCloud()}>
+                  {t('Close cloud connection')}
+                </button>
+              ) : (
+                <button type="button" disabled={busy || !serial} onClick={() => void connect()}>
+                  {t('Connect cloud printer')}
+                </button>
+              )}
+            </>
+          )}
           <button type="button" disabled={busy} onClick={() => void run('files')}>
             {t('Browse files')}
           </button>

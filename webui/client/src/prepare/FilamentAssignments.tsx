@@ -1,3 +1,4 @@
+import { useWithCloud } from '../device/elegooLink';
 import { WindowTitle } from '../ui/WindowTitle';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -30,7 +31,7 @@ export function FilamentAssignments({
     queryFn: ({ signal }) => unwrap(api.GET('/api/v1/bambu/devices', { signal })),
     refetchInterval: 15000,
   });
-  const sources = devices.data?.filter((d) => d.state.slots?.length) ?? [];
+  const sources = useWithCloud(devices.data).filter((d) => d.state.slots?.length || d.state.canvas?.length);
   const printer = sources.find((d) => d.id === device) ?? (!device ? sources[0] : undefined);
   const save = useMutation({
     mutationFn: () =>
@@ -44,7 +45,14 @@ export function FilamentAssignments({
       onClose();
     },
   });
-  const usable = printer?.state.slots ?? [];
+  const usable: Slot[] =
+    printer?.state.slots ??
+    printer?.state.canvas?.map((row) => ({
+      slot: row.unit * 4 + row.tray,
+      type: row.type,
+      color: row.color,
+    })) ??
+    [];
   function fromTray(s: Slot, i: number) {
     const options = original.presets.filter((p) => p.material === s.type);
     const preset =
@@ -88,8 +96,9 @@ export function FilamentAssignments({
                     setRows(next);
                   }}
                 >
-                  <span style={{ background: s.color }} /> AMS {Math.floor(s.slot / 4) + 1} ·{' '}
-                  {(s.slot % 4) + 1} {s.type} {s.remaining !== undefined ? s.remaining + '%' : ''}
+                  <span style={{ background: s.color }} /> {printer?.state.canvas ? 'Canvas' : 'AMS'}{' '}
+                  {Math.floor(s.slot / 4) + 1} · {(s.slot % 4) + 1} {s.type}{' '}
+                  {s.remaining !== undefined ? s.remaining + '%' : ''}
                 </button>
               ))}
             </div>

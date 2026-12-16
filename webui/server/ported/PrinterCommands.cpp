@@ -16,6 +16,7 @@
 #include "events/JobRegistry.hpp"
 #include "http/HttpServer.hpp"
 #include "slicing/SliceService.hpp"
+#include "services/ElegooCloud.hpp"
 #include "presets/PresetService.hpp"
 
 #include <functional>
@@ -396,6 +397,34 @@ json start_message(const json& options, const std::string& name, const std::stri
     return {{"print", request}};
 }
 } // namespace
+
+// Cloud and LAN use the same CC2 method numbers, safety checks and Canvas tool numbering.
+// Only the transport differs. The browser publishes the returned request once over RTM.
+ElegooLive elegoo_live(SliceService& slicing, PresetService& presets)
+{
+    return {
+        [&slicing, &presets](const json& input) {
+            const auto& state = input.at("state");
+            require(state.value("connection", "") == "online");
+            if (input.contains("control")) {
+                const auto& control = input.at("control");
+                const json device{{"state", state}, {"transport", "centauri"}, {"revision", control.at("revision")},
+                                  {"controls", {{"bed", 110}, {"nozzle", 300}, {"chamber", 60}, {"aux", true}, {"exhaust", true}}}};
+                return command(device, control, presets);
+            }
+            const auto& plan = input.at("plan");
+            require(idle(state) && plan.at("model_id") == centauri_model && !plan.at("plate").is_null() &&
+                    plan == slicing.print_plan(input.at("project").get<std::string>(), plan.at("plate")));
+            return centauri_start(state, plan, input.at("canvas"), input.at("name"));
+        },
+        [&slicing](const json& input, const std::string& name, ElegooUpload upload) {
+            const auto& plan = input.at("plan");
+            require(input.at("approved") == true && plan.at("model_id") == centauri_model && !plan.at("plate").is_null());
+            return slicing.submit_gcode(input.at("project"), plan, name,
+                [upload, name](const std::string& file, JobContext& job) { upload(file, name, job); });
+        }
+    };
+}
 
 void PrinterRegistry::add_control_routes(HttpServer& server, SliceService& slicing, PresetService& presets)
 {

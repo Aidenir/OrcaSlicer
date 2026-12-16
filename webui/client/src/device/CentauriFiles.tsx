@@ -1,3 +1,4 @@
+import { getCloud, isCloud } from './elegooLink';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, unwrap } from '../api/client';
@@ -14,13 +15,15 @@ export function CentauriFiles({ device }: { device: Devices[number] }) {
   const online = state.connection === 'online';
   const idle =
     online && (state.gcode_state === 'IDLE' || state.gcode_state === 'FINISH') && !state.print_error;
-  const library = (action: 'list' | 'history' | 'delete', name?: string) =>
-    unwrap(
-      api.POST('/api/v1/centauri/printers/{id}/library', {
-        params: { path: { id } },
-        body: { action, name, offset, medium: source === 'u-disk' ? 'u-disk' : 'local' },
-      }),
-    );
+  const library = async (action: 'list' | 'history' | 'delete', name?: string) =>
+    isCloud(id)
+      ? getCloud(id).library(action, source === 'u-disk' ? 'u-disk' : 'local', offset, name)
+      : unwrap(
+          api.POST('/api/v1/centauri/printers/{id}/library', {
+            params: { path: { id } },
+            body: { action, name, offset, medium: source === 'u-disk' ? 'u-disk' : 'local' },
+          }),
+        );
   const files = useQuery({
     queryKey: ['centauri-files', id, source, offset],
     queryFn: () => library(history ? 'history' : 'list'),

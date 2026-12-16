@@ -1,3 +1,4 @@
+import { isCloud, disconnectCloud } from './elegooLink';
 import { ElegooCloud } from './ElegooCloud';
 import { WindowTitle } from '../ui/WindowTitle';
 import { useQuery } from '@tanstack/react-query';
@@ -125,22 +126,35 @@ export function PrinterSetup({
                 <span>
                   {row.name ?? row.model_id}
                   <small>
-                    {row.transport === 'moonraker'
-                      ? 'Klipper / Moonraker'
-                      : row.transport === 'centauri'
-                        ? 'Elegoo Centauri Carbon 2'
-                        : row.simulated
-                          ? t('Simulation')
-                          : row.transport === 'plugin'
-                            ? t('Network plugin')
-                            : t('LAN') + ' · ' + row.model_id}
+                    {isCloud(row.id)
+                      ? 'Elegoo Cloud'
+                      : row.transport === 'moonraker'
+                        ? 'Klipper / Moonraker'
+                        : row.transport === 'centauri'
+                          ? 'Elegoo Centauri Carbon 2'
+                          : row.simulated
+                            ? t('Simulation')
+                            : row.transport === 'plugin'
+                              ? t('Network plugin')
+                              : t('LAN') + ' · ' + row.model_id}
                   </small>
                 </span>
               </button>
             ))}
           </div>
           {!devices.length && <small>{t('No saved printers.')}</small>}{' '}
-          {enabled && device?.transport && (
+          {enabled && isCloud(device?.id) && (
+            <button
+              type="button"
+              onClick={() => {
+                void disconnectCloud();
+                refresh();
+              }}
+            >
+              {t('Close cloud connection')}
+            </button>
+          )}
+          {enabled && device?.transport && !isCloud(device.id) && (
             <button disabled={busy} onClick={() => void remove(device.id)}>
               {t('Remove printer')}
             </button>
@@ -206,7 +220,12 @@ export function PrinterSetup({
               </select>
             </label>
             {cloud ? (
-              <ElegooCloud busy={busy} setBusy={setBusy} close={() => dialog.current?.close()} />
+              <ElegooCloud
+                select={select}
+                busy={busy}
+                setBusy={setBusy}
+                close={() => dialog.current?.close()}
+              />
             ) : (
               <>
                 <p>{t('Make sure the printer and Orca server are on the same local network.')}</p>

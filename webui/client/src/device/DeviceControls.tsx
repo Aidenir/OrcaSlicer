@@ -1,3 +1,5 @@
+import { getCloud, isCloud } from './elegooLink';
+import { CloudCamera } from './CloudCamera';
 import { amsSlotLabel } from '../prepare/ams';
 import { BambuSettings } from './BambuSettings';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -130,12 +132,14 @@ export function DeviceControls({
     setBusy(true);
     setError('');
     try {
-      await unwrap(
-        api.POST('/api/v1/bambu/printers/{id}/command', {
-          params: { path: { id } },
-          body: { action, revision, value, ...options },
-        }),
-      );
+      if (isCloud(id)) await getCloud(id).control({ action, revision, value, ...options });
+      else
+        await unwrap(
+          api.POST('/api/v1/bambu/printers/{id}/command', {
+            params: { path: { id } },
+            body: { action, revision, value, ...options },
+          }),
+        );
     } catch (e) {
       setError(e instanceof Error ? e.message : t('Unable to send command.'));
       refresh();
@@ -168,7 +172,7 @@ export function DeviceControls({
   return (
     <div className="live-device">
       <div id="printer-status">
-        {controls.camera && <Camera id={id} />}
+        {controls.camera && (isCloud(id) ? online && <CloudCamera id={id} /> : <Camera id={id} />)}
         {children}
       </div>
       <div id="printer-controls">

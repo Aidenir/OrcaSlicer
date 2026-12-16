@@ -26,7 +26,7 @@ The architecture and API sections describe the target design. See [README.md](RE
     models (M5-9).
   - **Firmware is unknown and varies.** The server should detect what the printer allows (normal LAN mode, LAN-only,
     Developer mode) and tells the user what to change, instead of assuming one mode.
-- **Local network only.** The server talks to printers on the LAN; Bambu cloud (account login, cloud relay, remote
+- **Local network by default.** Elegoo Cloud is opt-in for CC2. Bambu cloud (account login, cloud relay, remote
   camera) is out of scope. Remote access, if wanted, is the user's VPN or reverse proxy to the server.
 - **Touch and phones later, but designed in now.** The first UI targets desktop browsers. Every component must still
   work with touch and narrow screens being added later without a rewrite (see §7, "Touch-ready rules").
@@ -317,7 +317,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | **M7-4** | ⬜ Open | Device tab for these printers: embed the printer's own web UI (Mainsail/Fluidd/OctoPrint) as desktop does, through a server-side reverse proxy. |
 | **M7-5** | 🟡 Partial. Native HTTP polling, printer state and typed controls verified against a simulator. Test with physical Klipper machines. | Moonraker native status via `OrcaPrinterAgent` / Moonraker agent. |
 | **M7-6** | 🟡 Partial. Release simulator covers registration, default PLA selection, slicing, transfer, fan scaling, calibration, motion, tray commands, storage, history and rechecking Canvas after upload. Browser tests cover multicolor selection and starting from the review dialog. MJPEG tested with synthetic frames. Verify firmware, actual mapping and physical operation on hardware. | Support the Elegoo Centauri Carbon 2 in the Web UI. Use the ECC2 profiles and the CC2 path in `src/slic3r/Utils/ElegooLink.cpp` as references. Verify profile selection, slicing, saved LAN connection, status, file transfer and print submission. Report simulated and physical checks separately. |
-| **M7-7** | 🟡 Partial. Elegoo Cloud under Add printer alongside CC2 LAN, one server account, initial desktop sign-in helper, persistent sessions, on-demand refresh and read-only printer and file catalogs in ordinary browsers. Simulated checks only. Live sign-in, Matrix coexistence, RTM, video and printing remain unverified or pending. | Offer Elegoo Cloud alongside LAN for CC2. Verify account disconnect and expiry, bound printers, status, controls, RTC camera, signed upload, CANVAS mapping and confirmed start. Check simultaneous Matrix notifications on hardware. |
+| **M7-7** | 🟡 Partial. Add printer supports Matrix sign-in through the desktop helper, refresh, disconnect and catalogs. One active browser tab provides CC2 monitoring, controls, storage, opt-in video, CANVAS mapping, signed single-plate transfer under 500 MiB and separate start confirmation. Release HTTPS simulator and browser mocks pass. Verify real account, firmware, camera, transfers, printing and Matrix notifications on hardware. | Offer Elegoo Cloud alongside LAN for CC2. Verify account disconnect and expiry, bound printers, status, controls, RTC camera, signed upload, CANVAS mapping and confirmed start. Check simultaneous Matrix notifications on hardware. |
 
 ### M8 — Advanced editing tools (depends on M2; each WP independent)
 

@@ -247,7 +247,7 @@ int main(int argc, char** argv)
     Web::HttpServer server(http);
     printers.add_routes(server);
     if (args.count("bambu-printers") || args.count("bambu-controls"))
-        Web::register_elegoo_cloud(server, jobs, data);
+        Web::register_elegoo_cloud(server, jobs, data, {}, args.count("bambu-controls") ? Web::elegoo_live(slicing, presets) : Web::ElegooLive{});
     if (args.count("bambu-controls"))
         printers.add_control_routes(server, slicing, presets);
     bambu.add_routes(server);
