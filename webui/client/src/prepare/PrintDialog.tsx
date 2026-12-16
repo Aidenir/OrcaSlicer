@@ -182,15 +182,22 @@ export function PrintDialog({
     selection ?? (printer ? 'checking' : plan?.storage ? 'storage' : sendOnly ? 'none' : 'queue');
   const gcode = printer?.transport === 'centauri' || printer?.transport === 'moonraker';
   const checking = printer && destination === 'checking' && submit.isIdle;
-  const canStart =
-    printer?.controls &&
-    !printer.simulated &&
-    plate !== null &&
-    printer.state.nozzle_diameter &&
-    plan?.items.length === 1 &&
-    plan.items[0]?.nozzle_diameters?.length === 1 &&
-    (printer.state.gcode_state === 'IDLE' || printer.state.gcode_state === 'FINISH') &&
-    !printer.state.print_error;
+  function startBlocker() {
+    if (!printer?.controls || printer.simulated) return t('Select a printer with print controls enabled.');
+    if (plate === null || plan?.items.length !== 1) return t('Select a single plate to start printing.');
+    const state = printer.state;
+    if (state.connection !== 'online') return t('Wait for the printer to come online.');
+    if (state.print_error) return t('Clear the active error on the printer before starting a print.');
+    if (!state.nozzle_diameter) return t('Wait for the printer to report its nozzle diameter.');
+    if (plan.items[0]?.nozzle_diameters?.length !== 1) return t('Select a slice with one nozzle diameter.');
+    if (state.gcode_state === 'FAILED' && !gcode) {
+      if (state.print_error === 0) return;
+      return t('Wait for the printer to confirm that the previous error has cleared.');
+    }
+    if (state.gcode_state !== 'IDLE' && state.gcode_state !== 'FINISH')
+      return t('Wait for the printer to become idle.');
+  }
+  const blocker = startBlocker();
   const storage = storedOnly || (submit.variables?.upload ?? destination === 'storage');
   const cancel = useMutation({
     mutationFn: (id: string) => unwrap(api.POST('/api/v1/jobs/{id}/cancel', { params: { path: { id } } })),
@@ -587,20 +594,14 @@ export function PrintDialog({
                 connection={printer.state.connection}
                 nozzle={printer.state.nozzle_diameter}
                 onStart={
-                  canStart ? (start) => submit.mutate({ body: plan, upload: false, start }) : undefined
+                  !blocker ? (start) => submit.mutate({ body: plan, upload: false, start }) : undefined
                 }
                 device={printer.id}
                 model={printer.model_id}
                 slots={printer.state.slots ?? []}
               />
             )}
-            {!sendOnly && checking && printer.controls && !gcode && !canStart && (
-              <p>
-                {t(
-                  'To start printing, select a single plate and wait for an idle printer with a reported nozzle diameter.',
-                )}
-              </p>
-            )}
+            {!sendOnly && checking && printer.controls && !gcode && blocker && <p>{blocker}</p>}
             {!error && !loadingDevices && !checking && !blocked && submit.isIdle && (
               <p>
                 {storage

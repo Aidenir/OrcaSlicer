@@ -364,7 +364,11 @@ json review(BambuService& printer, const json& plan, const json& body)
 {
     auto snapshot = printer.snapshot();
     const auto& state = snapshot.at("state");
-    require(idle(state) && state.value("connection", "") == "online" && !plan.at("plate").is_null() &&
+    // MachineObject::is_printing_finished includes FAILED. Bambu keeps the previous
+    // job result while idle. Require an explicit zero error before starting again.
+    const bool failed_job_ended = state.value("gcode_state", "") == "FAILED" &&
+                                   state.contains("print_error") && state.at("print_error") == 0;
+    require((idle(state) || failed_job_ended) && state.value("connection", "") == "online" && !plan.at("plate").is_null() &&
             plan.at("items").size() == 1 && state.contains("nozzle_diameter") &&
             plan.at("items").at(0).at("nozzle_diameters").size() == 1);
     auto options = printer.check_mapping(plan, body).at("plates").at(0);

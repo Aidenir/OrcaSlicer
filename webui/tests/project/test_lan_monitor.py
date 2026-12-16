@@ -271,6 +271,40 @@ class LanMonitor(unittest.TestCase):
         self.assertEqual([path for path, key in requests if "query" not in path], ["/printer/print/pause"])
         self.assertTrue(all(key == "testonly" for path, key in requests))
 
+    def test_start_after_failed_job(self):
+        from test_sliced_archive import SlicedArchive
+
+        self.start(managed=True, storage=True)
+        control = self.connect()
+        api = SlicedArchive()
+        api.base = self.base.removesuffix("bambu/")
+        api.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        project = "projects/" + api.api("projects", {})["id"]
+        api.api(project + "/ops", dict(op="plate.edit", action="primitive", shape="Cube",
+                size=[12, 12, 4], plate=0, revision=api.api(project)["revision"]))
+        api.run_job(project + "/plates/1/slice")
+        plan = api.api(project + "/print-plan", dict(plate=0))
+        body = dict(device="printer-fixture", plan=plan, external=True, mapping={})
+        start = project + "/bambu/start"
+
+        def report(status, **fields):
+            publish(control, TOPIC, {"print": dict(command="push_status", gcode_state=status,
+                                                   nozzle_diameter="0.4", **fields)})
+            self.wait_for("online", gcode_state=status, nozzle_diameter=0.4, **fields)
+
+        for status, fields in [("FAILED", {}), ("FAILED", {"print_error": 42}),
+                               ("RUNNING", {"print_error": 0}), ("PAUSE", {"print_error": 0})]:
+            report(status, **fields)
+            with self.assertRaises(HTTPError) as refused:
+                api.api(start, body)
+            self.assertEqual(refused.exception.code, 409)
+        report("FAILED", print_error=0)
+        api.run_job(start, body)
+        header, data = packet(control.makefile("rb"))
+        self.assertEqual(header, b"\x30")
+        length = int.from_bytes(data[:2], "big")
+        self.assertEqual(json.loads(data[2 + length:])["print"]["command"], "project_file")
+
     def test_managed_storage(self):
         self.start(managed=True, storage=True)
         control = self.connect()

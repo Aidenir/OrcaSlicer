@@ -2434,7 +2434,7 @@ test('starts a single plate after an AMS check and opens Device on success', asy
       timelapse: true,
     },
     controls: { bed: 110, nozzle: 300 },
-    state: { connection: 'online', gcode_state: 'IDLE', nozzle_diameter: 0.4, slots },
+    state: { connection: 'online', gcode_state: 'FAILED', print_error: 42, nozzle_diameter: 0.4, slots },
   };
   await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [device] }));
   await page.route('**/api/v1/projects/1/print-plan', (r) => r.fulfill({ json: plan }));
@@ -2463,7 +2463,11 @@ test('starts a single plate after an AMS check and opens Device on success', asy
   const start = dialog.getByRole('button', { name: 'Start print' });
   await expect(dialog.getByText('High Temp Plate')).toBeVisible();
   await expect(dialog.getByText('A1', { exact: false }).first()).toBeVisible();
+  const error = dialog.getByText('Clear the active error on the printer before starting a print.');
+  await expect(error).toBeVisible();
+  device.state.print_error = 0;
   await dialog.getByRole('button', { name: 'Refresh' }).click();
+  await expect(error).toHaveCount(0);
   await page.screenshot({ path: 'test-results/send-job.png' });
   await page.setViewportSize({ width: 390, height: 780 });
   expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

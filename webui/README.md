@@ -162,7 +162,9 @@ first AMS. If the slice already uses the right material, select the tray here wi
 syncing or slicing again. A detected tray remains selectable at an estimated 0%.
 Check that the spool has enough filament before starting. The upper swatch shows the sliced color and the lower swatch shows the spool.
 Check the bed is clear, then choose **Check mapping** and **Start print**. The printer must be idle and report
-a matching nozzle for a single-nozzle slice. Orca uploads the 3MF over FTPS and rechecks the
+a matching nozzle for a single-nozzle slice. Bambu printers can continue to report `FAILED`
+after a job ends. An online printer in this state can start a new job when it explicitly
+reports zero print errors. Orca uploads the 3MF over FTPS and rechecks the
 printer before requesting a start. Three seconds after a successful send, the dialog closes and **Device** opens for the target printer.
 Check the printer's actual job status there. Failed or cancelled transfers stay in the dialog.
 For a single material, choose **Use external spool** and verify the loaded material yourself.
