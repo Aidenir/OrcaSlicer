@@ -228,7 +228,8 @@ On a Centauri Carbon 2, purge volumes are recalculated when the printer, a filam
 a colour changes, with ElegooSlicer's x1.0 multiplier and colour overrides. Other printers keep
 the default volumes. There is no editor for them yet.
 Its sliced G-code also leaves the print speed alone at filament changes, so a speed chosen on the
-printer or in **Device** lasts.
+printer or in **Device** lasts. Syncing from CANVAS picks the preset you applied the last
+time you synced that tray, while the tray holds the same material. This is remembered in the browser.
 
 In **Device**, select a reported slot and expand **Edit tray filament** to update the printer.
 A printer reporting remote drying support and dryer settings also shows drying controls.
