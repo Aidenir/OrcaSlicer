@@ -5,7 +5,8 @@ import { requirements } from './ams';
 import { WindowTitle } from '../ui/WindowTitle';
 import { PlateUploads } from './PlateUploads';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { navigate } from '../app/routes';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { api, unwrap } from '../api/client';
@@ -193,6 +194,17 @@ export function PrintDialog({
     plan.items.some((item) => item.issue || !item.slice_id);
   const error = review.error ?? submit.error ?? status.error ?? (submit.isIdle ? devices.error : null);
   const progress = status.data;
+  const [batchDevice, setBatchDevice] = useState<string>();
+  const sent = !!batchDevice || ((live || storage) && progress?.state === 'done' && !error);
+  const showDevice = useEffectEvent(() => {
+    onClose();
+    navigate('device', batchDevice ?? submit.variables?.transfer?.device ?? submit.variables?.start?.device);
+  });
+  useEffect(() => {
+    if (!sent) return;
+    const timer = window.setTimeout(showDevice, 3000);
+    return () => window.clearTimeout(timer);
+  }, [sent]);
   return createPortal(
     <dialog
       ref={ref}
@@ -268,7 +280,7 @@ export function PrintDialog({
                         submit.isIdle ? (
                         <select
                           aria-label={t('Destination')}
-                          disabled={batch}
+                          disabled={batch || !!batchDevice}
                           value={destination}
                           onChange={(e) => setSelection(e.target.value)}
                         >
@@ -326,7 +338,7 @@ export function PrintDialog({
                         <label>
                           {t('Printer')}
                           <select
-                            disabled={batch}
+                            disabled={batch || !!batchDevice}
                             value={printer.id}
                             onChange={(event) => setPrinterId(event.target.value)}
                           >
@@ -436,7 +448,11 @@ export function PrintDialog({
                   plan={plan}
                   transport={printer.transport}
                   busy={batch}
-                  onBusy={setBatch}
+                  onBusy={(busy) => {
+                    if (busy) setBatchDevice(undefined);
+                    setBatch(busy);
+                  }}
+                  onComplete={setBatchDevice}
                 />
               )}
             {checking &&
@@ -547,22 +563,7 @@ export function PrintDialog({
                 connection={printer.state.connection}
                 nozzle={printer.state.nozzle_diameter}
                 onStart={
-                  canStart
-                    ? (start) => {
-                        if (
-                          window.confirm(
-                            [
-                              printer.name ?? printer.model_id,
-                              plan.items[0]?.name,
-                              t(
-                                'Check that the bed is clear and the selected filament is loaded. Upload this plate and start printing now?',
-                              ),
-                            ].join('\n'),
-                          )
-                        )
-                          submit.mutate({ body: plan, upload: false, start });
-                      }
-                    : undefined
+                  canStart ? (start) => submit.mutate({ body: plan, upload: false, start }) : undefined
                 }
                 device={printer.id}
                 model={printer.model_id}

@@ -97,6 +97,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
             ))}
           </nav>
         )}
+        {compact && <ProjectTabs />}
         <section className="sidebar-section printer-section">
           <header className="sidebar-title">
             <Icon name="printer" size={18} />
@@ -232,7 +233,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
 
       {state && <PlateMenu bed={bed!} preview={preview} />}
       <div className="viewport-column">
-        <ProjectTabs />
+        {!compact && <ProjectTabs />}
         {state && preview ? (
           <PreviewArea
             bed={bed!}

@@ -11,6 +11,7 @@ export function PlateUploads({
   transport,
   busy,
   onBusy,
+  onComplete,
 }: {
   plan: Plan;
   id: string;
@@ -18,6 +19,7 @@ export function PlateUploads({
   transport: string;
   busy: boolean;
   onBusy: (busy: boolean) => void;
+  onComplete: (device: string) => void;
 }) {
   const { t } = useT();
   const [selected, setSelected] = useState(() =>
@@ -78,6 +80,7 @@ export function PlateUploads({
         }
         setActive(undefined);
       }
+      if (!stop.current) onComplete(device);
     } catch (e) {
       setError((e as Error).message);
     } finally {

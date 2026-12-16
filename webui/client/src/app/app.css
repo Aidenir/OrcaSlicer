@@ -328,13 +328,13 @@ body {
   float: right;
 }
 
-@media (min-width: 761px) and (max-width: 1100px) {
+@media (min-width: 761px) and (max-width: 1180px) {
   .topbar-tab {
     padding: 0 6px;
     gap: 5px;
   }
 }
-@media (min-width: 761px) and (max-width: 950px) and (pointer: fine) {
+@media (min-width: 761px) and (max-width: 1080px) and (pointer: fine) {
   .topbar-tab img {
     display: none;
   }

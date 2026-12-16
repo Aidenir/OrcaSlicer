@@ -10,7 +10,7 @@ interface JobsState {
   /** By id; the running jobs and the latest finished ones. */
   jobs: Record<string, Job>;
   /** Replaces the jobs with the server's list. */
-  replace(jobs: Job[]): void;
+  replace(jobs: Job[], before?: Record<string, Job>): void;
   /** Applies a job.* event; other events are ignored. */
   apply(event: ServerEvent): void;
 }
@@ -19,11 +19,18 @@ const finished = (job: Job | undefined) => job !== undefined && job.state !== 'r
 
 export const useJobs = create<JobsState>()((set) => ({
   jobs: {},
-  replace: (list) =>
+  replace: (list, before) =>
     set((state) => {
       const jobs: Record<string, Job> = {};
       // A list read while events arrived may be older than them: a job that has finished stays so.
       for (const job of list) jobs[job.id] = finished(state.jobs[job.id]) ? state.jobs[job.id]! : job;
+      // WebSocket updates can beat the initial HTTP snapshot, including a new
+      // job that is absent from the snapshot entirely.
+      if (before) {
+        for (const [id, current] of Object.entries(state.jobs)) {
+          if (current !== before[id] && !finished(jobs[id])) jobs[id] = current;
+        }
+      }
       return { jobs };
     }),
   apply: (event) =>
@@ -59,8 +66,9 @@ export const useJobs = create<JobsState>()((set) => ({
 }));
 
 export async function refreshJobs(): Promise<void> {
+  const before = useJobs.getState().jobs;
   const { jobs } = await unwrap(api.GET('/api/v1/jobs'));
-  useJobs.getState().replace(jobs);
+  useJobs.getState().replace(jobs, before);
 }
 
 export async function cancelJob(id: string): Promise<void> {

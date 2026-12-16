@@ -1435,6 +1435,8 @@ test('sends a single plate to printer storage without queueing a print', async (
   await expect(dialog.getByRole('status')).toContainText('plate_1.gcode.3mf');
   expect(calls).toEqual([plan]);
   expect(queued).toBe(false);
+  await expect(page).toHaveURL(/\/device$/);
+  await expect(dialog).toHaveCount(0);
 });
 
 test('monitors printer reports and clears old fields when a simulation restarts', async ({ page }) => {
@@ -2349,9 +2351,7 @@ test('sends typed commands only to the selected live printer and keeps the camer
   await expect(controls.getByRole('alert')).toHaveText('Printer busy');
 });
 
-test('requires a current AMS check and explicit confirmation to start a single live plate', async ({
-  page,
-}) => {
+test('starts a single plate after an AMS check and opens Device on success', async ({ page }) => {
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));
   server.finishSlice();
@@ -2425,16 +2425,16 @@ test('requires a current AMS check and explicit confirmation to start a single l
   await page.screenshot({ path: 'test-results/send-mobile.png' });
   await expect(start).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Check mapping' }).click();
-  page.once('dialog', (d) => d.dismiss());
-  await start.click();
   expect(calls).toHaveLength(0);
-  page.once('dialog', (d) => d.accept());
   await start.click();
   await expect(dialog.getByRole('status')).toContainText('Print request sent');
+  await expect(page).toHaveURL(/\/device$/);
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => history.state.device)).toBe('printer-1');
   expect(calls).toMatchObject([{ plan, device: 'printer-1', slots, mapping: { 0: 0 } }]);
 });
 
-test('Centauri Carbon 2 submits only after explicit confirmation', async ({ page }) => {
+test('Centauri Carbon 2 starts directly with the reviewed Canvas assignments', async ({ page }) => {
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));
   server.finishSlice();
@@ -2500,10 +2500,7 @@ test('Centauri Carbon 2 submits only after explicit confirmation', async ({ page
   await dialog.getByLabel('Timelapse').check();
   await dialog.getByLabel('Build plate').selectOption('B');
   await page.screenshot({ path: 'test-results/centauri.png' });
-  page.once('dialog', (d) => d.dismiss());
-  await start.click();
   expect(calls).toHaveLength(0);
-  page.once('dialog', (d) => d.accept());
   await start.click();
   await expect
     .poll(() => calls)

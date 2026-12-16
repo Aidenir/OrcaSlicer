@@ -151,9 +151,10 @@ printer list. Select a filament tile to change its AMS slot. A1 is the first slo
 first AMS. If the slice already uses the right material, select the tray here without
 syncing or slicing again. A detected tray remains selectable at an estimated 0%.
 Check that the spool has enough filament before starting. The upper swatch shows the sliced color and the lower swatch shows the spool.
-Choose **Check mapping**, then **Start print** and confirm. The printer must be idle and report
+Check the bed is clear, then choose **Check mapping** and **Start print**. The printer must be idle and report
 a matching nozzle for a single-nozzle slice. Orca uploads the 3MF over FTPS and rechecks the
-printer before requesting a start. Check **Device** for the printer's actual job status.
+printer before requesting a start. Three seconds after a successful send, the dialog closes and **Device** opens for the target printer.
+Check the printer's actual job status there. Failed or cancelled transfers stay in the dialog.
 For a single material, choose **Use external spool** and verify the loaded material yourself.
 The dialog shows the bed type from the slice. Check it against the installed plate.
 Review bed leveling, flow calibration, vibration calibration and timelapse before starting.
@@ -212,8 +213,7 @@ The first number of each Canvas assignment is the unit, the second is its tray. 
 needs a separate tray with the sliced material type. Check any color differences. For a
 single material without reported trays, explicitly confirm the external spool.
 
-**Upload only** transfers G-code to the printer. **Start print** asks for confirmation,
-uploads the reviewed slice and requests fresh machine and Canvas reports before sending the
+**Upload only** transfers G-code to the printer. **Start print** uploads the reviewed slice and requests fresh machine and Canvas reports before sending the
 start command. If the inventory no longer matches, the uploaded file can remain on the
 printer. Check the physical printer for actual tray selection and print status.
 
@@ -275,7 +275,7 @@ confirmation and an idle printer. Device polls the printer and offers temperatur
 homing, jog, extrusion, speed, pause, resume and stop controls. Actual limits and available
 commands depend on the Klipper configuration. Testing used a simulated Moonraker service.
 
-In Prepare and Preview, project tabs start at the viewport edge. Collapse the sidebar to give the tabs and plate the full width.
+In Prepare and Preview, project tabs start at the viewport edge. Collapse the sidebar to give the tabs and plate the full width. On compact screens, open **Settings** to reach the project tabs.
 
 ### Dialog windows
 

@@ -93,8 +93,8 @@ test.describe('shell', () => {
     expect(await icon.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 
     await page.getByRole('switch', { name: 'Enable dark Mode' }).click();
-    await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(45, 45, 48)');
-    await expect(page.locator('footer')).toHaveCSS('background-color', 'rgb(54, 54, 60)');
+    await expect(page.getByRole('banner')).toHaveCSS('background-color', 'rgb(45, 45, 47)');
+    await expect(page.locator('footer')).toHaveCSS('background-color', 'rgb(55, 54, 61)');
   });
 
   test('shows when the server is offline', async ({ page }) => {

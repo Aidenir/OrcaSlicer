@@ -118,17 +118,7 @@ export function CentauriReview({
           type="button"
           className="preset-dialog-button preset-dialog-primary"
           disabled={!ready}
-          onClick={() => {
-            if (
-              window.confirm(
-                t(
-                  'Verify the nozzle, clear bed and filament assignments. Upload and start printing on %s?',
-                  device.name ?? device.model_id,
-                ),
-              )
-            )
-              onStart({ bed, leveling, timelapse, external, mapping });
-          }}
+          onClick={() => onStart({ bed, leveling, timelapse, external, mapping })}
         >
           {t('Start print')}
         </button>,

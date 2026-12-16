@@ -27,10 +27,10 @@ export function tabFromPath(pathname: string): TabId {
   return (TABS as readonly string[]).includes(name ?? '') ? (name as TabId) : DEFAULT_TAB;
 }
 
-export function navigate(tab: TabId) {
+export function navigate(tab: TabId, device?: string) {
   const path = tabPath(tab);
   if (window.location.pathname === path) return;
-  window.history.pushState(null, '', path);
+  window.history.pushState(device ? { device } : null, '', path);
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
 }
 

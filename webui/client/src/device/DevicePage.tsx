@@ -298,7 +298,7 @@ export function DevicePage() {
     hms: t('Assistant(HMS)'),
   };
   const [view, setView] = useState<keyof typeof destinations>('status');
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState<string | undefined>(() => window.history.state?.device);
   const devices = useQuery({
     queryKey: devicesKey,
     queryFn: ({ signal }) => unwrap(api.GET('/api/v1/bambu/devices', { signal })),

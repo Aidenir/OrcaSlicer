@@ -42,6 +42,18 @@ describe('jobs store', () => {
     expect(useJobs.getState().jobs['2']!.state).toBe('running');
   });
 
+  it('keeps new jobs and progress received while loading the job list', () => {
+    useJobs.getState().replace([job('1'), job('3')]);
+    const before = useJobs.getState().jobs;
+    apply(1, 'job.started', job('2'));
+    apply(2, 'job.progress', { id: '1', percent: 40 });
+    useJobs.getState().replace([job('1')], before);
+    const jobs = useJobs.getState().jobs;
+    expect(jobs['1']?.percent).toBe(40);
+    expect(jobs['2']?.state).toBe('running');
+    expect(jobs['3']).toBeUndefined();
+  });
+
   it('ignores other events', () => {
     apply(1, 'project.changed', { id: '1' });
     expect(useJobs.getState().jobs).toEqual({});
