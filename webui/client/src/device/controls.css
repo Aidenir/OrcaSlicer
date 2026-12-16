@@ -61,6 +61,7 @@
   opacity: 0.5;
 }
 .managed .live-device .camera-preview,
+.live-device .camera-empty,
 .live-device .camera-frame {
   width: 100%;
   display: block;
@@ -72,7 +73,18 @@
   padding: 0;
   color: white;
 }
-.managed .live-device .camera-preview {
+.live-device .camera-frame[hidden] {
+  display: none;
+}
+.managed .live-device .camera-preview:not(.bambu),
+.live-device .camera-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.managed .live-device .camera-preview.bambu {
   background: center/cover url('/app-icons/live-stream.png');
 }
 .live-device .camera-bar button {
