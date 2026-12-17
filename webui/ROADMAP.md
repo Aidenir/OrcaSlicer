@@ -278,7 +278,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 
 | WP | Status | Task |
 |---|---|---|
-| **M4-1** | ✅ Done | Production `libvgcode.wasm` package + React `<ToolpathCanvas>`, sharing the camera with the prepare scene so switching tabs keeps the view. |
+| **M4-1** | ✅ Done | Production `libvgcode.wasm` package + React `<ToolpathCanvas>`, sharing the camera with the prepare scene so switching tabs keeps the view. Integer samplers are `highp`, so toolpaths of more than 32768 vertices draw correctly on GPUs that read lowp as 16 bits (checked on Hook.stl, AMD with Chrome). |
 | **M4-2** | ✅ Done. Canceled mounts skip the initial transfer and buffer allocation. | Streaming: chunked toolpath download, progressive display while loading, memory caps for huge files. |
 | **M4-3** | ✅ Done | Legend (feature types, colours, visibility toggles, per-feature time/filament), view-type switch (line type, height, width, speed, fan, temp, volumetric rate, filament, layer time, …). |
 | **M4-4** | ✅ Done | Vertical layer slider (with custom G-code markers: colour change, pause, custom) and horizontal move slider; adding a colour change re-slices as desktop does. |

@@ -35,3 +35,12 @@ export function vgcodeInputsHash(root = resolve(import.meta.dirname, '../../..')
   }
   return hash.digest('hex');
 }
+
+/**
+ * The integer samplers of the browser shaders that are lowp or mediump. On some GPUs (Chrome on AMD)
+ * those read segment ids as 16 bits, so segments from vertex 32768 on are drawn from other data.
+ */
+export function lowPrecisionIntegerSamplers(root = resolve(import.meta.dirname, '../../..')) {
+  const shaders = readFileSync(join(root, 'src/libvgcode/src/ShadersES.hpp'), 'utf8');
+  return shaders.match(/(lowp|mediump)\s+[ui]sampler\w*/g) ?? [];
+}
