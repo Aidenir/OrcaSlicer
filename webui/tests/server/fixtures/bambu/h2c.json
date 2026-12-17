@@ -1,0 +1,7 @@
+{
+  "model_id": "O1C",
+  "reports": [
+    {"print":{"command":"push_status","gcode_state":"PREPARE","mc_percent":0,"device":{"extruder":{"state":2}}}},
+    {"print":{"command":"push_status","gcode_state":"RUNNING","mc_percent":2,"device":{"extruder":{"state":18}}}}
+  ]
+}

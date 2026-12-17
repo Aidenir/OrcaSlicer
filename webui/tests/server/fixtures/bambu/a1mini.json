@@ -1,0 +1,7 @@
+{
+  "model_id": "N1",
+  "reports": [
+    {"print":{"command":"push_status","gcode_state":"RUNNING","mc_percent":"14","bed_temper":55,"nozzle_temper":212,"spd_lvl":2}},
+    {"print":{"command":"push_status","gcode_state":"PAUSE","mc_percent":15,"layer_num":12,"total_layer_num":80}}
+  ]
+}

@@ -45,7 +45,7 @@ def publish(sock, topic, report):
 
 
 class LanMonitor(unittest.TestCase):
-    def start(self, serial="093TESTP2S", managed=False, storage=False, moon_port=None):
+    def start(self, serial="093TESTP2S", managed=False, storage=False, moon_port=None, model="N7"):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         if storage:
@@ -61,7 +61,7 @@ class LanMonitor(unittest.TestCase):
         cfg.touch(mode=0o600)
         cfg.write_text(json.dumps(dict(ip="127.0.0.1", mqtt_port=self.listener.getsockname()[1],
                                        port=self.storage.config["port"] if storage else 990,
-                                       serial=serial, name="Studio P2S", model_id="N7",
+                                       serial=serial, name="Studio fixture", model_id=model,
                                        access_code="testonly", ca_file=ca)))
         flags = ["--bambu-monitor", cfg]
         if managed:
@@ -133,6 +133,31 @@ class LanMonitor(unittest.TestCase):
                 return device
             time.sleep(.1)
         self.fail(str(device))
+
+    def test_family_reports_over_tls(self):
+        # The test certificate fixes the serial and MQTT topic. The profile
+        # and push frames come from the same fixtures as --bambu-replay.
+        for filename, percent, fields in [
+            ("a1mini", 15, dict(speed_mode=1, bed_temper=55, gcode_state="PAUSE")),
+            ("x1c", 100, dict(lamp=True, chamber_temper=37, gcode_state="FINISH")),
+            ("h2c", 2, dict(active_extruder=1, extruder_count=2, gcode_state="RUNNING")),
+            ("p1p", 32, dict(nozzle_diameter=.6, gcode_state="FAILED")),
+        ]:
+            with self.subTest(filename=filename):
+                fixture = json.loads((ROOT / "webui/tests/server/fixtures/bambu" / (filename + ".json")).read_text())
+                self.start(model=fixture["model_id"])
+                control = self.connect()
+                for report in fixture["reports"]:
+                    publish(control, TOPIC, report)
+                device = self.wait_for("online", percent, **fields)
+                self.assertEqual(device["model_id"], fixture["model_id"])
+                # A repeated patch must not consume a revision. The next
+                # change also acts as a barrier for the duplicate packet.
+                publish(control, TOPIC, fixture["reports"][-1])
+                publish(control, TOPIC, {"print": {"command": "push_status", "bed_temper": 39}})
+                fresh = self.wait_for("online", percent, bed_temper=39)
+                self.assertEqual(fresh["revision"], device["revision"] + 1)
+                self.doCleanups()
 
     def test_receives_reports_and_reconnects(self):
         self.start()

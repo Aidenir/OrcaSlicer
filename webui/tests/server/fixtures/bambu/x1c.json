@@ -1,0 +1,7 @@
+{
+  "model_id": "BL-P001",
+  "reports": [
+    {"print":{"command":"push_status","gcode_state":"RUNNING","mc_percent":60,"chamber_temper":37,"lights_report":[{"node":"chamber_light","mode":"on"}]}},
+    {"print":{"command":"push_status","gcode_state":"FINISH","mc_percent":100,"mc_remaining_time":0,"cooling_fan_speed":"0"}}
+  ]
+}

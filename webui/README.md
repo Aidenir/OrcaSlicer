@@ -473,6 +473,8 @@ time, layer, temperatures and loaded AMS trays. **Pause**, **Resume**, **Stop** 
 Restart replaces the entire state. Opt in to browser notifications on the Device page
 in a secure context to receive finish or failure alerts while the page is open.
 
+The LAN monitor suite replays synthetic A1 mini, X1 Carbon, P1P, P2S and H2C
+reports over MQTT with TLS. It checks that repeated reports preserve revisions.
 The synthetic `webui/tests/server/fixtures/bambu/p1p.json` exercises a failure and
 an HMS message. A fixture may specify a three-character `hms_catalog` for descriptions
 from the bundled English catalog. Unknown messages retain their hexadecimal codes.
