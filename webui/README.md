@@ -444,6 +444,11 @@ surface: textured for A, smooth for B. For any other surface it stays empty and
 **Start print** waits until you choose one. Your choices there (build plate, bed
 leveling, timelapse) stay when the printer's Canvas updates.
 
+Pattern menus in **Strength**, **Quality** and **Support** show the desktop icon
+beside each choice that has one. The selected icon stays visible when the menu
+closes. Type to find a pattern or use the arrow keys to move through the list.
+Press Enter to select or Escape to cancel.
+
 Use **Set...** to edit compatible printer or process lists, small-area flow
 compensation and filament ramming. **Compare presets** can show two saved presets.
 Choose current edits on the right to transfer checked values from the left.

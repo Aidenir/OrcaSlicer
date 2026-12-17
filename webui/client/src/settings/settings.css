@@ -268,3 +268,65 @@
 .special-setting footer {
   padding: 10px;
 }
+
+.icon-select {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.icon-select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.icon-select[aria-expanded='true'] {
+  border-color: var(--orca-accent);
+}
+.icon-select-text {
+  flex: 1;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.icon-select-list {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: max-content;
+  max-width: min(320px, 94vw);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+  background: var(--orca-window-bg);
+  color: var(--orca-text);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 5px;
+  box-shadow: 0 4px 14px #0003;
+  font: inherit;
+  font-size: var(--orca-font-13);
+}
+.icon-select-list [role='option'] {
+  display: grid;
+  grid-template-columns: 14px 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  min-height: 34px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.icon-select-list [aria-selected='true'] {
+  background: color-mix(in srgb, var(--orca-accent) 20%, transparent);
+}
+.icon-select-list [data-active='true']:not([aria-selected='true']),
+.icon-select-list [role='option']:hover {
+  background: var(--orca-button-bg-hover);
+}
+@media (pointer: coarse) {
+  .icon-select-list [role='option'] {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}

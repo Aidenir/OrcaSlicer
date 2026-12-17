@@ -457,9 +457,28 @@ test.describe('prepare', () => {
     await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper*');
 
     await pages.getByRole('tab', { name: 'Strength' }).click();
-    await page
-      .getByRole('combobox', { name: 'Sparse infill pattern' })
-      .selectOption({ label: 'Rectilinear' });
+    const pattern = combo(page, 'Sparse infill pattern');
+    await pattern.click();
+    const patterns = page.getByRole('listbox', { name: 'Sparse infill pattern' });
+    await expect(patterns.locator('img')).toHaveCount(7);
+    await expect(patterns.getByRole('option', { selected: true })).toHaveText(/grid/i);
+    await pattern.press('z');
+    await expect(patterns.getByRole('option', { name: 'Zig Zag' })).toHaveAttribute('data-active', 'true');
+    await pattern.press('End');
+    await pattern.press('Escape');
+    await expect(patterns).toBeHidden();
+    await expect(pattern).toHaveText(/grid/i);
+    await pattern.click();
+    const editPattern = page.waitForRequest((r) => r.method() === 'PATCH');
+    await patterns.getByRole('option', { name: 'Rectilinear', exact: true }).click();
+    expect((await editPattern).postDataJSON().changes).toEqual([
+      { key: 'sparse_infill_pattern', value: 'rectilinear' },
+    ]);
+    await expect(pattern).toHaveText('Rectilinear');
+    await expect(pattern.locator('img')).toHaveCount(2);
+    await pattern.press('ArrowDown');
+    await pattern.press('Enter');
+    await expect(pattern).toHaveText(/Aligned Rectilinear/i);
     // The advanced settings show in the advanced mode only.
     await pages.getByRole('tab', { name: 'Quality' }).click();
     await expect(page.getByRole('textbox', { name: 'Default', exact: true })).toHaveCount(0);

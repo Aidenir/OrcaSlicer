@@ -265,7 +265,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 
 | WP | Status | Task |
 |---|---|---|
-| **M3-1** | ✅ Done | Generated settings renderer: one field component per option type (`coFloat`, `coPercent`, `coFloatOrPercent`, `coInt`, `coBool`, `coEnum`, `coString`, vectors, points), sidetext, tooltips, simple/advanced/expert mode, search box. Desktop look via the M0-6 tokens. |
+| **M3-1** | ✅ Done. Pattern menus and selected values show desktop SVGs. Verified mouse, keyboard and touch input in Chromium. | Generated settings renderer: one field component per option type (`coFloat`, `coPercent`, `coFloatOrPercent`, `coInt`, `coBool`, `coEnum`, `coString`, vectors, points), sidetext, tooltips, simple/advanced/expert mode, search box. Desktop look via the M0-6 tokens. |
 | **M3-2** | 🟡 Partial. Generated tabs, bed geometry and G-code placeholders work. Global surface and custom preset editors are available. See M11-5 through M11-7 for remaining desktop checks. | Process / Filament / Printer tabs from `tab-layout.json`, including per-extruder pages and the custom widgets (bed shape dialog, custom G-code editor with placeholder list, plate type, etc.). |
 | **M3-3** | ✅ Done | ConfigManipulation port (bucket B): enable/disable + show/hide rules evaluated server-side, plus the "this change also requires …" prompts returned as structured questions the client shows as dialogs. |
 | **M3-4** | ✅ Done | Preset management: dirty markers, save / save as / delete / rename, compare presets dialog, "unsaved changes" dialog, inheritance and system-vs-user distinction, import/export bundles. |

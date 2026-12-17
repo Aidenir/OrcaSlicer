@@ -1957,6 +1957,17 @@ test.describe('Phone workspace', () => {
     await height.press('ArrowRight');
     await expect.poll(() => configs.print.values.layer_height).toBe('0.205');
     await page.getByRole('tab', { name: 'Strength' }).tap();
+    const pattern = page.getByRole('combobox', { name: 'Sparse infill pattern' });
+    await pattern.tap();
+    const patterns = page.getByRole('listbox', { name: 'Sparse infill pattern' });
+    await expect(patterns).toBeInViewport({ ratio: 0.99 });
+    await pattern.press('Escape');
+    await expect(patterns).toBeHidden();
+    await expect(pattern).toBeVisible();
+    await pattern.tap();
+    await patterns.getByRole('option', { name: 'Rectilinear', exact: true }).tap();
+    await expect.poll(() => configs.print.values.sparse_infill_pattern).toBe('rectilinear');
+    await expect(pattern).toHaveText('Rectilinear');
     const infill = page.getByRole('slider', { name: /infill density slider/i });
     await infill.press('End');
     await expect.poll(() => configs.print.values.sparse_infill_density).toBe('100%');

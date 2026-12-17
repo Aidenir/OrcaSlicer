@@ -4,7 +4,8 @@ import { useId, useRef, useState } from 'react';
 import { sliderFor } from './slider';
 import { useT } from '../i18n/store';
 import { BedShape } from './BedShape';
-import type { ConfigOption } from './layout';
+import { layoutIcon, type ConfigOption } from './layout';
+import { IconSelect } from './IconSelect';
 import { elementOf, escapeString, joinStrings, splitStrings, unescapeString } from './values';
 
 interface Props {
@@ -152,7 +153,24 @@ export function SettingField({
     );
   } else if ((option.type === 'enum' || option.type === 'enums') && option.enum_values) {
     const labels = option.enum_labels ?? option.enum_values;
-    editor = (
+    // Desktop Choice::BUILD resolves artwork from the serialized enum value.
+    const choices = option.enum_values.map((value, i) => ({
+      value,
+      label: t(labels[i] ?? value),
+      icon: layoutIcon('param_' + value),
+    }));
+    if (!option.enum_values.includes(scalar))
+      choices.unshift({ value: scalar, label: scalar, icon: layoutIcon('param_' + scalar) });
+    editor = choices.some((choice) => choice.icon) ? (
+      <IconSelect
+        id={id}
+        label={label || t(option.label)}
+        choices={choices}
+        value={scalar}
+        disabled={off}
+        onChange={(v) => onChange(v, index)}
+      />
+    ) : (
       <select
         id={id}
         className="setting-select"
@@ -160,10 +178,9 @@ export function SettingField({
         disabled={off}
         onChange={(e) => onChange(e.target.value, index)}
       >
-        {!option.enum_values.includes(scalar) && <option value={scalar}>{scalar}</option>}
-        {option.enum_values.map((v, i) => (
-          <option key={v} value={v}>
-            {t(labels[i] ?? v)}
+        {choices.map((choice) => (
+          <option key={choice.value} value={choice.value}>
+            {choice.label}
           </option>
         ))}
       </select>
