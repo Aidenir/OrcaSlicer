@@ -1,0 +1,26 @@
+.preferences > section {
+  padding: 1rem;
+  overflow: auto;
+  max-height: 70dvh;
+  width: min(28rem, 80vw);
+}
+.preferences label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block: 0.6rem;
+  flex-wrap: wrap;
+}
+.preferences summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 0.5rem;
+}
+.preferences details input:not([type='search']) {
+  width: 7rem;
+  text-align: center;
+}
+.preferences [role='alert'] {
+  color: var(--error, #c44);
+}

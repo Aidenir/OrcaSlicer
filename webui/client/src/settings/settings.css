@@ -230,3 +230,41 @@
   padding: 0 5px;
   white-space: nowrap;
 }
+.special-setting {
+  width: min(490px, 96vw);
+}
+.special-setting section {
+  padding: 16px;
+  max-height: 60dvh;
+  overflow: auto;
+}
+.special-setting label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  overflow-wrap: anywhere;
+}
+.special-setting input[type='number'] {
+  width: 100%;
+  min-width: 0;
+  max-width: 145px;
+  background: var(--orca-window-bg);
+  color: inherit;
+  border: 1px solid var(--orca-input-border);
+  padding: 6px;
+  border-radius: 4px;
+}
+.special-setting table {
+  width: 100%;
+  text-align: left;
+}
+.special-setting svg[role='img'] {
+  width: 100%;
+  background: var(--orca-panel-bg);
+  color: var(--orca-accent);
+  margin: 10px 0;
+}
+.special-setting footer {
+  padding: 10px;
+}

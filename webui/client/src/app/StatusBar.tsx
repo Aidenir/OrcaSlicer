@@ -97,7 +97,7 @@ export function StatusBar() {
             <strong>OrcaSlicer</strong>
             {connection}
           </div>
-          <Preferences />
+          <AppearancePreferences />
           <button
             type="button"
             className="preset-dialog-button"
@@ -138,7 +138,7 @@ export function StatusBar() {
   );
 }
 
-function Preferences() {
+export function AppearancePreferences() {
   const { t } = useT();
   const languages = useI18n((state) => state.languages);
   const language = useI18n((state) => state.language);

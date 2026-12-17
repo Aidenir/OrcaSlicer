@@ -1,4 +1,4 @@
-import { keys } from '../scene/shortcuts.gen';
+import { useShortcuts } from './preferences';
 import { useEffect } from 'react';
 
 import { useCurrentProject, useProject, useUndoRedo } from '../api/projects';
@@ -12,6 +12,7 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
  * redoes (Cmd on a Mac), unless a field has the focus, where they edit its text.
  */
 export function UndoRedo() {
+  const keys = useShortcuts();
   const { t } = useT();
   const id = useCurrentProject((s) => s.id);
   const project = useProject();
@@ -32,7 +33,7 @@ export function UndoRedo() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [id, canUndo, canRedo, step]);
+  }, [keys, id, canUndo, canRedo, step]);
 
   const button = (redo: boolean, enabled: boolean) => {
     const label = redo ? t('Redo') : t('Undo');

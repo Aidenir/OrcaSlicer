@@ -1,9 +1,12 @@
+import { ApiError } from '../api/client';
+import { isVector, splitStrings, joinStrings } from '../settings/values';
 import { WindowTitle } from '../ui/WindowTitle';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import {
   checkPresetName,
   useComparePreset,
+  useEditConfig,
   useEditedConfig,
   useSavePreset,
   type EditableType,
@@ -340,7 +343,74 @@ export function ComparePresetsDialog({
   const { t } = useT();
   const [name, setName] = useState(selected);
   const schema = useConfigSchema();
-  const comparison = useComparePreset(type, name);
+  const [target, setTarget] = useState('');
+  const [checked, setChecked] = useState(new Set<string>());
+  const comparison = useComparePreset(type, name, target || undefined);
+  const edit = useEditConfig(type);
+  function reset() {
+    setChecked(new Set());
+    edit.reset();
+  }
+  const rows =
+    comparison.data?.flatMap((row) => {
+      const option = schema.data?.options[row.key];
+      const scalar = [{ ...row, id: row.key, index: undefined as number | undefined }];
+      if (
+        !option ||
+        !isVector(option.type) ||
+        option.type === 'points' ||
+        (option.type === 'strings' && !row.key.endsWith('_gcode'))
+      )
+        return scalar;
+      const elements = (v: string) =>
+        option.type === 'strings' ? splitStrings(v).map((s) => joinStrings([s])) : v.split(',');
+      const old = elements(row.saved),
+        current = elements(row.edited);
+      if (old.length !== current.length || old.length < 2) return scalar;
+      return old.flatMap((v, i) =>
+        v === current[i]
+          ? []
+          : [{ key: row.key, id: row.key + '#' + i, index: i, saved: v, edited: current[i]! }],
+      );
+    }) ?? [];
+  const transfer = async () => {
+    const changes = rows
+      .filter((row) => checked.has(row.id))
+      .map(({ key, saved, index }) => ({ key, value: saved, index }));
+    if (!changes.length || target) return;
+    const answers: Record<string, boolean> = {};
+    let generation: number | undefined;
+    for (;;) {
+      try {
+        await edit.mutateAsync({ changes, answers, generation });
+        onClose();
+        return;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'config_question') return;
+        const question = error.body as {
+          message: string;
+          detail?: string;
+          limit?: number;
+          id: string;
+          generation: number;
+        };
+        if (
+          question.id in answers ||
+          !window.confirm(
+            [
+              t(question.message),
+              question.detail ? t(question.detail).replace('%g', String(question.limit)) : '',
+            ].join('\n'),
+          )
+        ) {
+          edit.reset();
+          return;
+        }
+        generation = question.generation;
+        answers[question.id] = true;
+      }
+    }
+  };
   return (
     <Modal open title={t('Compare presets')} className="unsaved-dialog" onClose={onClose}>
       <div className="preset-dialog-body">
@@ -348,7 +418,11 @@ export function ComparePresetsDialog({
           aria-label={t('Old Value')}
           className="preset-dialog-input"
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          disabled={edit.isPending}
+          onChange={(event) => {
+            reset();
+            setName(event.target.value);
+          }}
         >
           {presets.map((preset) => (
             <option key={preset.name} value={preset.name}>
@@ -356,6 +430,24 @@ export function ComparePresetsDialog({
             </option>
           ))}
         </select>
+        <select
+          className="preset-dialog-input"
+          aria-label={t('New Value')}
+          value={target}
+          disabled={edit.isPending}
+          onChange={(event) => {
+            reset();
+            setTarget(event.target.value);
+          }}
+        >
+          <option value="">{selected} *</option>
+          {presets.map((p) => (
+            <option key={p.name} value={p.name}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        {edit.error && <p role="alert">{edit.error.message}</p>}
         {comparison.isPending && <p>{t('Loading')}…</p>}
         {comparison.isError && <p role="alert">{comparison.error.message}</p>}
         {comparison.data?.length === 0 && <p>{t('No differences')}</p>}
@@ -367,16 +459,42 @@ export function ComparePresetsDialog({
                   <th>{typeTitle(t, type)}</th>
                   <th>{t('Old Value')}</th>
                   <th>
-                    {t('New Value')} · {selected}
+                    {t('New Value')} · {target || selected}
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {comparison.data.map((row) => {
+                {rows.map((row) => {
                   const option = schema.data?.options[row.key];
                   return (
-                    <tr key={row.key}>
-                      <td title={row.key}>{option ? t(option.full_label || option.label) : row.key}</td>
+                    <tr key={row.id}>
+                      <td title={row.key}>
+                        <label>
+                          {!target &&
+                            option &&
+                            !option.readonly &&
+                            ![
+                              'inherits',
+                              'printer_settings_id',
+                              'print_settings_id',
+                              'filament_settings_id',
+                            ].includes(row.key) && (
+                              <input
+                                type="checkbox"
+                                disabled={edit.isPending}
+                                checked={checked.has(row.id)}
+                                onChange={(e) => {
+                                  const next = new Set(checked);
+                                  if (e.target.checked) next.add(row.id);
+                                  else next.delete(row.id);
+                                  setChecked(next);
+                                }}
+                              />
+                            )}
+                          {option ? t(option.full_label || option.label) : row.key}
+                          {row.index !== undefined ? ' ' + (row.index + 1) : ''}
+                        </label>
+                      </td>
                       <td>{row.saved}</td>
                       <td>{row.edited}</td>
                     </tr>
@@ -387,6 +505,16 @@ export function ComparePresetsDialog({
           </div>
         )}
         <footer className="preset-dialog-buttons">
+          {!target && (
+            <button
+              type="button"
+              className="preset-dialog-button"
+              disabled={!checked.size || edit.isPending || comparison.isFetching}
+              onClick={() => void transfer()}
+            >
+              {t('Transfer')}
+            </button>
+          )}
           <button type="button" className="preset-dialog-button" onClick={onClose}>
             {t('Close')}
           </button>

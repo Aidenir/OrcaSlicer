@@ -487,6 +487,58 @@ test.describe('prepare', () => {
     await expect(combo(page, 'Process')).toHaveText('0.20mm Standard @MyKlipper*');
   }
 
+  test('transfers one checked extruder value and preserves other edits', async ({ page }) => {
+    await fakeServer(page);
+    const configs = fakeConfigs();
+    configs.print.values.retraction_length = '1,2';
+    await fakeSettings(page, configs);
+    await page.route('**/api/v1/presets/print/compare', (route) =>
+      route.fulfill({ json: [{ key: 'retraction_length', saved: '3,4', edited: '1,2' }] }),
+    );
+    await page.goto('/');
+    const open = page.getByRole('button', { name: 'Compare presets' });
+    const dialog = page.getByRole('dialog', { name: 'Compare presets' });
+    await open.click();
+    await dialog.getByRole('checkbox').last().check();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    expect(configs.print.values.retraction_length).toBe('1,2');
+    await open.click();
+    await dialog.getByRole('checkbox').last().check();
+    await dialog.getByRole('button', { name: 'Transfer' }).click();
+    await expect.poll(() => configs.print.values.retraction_length).toBe('1,4');
+    expect(configs.print.values.layer_height).toBe('0.2');
+  });
+
+  test('edits flow compensation with validated rows', async ({ page }) => {
+    await fakeServer(page);
+    const configs = fakeConfigs();
+    const key = 'small_area_infill_flow_compensation_model';
+    configs.print.values[key] = '0,0;1,1';
+    await fakeSettings(page, configs);
+    const schema = (await import('./config-schema.fixture.json', { with: { type: 'json' } })).default;
+    await page.route('**/api/v1/schema/config', (route) =>
+      route.fulfill({
+        json: {
+          ...schema,
+          options: {
+            ...schema.options,
+            [key]: { ...schema.options.wall_loops, label: 'Flow curve', type: 'strings', default: '0,0;1,1' },
+          },
+        },
+      }),
+    );
+    await page.goto('/');
+    await page.getByRole('searchbox').fill(key);
+    await page.getByRole('button', { name: 'Flow curve' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Flow curve' });
+    await dialog.getByLabel('Length 2').fill('0');
+    await expect(dialog.getByRole('button', { name: 'OK' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Reset' }).click();
+    await dialog.getByRole('button', { name: 'Add' }).click();
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    await expect.poll(() => configs.print.values[key]).toContain('2,1');
+  });
+
   test('compares edited values without changing selection and renames a user preset', async ({ page }) => {
     await fakeServer(page);
     await page.route('**/api/v1/presets/print/compare', (route) =>

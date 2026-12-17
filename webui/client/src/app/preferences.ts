@@ -1,0 +1,54 @@
+import { create } from 'zustand';
+import { keys as defaults } from '../scene/shortcuts.gen';
+
+export type Action = keyof typeof defaults;
+type Bindings = Record<Action, string>;
+export const actions = Object.keys(defaults) as Action[];
+export const editable = new Set<Action>([
+  'open_project',
+  'save_project',
+  'import_model',
+  'select_all',
+  'undo',
+  'redo',
+  'cut',
+  'copy',
+  'paste',
+  'clone_selected',
+  'arrange',
+  'orient',
+  'toggle_printable',
+  'toggle_auto_drop',
+]);
+export function allowed(action: Action, key: string, keys: Bindings) {
+  if (!editable.has(action)) return false;
+  if (key === keys[action]) return true;
+  if (actions.some((a) => a !== action && keys[a] === key)) return false;
+  if (key === defaults[action]) return true;
+  return defaults[action].startsWith('Ctrl+')
+    ? /^Ctrl\+[A-Z;,./]$/.test(key) && !/^Ctrl\+[BHLNPRTUVWQ]$/.test(key)
+    : /^[A-Z]$/.test(key);
+}
+const storage = 'orca.preferences';
+function load() {
+  const keys: Bindings = { ...defaults };
+  try {
+    const saved = JSON.parse(localStorage.getItem(storage) ?? '{}');
+    for (const action of editable) {
+      const key = saved.keys?.[action];
+      if (typeof key === 'string' && allowed(action, key, keys)) keys[action] = key;
+    }
+    return { keys, imperial: saved.imperial === true };
+  } catch {
+    return { keys, imperial: false };
+  }
+}
+export const usePreferences = create<ReturnType<typeof load>>(() => load());
+usePreferences.subscribe((state) => {
+  try {
+    localStorage.setItem(storage, JSON.stringify(state));
+  } catch {
+    /* Session only when storage is disabled. */
+  }
+});
+export const useShortcuts = () => usePreferences((s) => s.keys);

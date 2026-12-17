@@ -96,12 +96,16 @@ export function useSavePreset(type: EditableType, renameFrom?: string) {
   });
 }
 
-export function useComparePreset(type: EditableType, name: string) {
+export function useComparePreset(type: EditableType, name: string, target?: string) {
   return useQuery({
-    queryKey: ['preset-config', type, 'compare', name],
+    queryKey: ['preset-config', type, 'compare', name, target],
     queryFn: ({ signal }) =>
       unwrap(
-        api.POST('/api/v1/presets/{type}/compare', { params: { path: { type } }, body: { name }, signal }),
+        api.POST('/api/v1/presets/{type}/compare', {
+          params: { path: { type } },
+          body: { name, target },
+          signal,
+        }),
       ),
     gcTime: 0,
   });

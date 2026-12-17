@@ -1,3 +1,4 @@
+import { useSurfaceLabels } from './surfaces';
 import type { ReactNode } from 'react';
 
 import type { ModelObject, Project } from '../api/projects';
@@ -21,6 +22,7 @@ interface PlateListProps {
  */
 export function PlateList({ bed, plates, objects, colors, current, onSelect, badge }: PlateListProps) {
   const { t } = useT();
+  const surfaces = useSurfaceLabels();
   const xs = bed.area.map((p) => p[0]!);
   const ys = bed.area.map((p) => p[1]!);
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -37,6 +39,8 @@ export function PlateList({ bed, plates, objects, colors, current, onSelect, bad
             type="button"
             className="plate-thumb"
             aria-label={`${t('Plate')} ${plate.index + 1}`}
+            title={plate.bed_type && surfaces[plate.bed_type]}
+            aria-description={plate.bed_type && surfaces[plate.bed_type]}
             aria-current={plate.index === current || undefined}
             onClick={() => onSelect(plate.index)}
           >
@@ -64,6 +68,9 @@ export function PlateList({ bed, plates, objects, colors, current, onSelect, bad
                   }),
               )}
             </svg>
+            {plate.bed_type && surfaces[plate.bed_type] && (
+              <span className="plate-surface">{surfaces[plate.bed_type]}</span>
+            )}
             {badge?.(plate.index)}
           </button>
         );

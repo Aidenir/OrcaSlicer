@@ -315,11 +315,85 @@ bool PresetService::reload(std::string& error)
     return true;
 }
 
+static json surface_choices(PresetBundle& b)
+{
+    const auto& printer = b.printers.get_edited_preset().config;
+    // PlateSettingsDialog's Bed type: the types of the printer model, offered when the printer takes several.
+    json                               bed_types = json::array();
+    const VendorProfile::PrinterModel* model     = PresetUtils::system_printer_model(b.printers.get_selected_preset());
+    if (model == nullptr && b.printers.get_selected_preset_parent() != nullptr)
+        model = PresetUtils::system_printer_model(*b.printers.get_selected_preset_parent());
+    const ConfigOptionDef* bed_type_def = print_config_def.get("curr_bed_type");
+    for (size_t i = 0; i < bed_type_def->enum_labels.size() && i < bed_type_def->enum_values.size(); ++i) {
+        const auto& unsupported = model != nullptr ? model->not_support_bed_types : std::vector<std::string>();
+        if (std::find(unsupported.begin(), unsupported.end(), bed_type_def->enum_labels[i]) == unsupported.end())
+            bed_types.push_back(bed_type_def->enum_values[i]);
+    }
+    const bool bed_types_selectable = b.is_bbl_vendor() || (printer.has("support_multi_bed_types") && printer.opt_bool("support_multi_bed_types"));
+
+    return {{"types", std::move(bed_types)}, {"selectable", bed_types_selectable}};
+}
+
+static bool supports_surface(const json& choices, const std::string& surface)
+{
+    const auto& types = choices.at("types");
+    return choices.at("selectable") == true && std::find(types.begin(), types.end(), surface) != types.end();
+}
+
+void PresetService::select_surface()
+{
+    auto& printer = m_bundle->printers.get_edited_preset();
+    auto bed = printer.get_default_bed_type(m_bundle.get());
+    const auto choices = surface_choices(*m_bundle);
+    const auto saved = m_app_config->get_printer_setting(printer.name, "curr_bed_type");
+    const auto& values = print_config_def.get("curr_bed_type")->enum_values;
+    for (size_t i = 0; i < values.size(); ++i)
+        if (saved == std::to_string(i + 1) && supports_surface(choices, values[i]))
+            bed = static_cast<BedType>(i + 1);
+    m_bundle->project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(bed));
+}
+
+std::vector<std::string> PresetService::project_surfaces(const std::string& id)
+{
+    std::lock_guard lock(m_mutex);
+    if (m_workspaces.count(id) && !m_workspaces.at(id).data.is_null())
+        activate(id);
+    auto choices = surface_choices(*m_bundle);
+    if (choices.at("selectable") == false)
+        return {m_bundle->project_config.opt_serialize("curr_bed_type")};
+    return choices.at("types").get<std::vector<std::string>>();
+}
+
+void PresetService::import_surface(const std::string& id, const std::string& surface)
+{
+    std::lock_guard lock(m_mutex);
+    if (!m_workspaces.count(id))
+        return;
+    activate(id);
+    auto& config = m_bundle->project_config;
+    if (surface == config.opt_serialize("curr_bed_type") || !supports_surface(surface_choices(*m_bundle), surface))
+        return;
+    ConfigSubstitutionContext substitutions(SUBSTITUTION_RULE);
+    config.set_deserialize("curr_bed_type", surface, substitutions);
+    ++m_generation;
+    m_workspaces[id] = {capture(), generation()};
+    changed();
+}
+
+void PresetService::export_selections()
+{
+    // export_selections copies this application preference into the printer record.
+    // Switching workspaces or importing a project must not overwrite it.
+    const auto preferred = m_app_config->get_printer_setting(m_bundle->printers.get_selected_preset_name(), "curr_bed_type");
+    m_app_config->set("curr_bed_type", preferred);
+    m_bundle->export_selections(*m_app_config);
+}
+
 void PresetService::save_selections()
 {
     // Every change of the selections comes through here.
     m_flush.refresh(*m_bundle, m_app_config->get("auto_calculate_flush") != "disabled");
-    m_bundle->export_selections(*m_app_config);
+    export_selections();
     try {
         ConfigThread::run([this] { m_app_config->save(); });
     } catch (const std::exception& ex) {
@@ -362,19 +436,7 @@ json PresetService::state_locked() const
     const DynamicPrintConfig& printer = b.printers.get_edited_preset().config;
     const auto*               height  = printer.option<ConfigOptionFloat>("printable_height");
 
-    // PlateSettingsDialog's Bed type: the types of the printer model, offered when the printer takes several.
-    json                               bed_types = json::array();
-    const VendorProfile::PrinterModel* model     = PresetUtils::system_printer_model(b.printers.get_selected_preset());
-    if (model == nullptr && b.printers.get_selected_preset_parent() != nullptr)
-        model = PresetUtils::system_printer_model(*b.printers.get_selected_preset_parent());
-    const ConfigOptionDef* bed_type_def = print_config_def.get("curr_bed_type");
-    for (size_t i = 0; i < bed_type_def->enum_labels.size() && i < bed_type_def->enum_values.size(); ++i) {
-        const auto& unsupported = model != nullptr ? model->not_support_bed_types : std::vector<std::string>();
-        if (std::find(unsupported.begin(), unsupported.end(), bed_type_def->enum_labels[i]) == unsupported.end())
-            bed_types.push_back(bed_type_def->enum_values[i]);
-    }
-    const bool bed_types_selectable = m_bundle->is_bbl_vendor() || (printer.has("support_multi_bed_types") && printer.opt_bool("support_multi_bed_types"));
-
+    const auto choices = surface_choices(*m_bundle);
     json printer_state = printer_card();
     printer_state["selected"] = b.printers.get_selected_preset_name();
     printer_state["dirty"]    = b.printers.current_is_dirty();
@@ -395,8 +457,9 @@ json PresetService::state_locked() const
               {"area", points(printer.option<ConfigOptionPoints>("printable_area"))},
               {"exclude", points(printer.option<ConfigOptionPoints>("bed_exclude_area"))},
               {"height", height != nullptr ? height->value : 0.},
-              {"types", std::move(bed_types)},
-              {"types_selectable", bed_types_selectable}}}};
+              {"types", choices.at("types")},
+              {"selected", b.project_config.opt_serialize("curr_bed_type")},
+              {"types_selectable", choices.at("selectable")}}}};
 }
 
 // What the desktop sidebar's printer card and variant box show (Sidebar::update_printer_thumbnail and
@@ -474,6 +537,7 @@ bool PresetService::select_variant(const std::string& variant, std::string& erro
             return false;
         }
         select_leaving_edited(b.printers, preset->name, unsaved);
+        select_surface();
         b.update_compatible(PresetSelectCompatibleType::Always);
         b.update_multi_material_filament_presets();
         sync_filament_slot();
@@ -575,7 +639,10 @@ bool PresetService::edit_config(const std::string& type, const json& changes, st
         }
         presets->get_edited_preset().config = std::move(config);
         presets->update_dirty();
-        if (type == "printer")
+        if (type == "printer" || type == "print" ||
+            std::any_of(changes.begin(), changes.end(), [](const json& item) {
+                return item.at("key") == "compatible_printers" || item.at("key") == "compatible_prints";
+            }))
             m_bundle->update_compatible(PresetSelectCompatibleType::Never);
         ++m_generation;
     }
@@ -716,8 +783,7 @@ bool PresetService::discard_changes(const std::string& type, std::string& error)
             return false;
         }
         presets->discard_current_changes();
-        if (type == "printer")
-            m_bundle->update_compatible(PresetSelectCompatibleType::Never);
+        m_bundle->update_compatible(PresetSelectCompatibleType::Never);
         ++m_generation;
     }
     changed();
@@ -828,6 +894,7 @@ bool PresetService::select(
                 return false;
             }
             select_leaving_edited(b.printers, name, unsaved);
+            select_surface();
             // As the desktop's plater does when the printer changes: keep the process and filaments that
             // suit the new printer, replace the others.
             b.update_compatible(PresetSelectCompatibleType::Always);
@@ -959,7 +1026,7 @@ bool PresetService::set_installed_variants(const std::string&              vendo
         }
         const bool first_install = !variants.empty() && std::none_of(model->variants.begin(), model->variants.end(),
             [&](const auto& v) { return m_app_config->get_variant(vendor_id, model_id, v.name); });
-        m_bundle->export_selections(*m_app_config);
+        export_selections();
         if (first_install && vendor_id == "Elegoo" && model->model_id == "elegoo-elegoo-centauri-carbon-2") {
             const auto& section = AppConfig::SECTION_FILAMENTS;
             std::map<std::string, std::string> installed;
@@ -982,6 +1049,7 @@ bool PresetService::set_installed_variants(const std::string&              vendo
                 if (preset.is_visible && preset.vendor != nullptr && preset.vendor->id == vendor_id &&
                     preset.config.opt_string("printer_model") == model_id && preset.config.opt_string("printer_variant") == variants.front()) {
                     m_bundle->printers.select_preset_by_name(preset.name, false);
+                    select_surface();
                     m_bundle->update_compatible(PresetSelectCompatibleType::Always);
                     m_bundle->update_multi_material_filament_presets();
                     sync_filament_slot();
@@ -1070,7 +1138,7 @@ json PresetService::import_bundle(const std::string& bytes)
         std::lock_guard lock(m_mutex);
         if (m_bundle->filaments.current_is_dirty() || m_bundle->prints.current_is_dirty() || m_bundle->printers.current_is_dirty())
             throw std::runtime_error("Save or discard preset changes before importing.");
-        m_bundle->export_selections(*m_app_config);
+        export_selections();
         // Decline one collision at a time. "No to all" also skips subsequent new presets.
         m_bundle->import_presets(files, [](const std::string&) { return 0; }, SUBSTITUTION_RULE, *m_app_config);
         if (!files.empty()) {
@@ -1146,6 +1214,14 @@ void PresetService::track(const std::string& id, const std::string& source, json
     std::lock_guard lock(m_mutex);
     if (saved.is_null() && !source.empty() && m_workspaces.count(source))
         saved = workspace(source);
+    if (!source.empty() && !saved.is_null()) {
+        // A new document inherits the printer but not an imported project surface.
+        const auto preferred = m_app_config->get_printer_setting(saved.at("printer").at("name").get<std::string>(), "curr_bed_type");
+        const auto& values = print_config_def.get("curr_bed_type")->enum_values;
+        for (size_t i = 0; i < values.size(); ++i)
+            if (preferred == std::to_string(i + 1))
+                saved["project"]["curr_bed_type"] = values[i];
+    }
     m_workspaces[id] = {std::move(saved), generation()};
 }
 
@@ -1228,6 +1304,27 @@ void PresetService::add_routes(HttpServer& server)
         });
     };
     route("GET", "/api/v1/presets", [this](const HttpRequest&) { return HttpResponse::json(200, state().dump()); });
+
+    route("PUT", "/api/v1/presets/bed", [this](const HttpRequest& req) {
+        const auto body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("surface") || !body["surface"].is_string())
+            return HttpResponse::error(400, "invalid", "Choose a plate type.");
+        const auto& printer = m_bundle->printers.get_selected_preset_name();
+        if (!body.contains("printer") || body["printer"] != printer)
+            return HttpResponse::error(409, "stale", "The selected printer changed.");
+        const auto surface = body.at("surface").get<std::string>();
+        if (!supports_surface(surface_choices(*m_bundle), surface))
+            return HttpResponse::error(422, "invalid_surface", "Choose a supported plate type.");
+        auto& config = m_bundle->project_config;
+        ConfigSubstitutionContext substitutions(SUBSTITUTION_RULE);
+        config.set_deserialize("curr_bed_type", surface, substitutions);
+        const auto bed = config.opt_enum<BedType>("curr_bed_type");
+        m_app_config->set_printer_setting(printer, "curr_bed_type", std::to_string(int(bed)));
+        save_selections();
+        ++m_generation;
+        changed();
+        return HttpResponse::json(200, state_locked().dump());
+    });
 
     auto flush = [this](const HttpRequest& req) {
         auto& bundle = *m_bundle;
@@ -1512,7 +1609,15 @@ void PresetService::add_routes(HttpServer& server)
         const auto* saved = presets ? presets->find_preset(body.at("name").get<std::string>(), false, true) : nullptr;
         if (!saved)
             return HttpResponse::error(404, "not_found", "Unknown preset.");
-        const auto& edited = presets->get_edited_preset().config;
+        const Preset* target = &presets->get_edited_preset();
+        if (body.contains("target")) {
+            if (!body.at("target").is_string())
+                return HttpResponse::error(400, "bad_request", "Expected a preset name.");
+            target = presets->find_preset(body.at("target").get<std::string>(), false, true);
+            if (!target)
+                return HttpResponse::error(404, "not_found", "Unknown preset.");
+        }
+        const auto& edited = target->config;
         json rows = json::array();
         for (const auto& key : edited.keys()) {
             const auto before = saved->config.has(key) ? saved->config.opt_serialize(key) : std::string();

@@ -1,3 +1,4 @@
+import { BedType } from './BedType';
 import { FlushingVolumes } from './FlushingVolumes';
 import { ProjectTabs } from '../app/ProjectTabs';
 import { FilamentCatalog } from './FilamentCatalog';
@@ -128,6 +129,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
               onEdit={() => setPrinterSettings(true)}
             />
           )}
+          {state && <BedType state={state} busy={busy} />}
         </section>
 
         <section className="sidebar-section filament-section">

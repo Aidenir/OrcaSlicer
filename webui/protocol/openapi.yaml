@@ -26,6 +26,10 @@ paths:
                     name: {type: string}
                     html: {type: string}
                     script: {type: boolean, default: false}
+                    source: {type: string}
+                    package: {type: string}
+                    version: {type: string}
+                    failed: {type: boolean, default: false}
     post:
       operationId: messagePage
       requestBody:
@@ -879,6 +883,28 @@ paths:
               schema: {$ref: "#/components/schemas/PresetState"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "409": {$ref: "#/components/responses/UnsavedChanges"}
+  /api/v1/presets/bed:
+    put:
+      operationId: setProjectBed
+      summary: Set the project surface and remember the choice for this printer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [printer, surface]
+              properties:
+                printer: {type: string}
+                surface: {type: string}
+      responses:
+        "200":
+          description: Updated project settings
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PresetState"}
+        "409": {description: Printer changed}
+        "422": {description: Unsupported surface}
   /api/v1/presets/flush:
     get:
       operationId: flushingVolumes
@@ -1168,7 +1194,7 @@ paths:
   /api/v1/presets/{type}/compare:
     post:
       operationId: comparePreset
-      summary: Compare the edited settings with a saved preset without changing the selection.
+      summary: Compare a saved preset with another saved preset or the edited settings.
       parameters:
         - name: type
           in: path
@@ -1185,6 +1211,7 @@ paths:
               properties:
                 name:
                   type: string
+                target: {type: string, description: Saved preset on the right. Omit for current edits.}
       responses:
         "200":
           description: Each changed setting, with the saved and edited values serialized as in a preset.
@@ -2504,6 +2531,7 @@ components:
                 description: Whether the plate is locked; Arrange and Orient leave its objects where they are.
                 type: boolean
               bed_type: {type: string}
+              unsupported_surface: {type: string}
               customized:
                 description: >
                   Whether the plate has settings of its own (bed type, print sequence, spiral vase, filament
@@ -3042,6 +3070,7 @@ components:
               items: { type: string }
             custom_model: {type: string}
             custom_texture: {type: string}
+            selected: {type: string, description: Global curr_bed_type value}
             types_selectable:
               description: Whether a plate can choose its bed type (a Bambu printer, or support_multi_bed_types).
               type: boolean

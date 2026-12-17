@@ -1,3 +1,4 @@
+import { useSurfaceLabels } from './surfaces';
 import { library } from '../device/library';
 import { getCloud, isCloud, useWithCloud } from '../device/elegooLink';
 import { CentauriReview, type CentauriOptions } from './CentauriReview';
@@ -144,14 +145,7 @@ export function PrintDialog({
   const plan = stale ? undefined : review.data;
   const single = plan?.items.length === 1 ? plan.items[0] : undefined;
   const materials = plan ? requirements(plan).materials : [];
-  const surfaces: Record<string, string> = {
-    hot_plate: t('High Temp Plate'),
-    textured_plate: t('Textured PEI Plate'),
-    eng_plate: t('Engineering Plate'),
-    cool_plate: t('Cool Plate'),
-    supertack_plate: t('Cool Plate SuperTack'),
-    textured_cool_plate: t('Textured Cool Plate'),
-  };
+  const surfaces = useSurfaceLabels();
   const model = usePresets().data?.printer.model;
   const cover =
     model?.cover && model.device_id && model.device_id === plan?.model_id

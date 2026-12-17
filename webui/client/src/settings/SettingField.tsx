@@ -1,3 +1,4 @@
+import { SpecialSetting } from './SpecialSetting';
 import { useId, useRef, useState } from 'react';
 
 import { sliderFor } from './slider';
@@ -78,6 +79,24 @@ export function SettingField({
   let editor;
   if (name === 'printable_area' && option.type === 'points') {
     editor = <BedShape id={id} value={value} disabled={!!off} onChange={commit} />;
+  } else if (
+    [
+      'compatible_printers',
+      'compatible_prints',
+      'small_area_infill_flow_compensation_model',
+      'filament_ramming_parameters',
+    ].includes(name)
+  ) {
+    editor = (
+      <SpecialSetting
+        disabled={!!off}
+        id={id}
+        label={label || t(option.label)}
+        name={name}
+        value={value}
+        onChange={(v) => onChange(v, undefined)}
+      />
+    );
   } else if (placeholders) {
     editor = (
       <div

@@ -1978,3 +1978,31 @@ dialog.assignments {
 .bed-assets [role='alert'] {
   color: var(--orca-error);
 }
+
+.global-bed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.global-bed select {
+  flex: 1;
+  min-width: 0;
+  min-height: max(28px, var(--orca-target));
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+  background: var(--orca-window-bg);
+  color: inherit;
+  font: inherit;
+}
+.plate-surface {
+  position: absolute;
+  bottom: 1px;
+  inset-inline: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--orca-panel-bg);
+  color: var(--orca-text);
+  font-size: 11px;
+}

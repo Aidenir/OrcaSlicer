@@ -1,3 +1,4 @@
+import { useShortcuts } from '../app/preferences';
 import { UndoRedo } from '../app/UndoRedo';
 import { useCompact } from '../app/useCompact';
 import { CameraButtons } from '../scene/CameraButtons';
@@ -118,6 +119,7 @@ export function PlateArea({
   sidebar: boolean;
   onToggleSidebar(): void;
 }) {
+  const keys = useShortcuts();
   const { t, tc } = useT();
   const id = useCurrentProject((s) => s.id);
   const plate = useCurrentProject((s) => s.plate);
@@ -412,6 +414,7 @@ export function PlateArea({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    keys,
     editing,
     toggleEdit,
     run,
@@ -473,7 +476,11 @@ export function PlateArea({
       // MenuFactory::create_extra_object_menu(), and multi_selection_menu() for several objects
       ...(single
         ? [
-            { label: t('Clone'), shortcut: MAC ? '⌘K' : 'Ctrl+K', onSelect: () => setCloning(targets) },
+            {
+              label: t('Clone'),
+              shortcut: MAC ? keys.clone_selected.replace('Ctrl+', '⌘') : keys.clone_selected,
+              onSelect: () => setCloning(targets),
+            },
             // MenuFactory::append_menu_items_instance_manipulation()
             {
               label: t('Instances'),
@@ -594,7 +601,7 @@ export function PlateArea({
       // MenuFactory::append_menu_item_printable() and append_menu_item_auto_drop()
       {
         label: t('Printable'),
-        shortcut: 'V',
+        shortcut: keys.toggle_printable,
         checked: printable,
         onSelect: () => run({ op: 'object.printable', objects: targets, printable: !printable }),
       },

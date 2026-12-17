@@ -119,6 +119,16 @@ export function PluginPages({ close }: { close: () => void }) {
   return (
     <dialog ref={dialog} className="printer-dialog" onClose={close} aria-label={title}>
       <WindowTitle title={title} onClose={close} />
+      <section className="printer-dialog-body">
+        <a
+          href="https://cloud.orcaslicer.com/app/plugins/plugin-hub"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t('Browse')} · Orca Cloud Plugin Hub ↗
+        </a>
+        {query.data && <span role="status">{query.data.length ? t('Online') : t('Disabled')}</span>}
+      </section>
       {query.isPending ? (
         <p>{t('Loading')}…</p>
       ) : query.isError ? (
@@ -131,12 +141,31 @@ export function PluginPages({ close }: { close: () => void }) {
             onChange={(event) => select(Number(event.target.value))}
           >
             {query.data.map((p, i) => (
-              <option key={p.name} value={i}>
+              <option key={i} value={i}>
                 {p.name}
+                {p.failed ? ' · ' + t('Load failed') : ''}
               </option>
             ))}
           </select>
-          {page.script ? <Script key={page.name} name={page.name} /> : <Page key={page.name} {...page} />}
+          {page.source && (
+            <section className="printer-dialog-body">
+              <strong>{page.package}</strong>
+              <span>
+                {t('Version')} {page.version || '—'}
+              </span>
+              <span>
+                {t('Source')} · {page.source}
+              </span>
+              {!page.failed && <span>{page.script ? 'Script' : 'Pages'}</span>}
+            </section>
+          )}
+          {page.failed ? (
+            <p role="alert">{t('Load failed')}</p>
+          ) : page.script ? (
+            <Script key={page.name} name={page.name} />
+          ) : (
+            <Page key={page.name} {...page} />
+          )}
         </>
       ) : (
         <p>{t('No plugin pages are installed on this server.')}</p>

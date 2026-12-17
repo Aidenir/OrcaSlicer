@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { usePresets } from '../api/presets';
 import { savePlateSettings, useLocalSettings, type Project } from '../api/projects';
 import { useT } from '../i18n/store';
-import { useConfigSchema } from '../settings/layout';
+import { useBedTypes } from './surfaces';
 import { Dialog } from './ObjectDialogs';
 import { PlateOrder } from './PlateOrder';
 
@@ -29,7 +29,6 @@ export function PlateSettingsDialog({
 }) {
   const { t } = useT();
   const { read, write } = useLocalSettings(project, { plate });
-  const schema = useConfigSchema();
   const bed = usePresets().data?.bed;
   const name = project.plates[plate]?.name ?? '';
   const [plateName, setPlateName] = useState(name);
@@ -40,10 +39,7 @@ export function PlateSettingsDialog({
   const choice = (key: keyof Choices) => edited[key] ?? (own.has(key) ? (values[key] ?? '') : '');
   const set = (key: keyof Choices, value: string) => setEdited({ ...edited, [key]: value });
 
-  const bedType = schema.data?.options['curr_bed_type'];
-  const bedTypes = (bedType?.enum_values ?? [])
-    .map((value, i) => ({ value, label: bedType?.enum_labels?.[i] ?? value }))
-    .filter(({ value }) => bed?.types.includes(value) ?? true);
+  const bedTypes = useBedTypes(bed);
 
   // The settings first: each is made against the project's revision, which the rename moves on.
   const apply = async () => {

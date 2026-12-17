@@ -1,3 +1,4 @@
+import { Preferences } from './Preferences';
 import { PluginPages } from './PluginPages';
 import { PasswordDialog } from './Access';
 import { Diagnostics } from './Diagnostics';
@@ -15,7 +16,7 @@ import {
   useUndoRedo,
   useImportFiles,
 } from '../api/projects';
-import { keys } from '../scene/shortcuts.gen';
+import { useShortcuts } from './preferences';
 import { MODEL_FILES } from '../prepare/addVolumeMenu';
 import { useState, useRef, type MouseEvent } from 'react';
 import { useCompact } from './useCompact';
@@ -41,6 +42,7 @@ const TAB_ICONS: Record<TabId, IconName> = {
 
 /** The logo opens the app's menu, which holds the language, as the desktop's main menu holds it. */
 function AppMenu() {
+  const keys = useShortcuts();
   const { t } = useT();
   const project = useProject().data;
   const { setId, plate } = useCurrentProject();
@@ -51,6 +53,7 @@ function AppMenu() {
   const selected = usePrepareSelection((s) => s.objects);
   const [presets, setPresets] = useState<'import' | 'export'>();
 
+  const [preferences, setPreferences] = useState(false);
   const [pages, setPages] = useState(false);
   const [password, setPassword] = useState(false);
   const [diagnostics, setDiagnostics] = useState(false);
@@ -106,6 +109,7 @@ function AppMenu() {
       {presets && (
         <PresetArchiveDialog exporting={presets === 'export'} onClose={() => setPresets(undefined)} />
       )}
+      {preferences && <Preferences close={() => setPreferences(false)} />}
       {pages && <PluginPages close={() => setPages(false)} />}
       {password && <PasswordDialog onClose={() => setPassword(false)} />}
       {diagnostics && <Diagnostics onClose={() => setDiagnostics(false)} />}
@@ -180,11 +184,23 @@ function AppMenu() {
             {
               label: t('File'),
               submenu: [
+                { label: t('Plugins'), onSelect: () => setPages(true) },
                 { label: t('New project'), disabled: busy, onSelect: () => make.mutate() },
-                { label: t('Open Project'), disabled: busy, onSelect: () => open.current?.click() },
-                { label: t('Import model'), disabled: busy, onSelect: () => add.current?.click() },
+                {
+                  label: t('Open Project'),
+                  shortcut: keys.open_project,
+                  disabled: busy,
+                  onSelect: () => open.current?.click(),
+                },
+                {
+                  label: t('Import model'),
+                  shortcut: keys.import_model,
+                  disabled: busy,
+                  onSelect: () => add.current?.click(),
+                },
                 {
                   label: t('Save Project'),
+                  shortcut: keys.save_project,
                   disabled: busy || !project?.objects.length,
                   onSelect: () => project && file.mutate(project),
                 },
@@ -220,9 +236,10 @@ function AppMenu() {
               })),
             },
             {
-              label: t('Plugin pages'),
-              onSelect: () => setPages(true),
+              label: t('Preferences'),
+              onSelect: () => setPreferences(true),
             },
+            { label: t('Plugin pages'), onSelect: () => setPages(true) },
             {
               label: t('Password'),
               onSelect: () => setPassword(true),

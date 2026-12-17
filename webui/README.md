@@ -421,7 +421,27 @@ cannot include them. Bundles use desktop Orca’s per-printer `printer_asset` ma
 and have a 32 MiB unpacked size limit. The server stores assets by content hash
 under `bed-assets` in its data directory.
 
+### Plate surfaces and preset editors
+
+In Prepare or compact Settings, **Plate type** selects the project surface on
+printers with selectable beds. New projects remember the printer preference.
+Use Plate Settings to override an individual plate or restore inheritance.
+An unsupported override appears crossed out beside its replacement. Slice again
+after changing surfaces.
+
+Use **Set...** to edit compatible printer or process lists, small-area flow
+compensation and filament ramming. **Compare presets** can show two saved presets.
+Choose current edits on the right to transfer checked values from the left.
+Save the edited preset separately to keep the result.
+
 ### Desktop menus and shortcuts
+
+**OrcaSlicer → Preferences** controls language, appearance and display units for
+object positions and sizes in this browser. Project coordinates remain in millimetres.
+Reset clears remembered primitive sizes and CANVAS tray preset choices. Unsaved
+changes still require confirmation. Under **Keyboard shortcuts**, search by action
+or key, focus an editable binding and press the replacement shortcut. Keep the
+same modifier. Reset inside this section restores the generated bindings.
 
 The language menu includes English and 22 translated catalogs. Web-specific
 translations are machine-generated and awaiting review. Check the original
@@ -928,6 +948,12 @@ without a path, trailing slash or credentials. This public file must contain no
 secrets. Reload **Device** and select an entry under **Printer interfaces**.
 
 ### Python plugin pages
+
+**File → Plugins** shows capabilities and versions from the optional worker.
+A failed registration appears separately so other plugins remain usable.
+**Browse** opens the official Orca Cloud Plugin Hub in a new tab. Visiting the
+Hub does not install code. The server operator still controls the worker and
+its Python environment.
 
 On Unix, run the optional worker with Python 3.12 and explicitly named, trusted
 files. For example, from the repository root in a private runtime directory setup,

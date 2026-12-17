@@ -3770,3 +3770,83 @@ test('installed scripts require a deliberate run and show the result as text', a
   expect(runs).toBe(1);
   await page.screenshot({ path: 'test-results/scripts.png' });
 });
+
+test('global plate type offers supported surfaces and updates the current workspace', async ({ page }) => {
+  await fakeServer(page);
+  const bed = { ...PRESETS.bed, selected: 'Cool Plate' };
+  await page.route('**/api/v1/presets', (route) => route.fulfill({ json: { ...PRESETS, bed } }));
+  await page.route('**/api/v1/presets/bed', (route) => {
+    expect(route.request().headers()['x-orca-project']).toBe('1');
+    expect(route.request().postDataJSON()).toEqual({
+      printer: PRESETS.printer.selected,
+      surface: 'Textured PEI Plate',
+    });
+    bed.selected = 'Textured PEI Plate';
+    return route.fulfill({ json: { ...PRESETS, bed } });
+  });
+  await page.goto('/');
+  const type = page.getByRole('combobox', { name: 'Plate type', exact: true });
+  await expect(type).toHaveValue('Cool Plate');
+  await expect(type.locator('option')).toHaveCount(2);
+  await type.selectOption('Textured PEI Plate');
+  await expect(type).toHaveValue('Textured PEI Plate');
+});
+
+test('browser preferences persist shortcuts and convert inch edits to millimetres', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.undo = 'Delete Object';
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Preferences' }).click();
+  const prefs = page.getByRole('dialog', { name: 'Preferences' });
+  await prefs.getByLabel('Units').selectOption('in');
+  await prefs.getByText('Keyboard shortcuts', { exact: true }).click();
+  const key = prefs.getByLabel('undo', { exact: true });
+  await key.press('Control+y');
+  await expect(prefs.getByRole('alert')).toBeVisible();
+  await key.press('Control+;');
+  await expect(key).toHaveValue('Ctrl+;');
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Undo/ })).toBeEnabled();
+  const search = page.getByRole('searchbox').first();
+  await search.press('Control+;');
+  expect(server.ops).toEqual([]);
+  await search.blur();
+  await page.keyboard.press('Control+;');
+  await expect.poll(() => server.ops).toEqual([{ op: 'undo' }]);
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('m');
+  const position = page.getByRole('textbox', { name: 'Position X' });
+  await expect(position).toHaveValue('4.92');
+  await position.fill('1');
+  await position.press('Enter');
+  await expect.poll(() => server.ops.at(-1)).toMatchObject({ position: [25.4, 125, 10] });
+});
+
+test('File Plugins lists worker failures without hiding available scripts', async ({ page }) => {
+  await fakeServer(page);
+  await page.route('**/api/v1/pages', (r) =>
+    r.fulfill({
+      json: [
+        { name: 'broken.py', html: '', failed: true, source: 'broken.py' },
+        { name: 'Report', version: '2.0', source: 'report.py', script: true, html: '' },
+      ],
+    }),
+  );
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'File', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Plugins', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Plugin pages' });
+  await expect(dialog.getByRole('alert')).toHaveText('Load failed');
+  await expect(dialog.getByRole('link')).toHaveAttribute(
+    'href',
+    'https://cloud.orcaslicer.com/app/plugins/plugin-hub',
+  );
+  await dialog.getByRole('combobox').selectOption('1');
+  await expect(dialog).toContainText('report.py');
+  await expect(dialog).toContainText('2.0');
+  await expect(dialog.getByRole('button', { name: 'Run script' })).toBeVisible();
+});

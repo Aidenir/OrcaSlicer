@@ -81,6 +81,41 @@ class SlicedArchive(unittest.TestCase):
             time.sleep(0.1)
         self.fail("Job timed out " + job)
 
+    def test_project_surface(self):
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        printer = self.api("presets", project=pid)["printer"]["selected"]
+        def choose(surface):
+            return self.api("presets/bed", dict(printer=printer, surface=surface), "PUT", pid)["bed"]["selected"]
+
+        with self.assertRaises(HTTPError) as error:
+            choose("not a surface")
+        self.assertEqual(error.exception.code, 422)
+        self.assertEqual(choose("Textured PEI Plate"), "Textured PEI Plate")
+        other = self.api("projects", {}, project=pid)["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        for name in ("first", "second"):
+            self.api(f"{root}/import?filename={name}.obj", cube)
+        scene = self.api(root + "/ops", {"op": "object.move_to_plate", "objects": [1], "to": 1})
+        edit = dict(plate=1, key="curr_bed_type")
+        self.api(root + "/settings", dict(edit, revision=scene["revision"], value="Textured PEI Plate"))
+        self.run_job(root + "/plates/1/slice")
+        self.assertEqual(choose("High Temp Plate"), "High Temp Plate")
+        self.assertTrue(self.api(root + "/plates/1/slice")["stale"])
+        self.assertEqual(self.api("presets", project=other)["bed"]["selected"], "Textured PEI Plate")
+        scene = self.api(root)
+        self.assertEqual([p["bed_type"] for p in scene["plates"]], ["hot_plate", "textured_plate"])
+        archive = self.api(root + "/project.3mf")
+        self.api(root + "/settings", dict(edit, revision=scene["revision"]))
+        self.assertEqual(self.api(root)["plates"][1]["bed_type"], "hot_plate")
+        choose("Textured PEI Plate")
+        imported = self.api("projects", {}, project=pid)["id"]
+        reopened = self.api("projects/" + imported + "/import?filename=test.3mf", archive)
+        self.assertEqual([p["bed_type"] for p in reopened["plates"]], ["hot_plate", "textured_plate"])
+        fresh = self.api("projects", {}, project=imported)["id"]
+        self.assertEqual(self.api("presets", project=fresh)["bed"]["selected"], "Textured PEI Plate")
+
     def test_native_presets(self):
         # Saved in a fresh 2.6.0-dev desktop workspace through MCP preset_save.
         folder = Path(__file__).parent / "fixtures" / "desktop"

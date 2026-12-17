@@ -1,3 +1,4 @@
+import { usePreferences } from '../app/preferences';
 import { useState } from 'react';
 import type { ModelObject, ProjectOp } from '../api/projects';
 import { useT } from '../i18n/store';
@@ -269,6 +270,8 @@ function Row({
   onChange(axis: number, value: number): void;
   reset?: { label: string; onReset(): void };
 }) {
+  const inches = usePreferences((s) => s.imperial) && unit === 'mm';
+  const factor = inches ? 25.4 : 1;
   return (
     <div className="manipulation-row">
       <span className="manipulation-caption">{label}</span>
@@ -276,12 +279,12 @@ function Row({
         <Field
           key={axis}
           label={`${label} ${'XYZ'[axis]}`}
-          value={v}
+          value={v / factor}
           transient={transient}
-          onCommit={(next) => onChange(axis, next)}
+          onCommit={(next) => onChange(axis, next * factor)}
         />
       ))}
-      <span className="manipulation-unit">{unit}</span>
+      <span className="manipulation-unit">{inches ? 'in' : unit}</span>
       {reset ? (
         <button
           type="button"

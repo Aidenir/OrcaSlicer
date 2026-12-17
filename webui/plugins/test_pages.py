@@ -53,6 +53,8 @@ class PagesTest(unittest.TestCase):
             root = Path(tmp)
             script = root / "script.py"
             script.write_text(SCRIPT)
+            broken = root / "broken.py"
+            broken.write_text(SCRIPT.split("import orca")[0] + 'raise RuntimeError("private-secret")')
             address = str(root / "test.sock")
 
             def request(body=None, status=200):
@@ -70,13 +72,17 @@ class PagesTest(unittest.TestCase):
 
             for count in (1, 2):
                 with subprocess.Popen([sys.executable, "-I", folder / "pages.py", address,
-                                       folder / "filament_length.py", script]) as worker:
+                                       broken, folder / "filament_length.py", script]) as worker:
                     try:
                         for _ in range(100):
                             if Path(address).exists() or worker.poll() is not None:
                                 break
                             time.sleep(.05)
-                        page, action = request()
+                        page, action, error = request()
+                        self.assertEqual(error, dict(name="broken.py", source="broken.py", html="", failed=True))
+                        self.assertEqual(page["version"], "1.0.0")
+                        self.assertEqual(page["source"], "filament_length.py")
+                        self.assertNotIn(tmp, json.dumps(request()))
                         self.assertIn("Calculate", page["html"])
                         self.assertTrue(action["script"])
                         self.assertEqual(request(dict(name=page["name"], data=[1000, 1.24, 1.75])), ["335.28 m"])

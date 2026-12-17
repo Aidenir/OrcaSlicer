@@ -134,7 +134,9 @@ def load(paths, data, modules=()):
             raise ValueError("Choose a unique page name")
         page._directory = data / hashlib.sha256(identity.encode()).hexdigest()
         page._directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        page._version = version
+        page._source = source
+        page._package = identity
+        page._version = str(version)[:64]
         page._file = page._directory / (hashlib.sha256(name.encode()).hexdigest() + ".json")
         page._record = json.loads(page._file.read_text()) if page._file.exists() else {}
         page.call("on_load")
@@ -142,32 +144,67 @@ def load(paths, data, modules=()):
 
     orca.plugin = plugin
     orca.register_capability = register
+    errors = []
     for path in [*paths, *modules]:
         count = len(packages)
-        if isinstance(path, Path):
-            header = path.read_text(encoding="utf-8").split("# /// script\n", 1)[1].split("\n# ///", 1)[0]
-            manifest = tomllib.loads("\n".join(line.removeprefix("# ") if line != "#" else "" for line in header.splitlines()))
-            info = manifest["tool"]["orcaslicer"]["plugin"]
-            identity, version = info["name"], info.get("version", "")
-            if not identity:
-                raise ValueError("Expected a plugin name")
-            # Dependencies must already be installed in the operator's virtual environment.
-            runpy.run_path(str(path))
-        else:
-            module = importlib.import_module(path)
-            identity, version = path, getattr(module, "__version__", "")
-        if len(packages) != count + 1:
-            raise ValueError("Expected one plugin package per file")
-        packages[-1].register_capabilities()
-    return pages, packages
+        loaded = set(pages)
+        source = path.name if isinstance(path, Path) else path
+        try:
+            if isinstance(path, Path):
+                header = path.read_text(encoding="utf-8").split("# /// script\n", 1)[1].split("\n# ///", 1)[0]
+                manifest = tomllib.loads("\n".join(line.removeprefix("# ") if line != "#" else "" for line in header.splitlines()))
+                info = manifest["tool"]["orcaslicer"]["plugin"]
+                identity, version = info["name"], info.get("version", "")
+                if not identity:
+                    raise ValueError("Expected a plugin name")
+                # Dependencies must already be installed in the operator's virtual environment.
+                runpy.run_path(str(path))
+            else:
+                module = importlib.import_module(path)
+                identity, version = path, getattr(module, "__version__", "")
+            if len(packages) != count + 1:
+                raise ValueError("Expected one plugin package per file")
+            packages[-1].register_capabilities()
+            if len(pages) == len(loaded):
+                raise ValueError("No supported capabilities")
+        except (Exception, SystemExit):
+            # Registration can fail after adding some of the package's capabilities.
+            for name in reversed(list(pages)):
+                if name not in loaded:
+                    try:
+                        pages.pop(name).call("on_unload")
+                    except (Exception, SystemExit):
+                        pass
+            del packages[count:]
+            # Exception messages may contain paths, environment values or credentials.
+            errors.append(dict(name=source, source=source, html="", failed=True))
+    return pages, packages, errors
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.respond(lambda: [
-            {"name": name, "html": page.call("get_ui")} if isinstance(page, Page)
-            else {"name": name, "html": "", "script": True}
-            for name, page in self.server.pages.items()])
+        def inventory():
+            rows = []
+            size = 0
+            for name, page in self.server.pages.items():
+                item = dict(name=name, source=page._source, package=page._package,
+                            version=page._version, html="", script=isinstance(page, Script))
+                try:
+                    if isinstance(page, Page):
+                        html = page.call("get_ui")
+                        if not isinstance(html, str):
+                            raise ValueError("Invalid page")
+                        length = len(json.dumps(html))
+                        if size + length > 1800000:
+                            raise ValueError("Page too large")
+                        size += length
+                        item["html"] = html
+                except (Exception, SystemExit):
+                    item["failed"] = True
+                rows.append(item)
+            return rows + self.server.errors
+
+        self.respond(inventory)
 
     def do_POST(self):
         def dispatch():
@@ -216,10 +253,11 @@ if __name__ == "__main__":
     os.umask(0o077)
     if not args.plugins and not args.module:
         parser.error("Provide at least one plugin file or installed module")
-    pages, packages = load(args.plugins, args.data or args.socket.parent / "plugin_data", args.module)
+    pages, packages, errors = load(args.plugins, args.data or args.socket.parent / "plugin_data", args.module)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     with socketserver.UnixStreamServer(str(args.socket), Handler) as server:
         server.pages = pages
+        server.errors = errors
         try:
             server.serve_forever()
         finally:

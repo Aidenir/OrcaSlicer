@@ -682,6 +682,7 @@ std::optional<json> ProjectService::scene(const std::string& id) const
     const auto project = find(id);
     if (!project)
         return std::nullopt;
+    const auto surfaces = m_presets.project_surfaces(id);
     const DynamicPrintConfig config = m_presets.project_config(id);
 
     std::lock_guard lock(project->mutex);
@@ -761,11 +762,18 @@ std::optional<json> ProjectService::scene(const std::string& id) const
         const auto named = project->plate_names.find(i);
         const auto settings = project->plate_settings.find(i);
         auto bed = config.has("curr_bed_type") ? config.opt_enum<BedType>("curr_bed_type") : btDefault;
+        std::string unsupported;
         if (settings != project->plate_settings.end() && settings->second.get().has("curr_bed_type")) {
             auto override_type = settings->second.get().opt_enum<BedType>("curr_bed_type");
-            if (override_type != btDefault) bed = override_type;
+            if (override_type != btDefault) {
+                const auto surface = settings->second.get().opt_serialize("curr_bed_type");
+                if (std::find(surfaces.begin(), surfaces.end(), surface) == surfaces.end())
+                    unsupported = surface;
+                else
+                    bed = override_type;
+            }
         }
-        plates.push_back({{"index", i}, {"bed_type", bed_type_to_gcode_string(bed)},
+        plates.push_back({{"index", i}, {"bed_type", bed_type_to_gcode_string(bed)}, {"unsupported_surface", unsupported},
                           {"name", named == project->plate_names.end() ? std::string() : named->second},
                           {"locked", project->locked_plates.count(i) > 0},
                           // PartPlate::render_icons(): the settings icon shows the plate has its own.
@@ -828,8 +836,8 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     Model                      loaded;
     PlateDataPtrs              plate_data;
     std::vector<Preset*>       project_presets;
+    DynamicPrintConfig file_config;
     try {
-        DynamicPrintConfig         file_config;
         ConfigSubstitutionContext  substitutions(ForwardCompatibilitySubstitutionRule::EnableSilent);
         // ObjectList::load_modifier() reads the model alone, without instances.
         auto strategy = into && into->replace_id.empty() ? LoadStrategy::LoadModel : LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances;
@@ -868,7 +876,7 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     const auto   placing      = std::chrono::steady_clock::now();
 
     const DynamicPrintConfig config = m_presets.project_config(id);
-    std::lock_guard          lock(project->mutex);
+    std::unique_lock         lock(project->mutex);
     if (into) {
         if (into->object >= project->model.objects.size()) {
             error = "There is no object " + std::to_string(into->object) + ".";
@@ -960,6 +968,9 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     const double place_seconds = seconds(placing);
     const auto   publishing    = std::chrono::steady_clock::now();
     changed(*project);
+    lock.unlock();
+    if (keep_layout && file_config.has("curr_bed_type"))
+        m_presets.import_surface(id, file_config.opt_serialize("curr_bed_type"));
     BOOST_LOG_TRIVIAL(info) << "Imported " << filename << " (" << bytes.size() << " bytes): read " << read_seconds << " s, placed "
                             << place_seconds << " s, meshes " << seconds(publishing) << " s";
     return true;
@@ -1079,6 +1090,7 @@ bool ProjectService::plate_model(const std::string& id, int plate, Model& out, u
         error = "No project " + id + ".";
         return false;
     }
+    const auto surfaces = m_presets.project_surfaces(id);
     const DynamicPrintConfig config = m_presets.project_config(id);
     std::lock_guard          lock(project->mutex);
     const PlateLayout        layout = plate_layout(config, project->plates);
@@ -1089,6 +1101,12 @@ bool ProjectService::plate_model(const std::string& id, int plate, Model& out, u
     if (overrides) {
         const auto it = project->plate_settings.find(plate);
         *overrides = it == project->plate_settings.end() ? DynamicPrintConfig() : it->second.get();
+        if (overrides->has("curr_bed_type")) {
+            const auto surface = overrides->opt_serialize("curr_bed_type");
+            if (overrides->opt_enum<BedType>("curr_bed_type") == btDefault ||
+                std::find(surfaces.begin(), surfaces.end(), surface) == surfaces.end())
+                overrides->erase("curr_bed_type");
+        }
         resize_orders(*overrides, filament_count(config));
     }
     out      = project->model;
