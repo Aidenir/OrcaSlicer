@@ -1,3 +1,4 @@
+import { openModelImport } from '../api/modelLinks';
 import { FilamentMigration } from './FilamentMigration';
 import { InspectGcode } from '../preview/InspectGcode';
 import { MeshExport } from './MeshExport';
@@ -195,6 +196,7 @@ function AppMenu() {
               submenu: [
                 { label: t('Plugins'), onSelect: () => setPages(true) },
                 { label: t('New project'), disabled: busy, onSelect: () => make.mutate() },
+                { label: t('Import from link'), onSelect: openModelImport },
                 { label: t('Open') + ' G-code', onSelect: () => setInspect(true) },
                 {
                   label: t('Open Project'),

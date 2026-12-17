@@ -1,3 +1,4 @@
+import { ModelImport } from './ModelImport';
 import { Projects } from './Projects';
 import { useCurrentProject, useProject } from '../api/projects';
 import { useAutosave } from '../api/recovery';
@@ -21,6 +22,7 @@ export function App() {
   return (
     <div className="shell">
       <TopBar />
+      <ModelImport />
       <main className="page" data-tab={tab} aria-label={label(tab)}>
         {(tab === 'home' || tab === 'project') && <Projects />}
         {tab === 'device' && <DevicePage />}

@@ -448,6 +448,29 @@ G-code to the server for temporary analysis. It uses the current printer bed as
 a visual reference. The viewer shows layer and move sliders and estimated time.
 It cannot start a print or replace a project's slice.
 
+### Import from link
+
+Paste a Thingiverse, Printables or MakerWorld model page outside an editing field, or
+choose **Import from link** under **File** or on the **Project** page. Check the models
+you want and choose **Import**. The slicer downloads the selection first, then opens it
+in one new project in Prepare. For MakerWorld, the list contains 3MF print profiles.
+The linked profile is preselected when available. Check the printer and settings before slicing.
+
+Expand **Sign in** in the dialog over HTTPS or localhost. MakerWorld accepts Bambu Cloud
+email and password with email or authenticator verification, or an access token.
+Thingiverse and Printables accept provider access tokens. Use only a trusted slicer server.
+It forwards credentials to the selected provider and keeps tokens in memory for up to
+12 hours. Reloading the page loses the connection in that tab. **Disconnect** removes
+the session from the server. Pasted tokens are checked on use.
+
+If the site requires browser verification, use **Source** to download the files yourself,
+then **Choose files** to select models or a ZIP in the same dialog. The selection is
+limited to 100 models, 64 MiB per model and 256 MiB total.
+
+On phones the page requests a fixed scale and uses larger form text to avoid zoom on
+focus. Pinch inside the 3D view to zoom the camera. Browser accessibility settings can
+override page zoom limits.
+
 ### Geometry exports
 
 Choose **File → Export STL / DRC / 3MF** to download combined geometry, a ZIP

@@ -1,3 +1,4 @@
+import { ImportLinkButton } from './ModelImport';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
@@ -51,6 +52,7 @@ export function Projects() {
       <section>
         <header>
           <h1>{t('Recent projects')}</h1>
+          <ImportLinkButton />
           <button className="primary" disabled={action.isPending} onClick={() => action.mutate(null)}>
             {t('New project')}
           </button>

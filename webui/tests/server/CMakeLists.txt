@@ -8,6 +8,8 @@ add_executable(webui_server_tests
     test_events.cpp
     test_bambu.cpp
     test_elegoo.cpp
+    test_model_links.cpp
+    ../../server/services/ModelLinks.cpp
     ../../server/services/ElegooCloud.cpp
     )
 target_link_libraries(webui_server_tests PRIVATE orca_web_bambu orca_web_events libcurl OpenSSL::SSL OpenSSL::Crypto Catch2::Catch2WithMain)

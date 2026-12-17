@@ -20,6 +20,8 @@ add_executable(orca-server
     bambu/LanMonitor.cpp
     services/HealthService.cpp
     services/Pages.cpp
+    services/ModelLinks.cpp
+    services/ModelLinks.hpp
     services/Pages.hpp
     services/HealthService.hpp
     services/SchemaService.cpp

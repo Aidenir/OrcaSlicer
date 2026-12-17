@@ -1797,6 +1797,24 @@ test('Save Project uploads the rendered plate before downloading editable 3MF', 
 test.describe('Phone workspace', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 
+  test('model link dialog keeps the phone page at normal scale during a pinch', async ({ page }) => {
+    await fakeServer(page);
+    await page.goto('/project');
+    await page.getByRole('button', { name: 'Import from link' }).click();
+    const field = page.getByRole('dialog', { name: 'Import from link' }).getByRole('textbox');
+    await expect(field).toBeVisible();
+    await field.tap();
+    await expect(field).toHaveCSS('font-size', '16px');
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.synthesizePinchGesture', {
+      x: 190,
+      y: 350,
+      scaleFactor: 2,
+      gestureSourceType: 'touch',
+    });
+    expect(await page.evaluate(() => window.visualViewport?.scale)).toBe(1);
+  });
+
   test('labels the tools, moves history onto the plate and puts settings above the tabs', async ({
     page,
   }) => {
@@ -3231,7 +3249,7 @@ test.describe('Wide mobile viewport', () => {
       const response = await route.fetch();
       await route.fulfill({
         response,
-        body: (await response.text()).replace(/<meta name="viewport"[^>]*>/, ''),
+        body: (await response.text()).replace(/<meta\s+name="viewport"[^>]*>/, ''),
       });
     });
     const server = await fakeServer(page);
@@ -3898,4 +3916,142 @@ test('reviews a filament migration before confirming the displayed profiles', as
   await dialog.getByRole('button', { name: 'Migrate Filament Presets' }).click();
   await expect(dialog.getByRole('status')).toContainText('migration.zip');
   expect(calls).toEqual([{}, { confirm: profiles }]);
+});
+
+test('model link paste downloads only checked files into one new project', async ({ page }) => {
+  const server = await fakeServer(page);
+  const downloads: string[] = [];
+  const creates: string[] = [];
+  const imports: string[] = [];
+  await page.route('**/api/v1/model-links', (r) => {
+    const data = r.request().postDataJSON();
+    expect(data.site).toBe('printables');
+    expect(data.id).toBe('123');
+    if (data.action === 'list')
+      return r.fulfill({
+        json: {
+          title: 'Parts',
+          files: ['base.stl', 'cap.obj', 'notes.txt', 'lid.3mf'].map((name, i) => ({
+            id: String(i + 1),
+            name,
+          })),
+        },
+      });
+    downloads.push(data.file);
+    return r.fulfill({ body: 'mesh', contentType: 'application/octet-stream' });
+  });
+  const next = { ...server.project, id: '2', name: 'Parts' };
+  await page.route('**/api/v1/projects', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    creates.push(r.request().postDataJSON().name);
+    return r.fulfill({ json: next });
+  });
+  await page.route('**/api/v1/projects/2', (r) => r.fulfill({ json: next }));
+  await page.route('**/api/v1/projects/2/import?*', (r) => {
+    imports.push(new URL(r.request().url()).searchParams.get('filename')!);
+    return r.fulfill({ json: next });
+  });
+  await page.goto('/home');
+  await expect(page.getByRole('button', { name: 'OrcaSlicer', exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'https://www.printables.com/model/123-test/files');
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData }));
+  });
+  const dialog = page.getByRole('dialog', { name: 'Import from link' });
+  await dialog.getByLabel('cap.obj').uncheck();
+  await expect(dialog.getByText('notes.txt')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Import (2)' }).click();
+  await expect(page).toHaveURL(/\/prepare$/);
+  expect(creates).toEqual(['Parts']);
+  expect(downloads).toEqual(['1', '4']);
+  expect(imports).toEqual(['base.stl', 'lid.3mf']);
+  expect(server.imported).toEqual([]);
+});
+
+test('model link sign-in verifies a code and scopes the session to MakerWorld', async ({ page }) => {
+  await fakeServer(page);
+  const calls: Record<string, string>[] = [];
+  await page.route('**/api/v1/model-links', (r) => {
+    const data = r.request().postDataJSON();
+    calls.push(data);
+    if (data.action === 'connect')
+      return r.fulfill({
+        json: data.code
+          ? { state: 'connected', session: 'handle' }
+          : { state: 'email', session: 'challenge' },
+      });
+    return r.fulfill({
+      json: {
+        title: 'Box',
+        files: [
+          { id: '45', name: 'Default.3mf' },
+          { id: '46', name: 'Fine.3mf' },
+        ],
+      },
+    });
+  });
+  await page.goto('/project');
+  await page.getByRole('button', { name: 'Import from link' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import from link' });
+  await dialog.getByRole('textbox').fill('https://makerworld.com/en/models/123-box#profileId-46');
+  await expect(dialog.getByLabel('Fine.3mf')).toBeChecked();
+  await expect(dialog.getByLabel('Default.3mf')).not.toBeChecked();
+  await dialog.locator('summary').click();
+  await dialog.getByLabel('Email', { exact: true }).fill('owner@example.com');
+  await dialog.getByLabel('Password', { exact: true }).fill('test-password');
+  await dialog.getByRole('button', { name: 'Sign in' }).click();
+  await dialog.getByLabel(/Verification code/).fill('001234');
+  await dialog.getByRole('button', { name: 'Sign in' }).click();
+  await expect
+    .poll(() => calls.at(-1))
+    .toMatchObject({ site: 'makerworld', action: 'list', session: 'handle' });
+  expect(calls.filter((c) => c.password)).toHaveLength(1);
+  expect(calls.find((c) => c.code)).toMatchObject({ session: 'challenge', code: '001234' });
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
+    'test-password',
+  );
+  await dialog.locator('summary').click();
+  await dialog.getByRole('button', { name: 'Disconnect' }).click();
+  await expect.poll(() => calls.some((c) => c.action === 'disconnect' && c.session === 'handle')).toBe(true);
+});
+
+test('model link handles a site challenge and rolls back a failed ZIP import', async ({ page }) => {
+  const { project } = await fakeServer(page);
+  await page.route('**/api/v1/model-links', (r) =>
+    r.fulfill({ status: 502, json: { error: 'provider', message: 'unavailable' } }),
+  );
+  await page.route('**/api/v1/projects', (r) =>
+    r.request().method() === 'POST' ? r.fulfill({ json: { ...project, id: '2' } }) : r.fallback(),
+  );
+  const ops: string[] = [];
+  await page.route('**/api/v1/projects/2/import?*', (r) => {
+    ops.push('import');
+    return ops.length === 1
+      ? r.fulfill({ json: { ...project, id: '2' } })
+      : r.fulfill({ status: 422, json: { message: 'Bad mesh' } });
+  });
+  await page.route('**/api/v1/projects/2', (r) => {
+    ops.push(r.request().method());
+    return r.fulfill({ json: {} });
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'File', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Import from link' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import from link' });
+  await dialog.getByRole('textbox').fill('https://www.thingiverse.com/thing:763622');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  const zip = zipSync({
+    'files/a.stl': strToU8('a'),
+    'files/b.stl': strToU8('b'),
+    'readme.txt': strToU8('note'),
+  });
+  await dialog
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'parts.zip', mimeType: 'application/zip', buffer: Buffer.from(zip) });
+  await dialog.getByRole('button', { name: 'Import (2)' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Bad mesh');
+  expect(ops).toEqual(['import', 'import', 'DELETE']);
+  await expect(page).toHaveURL(/\/home$/);
 });

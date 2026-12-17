@@ -933,3 +933,15 @@
     transform: translateY(0);
   }
 }
+
+@media (any-pointer: coarse) {
+  /* Keep browser panning, leaving multi-touch gestures to the 3D viewport. */
+  html {
+    touch-action: pan-x pan-y;
+  }
+
+  /* Smaller editable fields trigger automatic zoom on focus in iOS Safari. */
+  body :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button']), textarea, select) {
+    font-size: 16px !important;
+  }
+}

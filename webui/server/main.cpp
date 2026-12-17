@@ -23,6 +23,7 @@
 #include "services/ElegooCloud.hpp"
 #include "services/HealthService.hpp"
 #include "services/Pages.hpp"
+#include "services/ModelLinks.hpp"
 #include "services/SchemaService.hpp"
 
 #include "libslic3r/Utils.hpp"
@@ -250,6 +251,7 @@ int main(int argc, char** argv)
     Web::HttpServer server(http);
     printers.add_routes(server);
     Web::register_pages(server, args["pages-socket"].as<std::string>());
+    Web::register_model_links(server);
     if (args.count("bambu-printers") || args.count("bambu-controls"))
         Web::register_elegoo_cloud(server, jobs, data, {}, args.count("bambu-controls") ? Web::elegoo_live(slicing, presets) : Web::ElegooLive{});
     if (args.count("bambu-controls"))

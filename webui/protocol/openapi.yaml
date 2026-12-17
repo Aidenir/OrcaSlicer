@@ -9,6 +9,53 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/model-links:
+    post:
+      operationId: modelLinks
+      summary: List model files, retrieve one listed file, or manage a temporary provider session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [site, action]
+              properties:
+                site: {type: string, enum: [thingiverse, printables, makerworld]}
+                action: {type: string, enum: [list, download, connect, disconnect]}
+                id: {type: string, pattern: '^[0-9]{1,16}$'}
+                file: {type: string, pattern: '^[0-9]{1,16}$'}
+                session: {type: string, description: Temporary provider session handle}
+                token: {type: string, writeOnly: true}
+                email: {type: string, writeOnly: true}
+                password: {type: string, writeOnly: true}
+                code: {type: string, writeOnly: true}
+      responses:
+        "200":
+          description: A model listing, a session response, or the selected file for download.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  title: {type: string}
+                  files:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: {type: string}
+                        name: {type: string}
+                        size: {type: integer}
+                  state: {type: string, enum: [connected, email, totp]}
+                  session: {type: string}
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "400":
+          description: Invalid provider, model identifier or action
+        "502":
+          description: Source unavailable, verification required or authorization expired
   /api/v1/presets/migrate-filaments:
     post:
       operationId: migrateFilamentPresets
