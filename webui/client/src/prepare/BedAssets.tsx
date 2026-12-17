@@ -1,3 +1,4 @@
+import { PluginAsset } from '../app/Extensions';
 import { useMutation } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
 import { useEditConfig, usePresets } from '../api/presets';
@@ -37,6 +38,11 @@ export function BedAssets() {
         const key = 'bed_custom_' + kind;
         return (
           <div key={kind}>
+            <PluginAsset
+              kind="PrinterAsset"
+              accept={kind === 'model' ? /\.stl$/i : /\.(png|svg)$/i}
+              pick={(file) => upload.mutate({ key, file })}
+            />
             <label>
               {kind === 'model' ? t('Model (STL)') : t('Texture (PNG or SVG)')}
               <input

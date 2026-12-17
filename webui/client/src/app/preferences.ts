@@ -15,6 +15,12 @@ export const editable = new Set<Action>([
   'copy',
   'paste',
   'clone_selected',
+  'add_instance',
+  'remove_instance',
+  ...actions.filter(
+    (a) =>
+      (a.startsWith('gizmo_') && a !== 'gizmo_displacement') || (a.startsWith('view_') && a !== 'view_plate'),
+  ),
   'arrange',
   'orient',
   'toggle_printable',
@@ -23,20 +29,28 @@ export const editable = new Set<Action>([
 export function allowed(action: Action, key: string, keys: Bindings) {
   if (!editable.has(action)) return false;
   if (key === keys[action]) return true;
-  if (actions.some((a) => a !== action && keys[a] === key)) return false;
+  if (actions.some((a) => a !== action && keys[a] === key && (editable.has(a) || key !== defaults[action])))
+    return false;
   if (key === defaults[action]) return true;
   return defaults[action].startsWith('Ctrl+')
     ? /^Ctrl\+[A-Z;,./]$/.test(key) && !/^Ctrl\+[BHLNPRTUVWQ]$/.test(key)
-    : /^[A-Z]$/.test(key);
+    : /^[A-Z0-9;,./-]$/.test(key);
 }
 const storage = 'orca.preferences';
 function load() {
   const keys: Bindings = { ...defaults };
   try {
     const saved = JSON.parse(localStorage.getItem(storage) ?? '{}');
-    for (const action of editable) {
-      const key = saved.keys?.[action];
-      if (typeof key === 'string' && allowed(action, key, keys)) keys[action] = key;
+    for (let i = 0; i < editable.size; i++) {
+      let updated = false;
+      for (const action of editable) {
+        const key = saved.keys?.[action];
+        if (typeof key === 'string' && key !== keys[action] && allowed(action, key, keys)) {
+          keys[action] = key;
+          updated = true;
+        }
+      }
+      if (!updated) break;
     }
     return { keys, imperial: saved.imperial === true };
   } catch {

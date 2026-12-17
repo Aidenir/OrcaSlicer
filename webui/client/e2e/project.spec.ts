@@ -3829,6 +3829,7 @@ test('browser preferences persist shortcuts and convert inch edits to millimetre
   await key.press('Control+y');
   await expect(prefs.getByRole('alert')).toBeVisible();
   await key.press('Control+;');
+  await prefs.getByLabel('gizmo move', { exact: true }).press('7');
   await expect(key).toHaveValue('Ctrl+;');
   await page.reload();
   await expect(page.getByRole('button', { name: /^Undo/ })).toBeEnabled({ timeout: 15000 });
@@ -3840,12 +3841,29 @@ test('browser preferences persist shortcuts and convert inch edits to millimetre
   await expect.poll(() => server.ops).toEqual([{ op: 'undo' }]);
   await openMenuOnCube(page);
   await page.keyboard.press('Escape');
-  await page.keyboard.press('m');
+  await page.keyboard.press('7');
   const position = page.getByRole('textbox', { name: 'Position X' });
   await expect(position).toHaveValue('4.92');
   await position.fill('1');
   await position.press('Enter');
   await expect.poll(() => server.ops.at(-1)).toMatchObject({ position: [25.4, 125, 10] });
+  const instance = server.project.objects[0]!.instances[0]!;
+  instance.offset = [25.4, 125, 10];
+  instance.transform = at(25.4, 125);
+  instance.bbox = { min: [15.4, 115, 0], max: [35.4, 135, 20] };
+  const before = server.project.revision;
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Preferences' }).click();
+  await prefs.getByLabel('Units').selectOption('mm');
+  await page.goto('/prepare');
+  await expect(page.getByRole('img', { name: /250 × 250 × 250 mm/ })).toHaveAttribute('data-objects', '1', {
+    timeout: 15000,
+  });
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('7');
+  await expect(position).toHaveValue('25.40');
+  expect(server.project.revision).toBe(before);
+  expect(server.sliceRequests()).toBe(0);
 });
 
 test('File Plugins lists worker failures without hiding available scripts', async ({ page }) => {
@@ -4054,4 +4072,47 @@ test('model link handles a site challenge and rolls back a failed ZIP import', a
   await expect(dialog.getByRole('alert')).toContainText('Bad mesh');
   expect(ops).toEqual(['import', 'import', 'DELETE']);
   await expect(page).toHaveURL(/\/home$/);
+});
+
+test('Orca Cloud preview leaves local profiles alone until import and expires cleanly', async ({ page }) => {
+  await fakeServer(page);
+  let imports = 0;
+  let pulls = 0;
+  await page.route('**/api/v1/presets/bundle', (r) => {
+    imports++;
+    return r.fulfill({ json: { imported: 1, skipped: 0 } });
+  });
+  await page.route('**/api/v1/extensions', (r) => {
+    const body = r.request().postDataJSON();
+    const json =
+      body.action === 'list'
+        ? { plugins: [] }
+        : body.action === 'connect'
+          ? { session: 'test' }
+          : body.action === 'subscriptions'
+            ? { subscriptions: [{ id: 'p', name: 'Example extension', version: '1' }] }
+            : body.action === 'pull'
+              ? ++pulls === 1
+                ? { profiles: [{ name: 'Cloud PLA' }] }
+                : { error: 'expired' }
+              : {};
+    return r.fulfill({ json });
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'File', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Plugins', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Plugin pages' });
+  await modal.getByText(/Manage plugins/).click();
+  await modal.getByLabel(/Access token/).fill('example');
+  await modal.getByRole('button', { name: 'Sign in' }).click();
+  await expect(modal.getByText(/Example extension/)).toBeVisible();
+  await modal.getByRole('button', { name: 'Sync Presets' }).click();
+  await modal.getByLabel('Cloud PLA').check();
+  await modal.locator('fieldset fieldset').getByRole('button', { name: 'Close' }).click();
+  expect(imports).toBe(0);
+  await modal.getByRole('button', { name: 'Sync Presets' }).click();
+  await expect(modal.getByText('Sign in again.')).toBeVisible();
+  await expect(modal.getByLabel(/Access token/)).toHaveValue('');
+  expect(imports).toBe(0);
 });

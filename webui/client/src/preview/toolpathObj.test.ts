@@ -20,3 +20,22 @@ it('matches desktop caps, cross sections and selected moves', async () => {
     expect(obj).toContain('v ' + vertex + '\n');
   expect(toolpathObj({ ...source, isExtrusionRoleVisible: () => false })).toBeUndefined();
 });
+
+it('matches desktop caps on subdivided G-code lines across layers', async () => {
+  const view = {
+    getViewVisibleRange: (): [number, number] => [0, 6],
+    getVertex: (i: number) => ({
+      type: i === 3 ? 8 : 10,
+      position: new Float32Array([i % 4, 0, i < 3 ? 0.2 : 0.4]),
+      width: 0.4,
+      height: 0.2,
+      role: 1,
+      gcodeId: i < 3 ? 10 : 20,
+    }),
+    isExtrusionRoleVisible: () => true,
+  };
+  const obj = await toolpathObj(view)!.text();
+  expect(obj.match(/^v /gm)).toHaveLength(38);
+  expect(obj.match(/^f /gm)).toHaveLength(56);
+  expect(obj).toContain('v 0.9 0 0.4');
+});

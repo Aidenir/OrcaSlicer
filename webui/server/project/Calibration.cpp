@@ -42,14 +42,30 @@ void flow(Model& samples, bool fine)
     }
 }
 
+bool motion(CalibMode mode)
+{
+    return mode == CalibMode::Calib_Cornering || mode == CalibMode::Calib_Input_shaping_freq ||
+           mode == CalibMode::Calib_Input_shaping_damp;
+}
+
+GCodeFlavor motion_firmware(const DynamicPrintConfig& config)
+{
+    const auto flavor = config.option<ConfigOptionEnum<GCodeFlavor>>("gcode_flavor")->value;
+    check(flavor == gcfKlipper || flavor == gcfMarlinFirmware || flavor == gcfRepRapFirmware,
+          "Motion calibration requires Klipper, Marlin 2 or RepRapFirmware.");
+    return flavor;
+}
+
 void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
 {
     const bool volume = p.mode == CalibMode::Calib_Vol_speed_Tower;
     const bool vfa    = p.mode == CalibMode::Calib_VFA_Tower;
+    const bool tuning = motion(p.mode);
+    const bool corner = p.mode == CalibMode::Calib_Cornering;
     bool temp = p.mode == CalibMode::Calib_Temp_Tower;
     bool pa   = p.mode == CalibMode::Calib_PA_Tower;
     check(check_calib_params(p, config) == CalibParamsError::None && p.step > 0 && p.start >= 0 &&
-              p.end <= (volume ? 200 :
+              p.end <= (tuning ? 500 : volume ? 200 :
                         vfa ? 1000 :
                         temp ? 500 :
                         pa   ? 2 :
@@ -62,7 +78,9 @@ void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
         check(lo && hi && p.start <= hi->get_at(0) && p.end >= lo->get_at(0), "Temperature outside filament range.");
     }
     const auto path = resources_dir() + "/calib/" +
-                      (volume ? "volumetric_speed/SpeedTestStructure.drc" :
+                      (corner ? "cornering/SCV-V2.drc" :
+                       tuning ? "input_shaping/fast_tower_test.drc" :
+                       volume ? "volumetric_speed/SpeedTestStructure.drc" :
                        vfa ? "vfa/vfa.drc" :
                        temp ? "temperature_tower/temperature_tower.drc" :
                        pa   ? "pressure_advance/tower_with_seam.drc" :
@@ -71,7 +89,7 @@ void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
     check(load_drc(path.c_str(), &mesh) && !mesh.empty(), "Missing calibration tower.");
     auto box      = mesh.bounding_box();
     double bottom = temp ? (500 - p.start) * 2 + EPSILON : 0;
-    double top    = volume ? (p.end - p.start + 1) / p.step :
+    double top    = tuning ? box.size().z() : volume ? (p.end - p.start + 1) / p.step :
                     vfa ? vfa_base_block_height * ((p.end - p.start) / p.step + 1) - EPSILON :
                     temp ? (500 - p.end) * 2 + 10 - EPSILON :
                     pa   ? std::ceil((p.end - p.start) / p.step) + 1 :
@@ -88,8 +106,15 @@ void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
         mesh = TriangleMesh(std::move(upper));
     }
     check(!mesh.empty(), "Empty calibration tower.");
-    auto* obj = samples.add_object(volume ? "Max volumetric speed" : vfa ? "VFA" :
+    auto* obj = samples.add_object(corner ? "Cornering" :
+                                    tuning ? (p.mode == CalibMode::Calib_Input_shaping_freq ? "Input shaping frequency" : "Input shaping damping") :
+                                    volume ? "Max volumetric speed" : vfa ? "VFA" :
                                     temp ? "Temperature tower" : pa ? "Pressure advance tower" : "Retraction tower", "", std::move(mesh));
+    if (vfa && p.nozzle_based_resize) {
+        const double xy = config.option<ConfigOptionFloats>("nozzle_diameter")->get_at(0) / vfa_base_nozzle_diameter;
+        obj->scale(xy, xy, vfa_layers_per_block * p.vfa_layer_height / vfa_base_block_height);
+        obj->config.set_key_value("layer_height", new ConfigOptionFloat(p.vfa_layer_height));
+    }
     if (volume) {
         const double scale = (plate_layout(config, 1).width() - 10) / box.size().x();
         check(scale > 0, "Insufficient space for calibration brim.");
@@ -105,7 +130,7 @@ void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
     c.set_key_value("brim_type", new ConfigOptionEnum<BrimType>(pa ? btEar : btOuterOnly));
     c.set_key_value("brim_width", new ConfigOptionFloat(pa ? 6 : 5));
     c.set_key_value("brim_object_gap", new ConfigOptionFloat(0));
-    if (volume || vfa) {
+    if (volume || vfa || tuning) {
         c.set_key_value("brim_type", new ConfigOptionEnum<BrimType>(volume ? btOuterAndInner : btOuterOnly));
         c.set_key_value("brim_width", new ConfigOptionFloat(volume ? 5 : 3));
     }
@@ -131,8 +156,11 @@ void generate_calibration(const Calibrate& op, Model& model, int& plates, Towers
         flow(samples, kind == "fine");
     else {
         check(kind == "temperature" || kind == "pressure" || kind == "retraction" ||
-                  kind == "volumetric" || kind == "vfa", "Unknown calibration.");
-        params.mode                = kind == "volumetric" ? CalibMode::Calib_Vol_speed_Tower :
+                  kind == "volumetric" || kind == "vfa" || kind == "cornering" || kind == "frequency" || kind == "damping", "Unknown calibration.");
+        params.mode                = kind == "cornering" ? CalibMode::Calib_Cornering :
+                                     kind == "frequency" ? CalibMode::Calib_Input_shaping_freq :
+                                     kind == "damping" ? CalibMode::Calib_Input_shaping_damp :
+                                     kind == "volumetric" ? CalibMode::Calib_Vol_speed_Tower :
                                      kind == "vfa" ? CalibMode::Calib_VFA_Tower :
                                      kind == "temperature" ? CalibMode::Calib_Temp_Tower :
                                      kind == "pressure"    ? CalibMode::Calib_PA_Tower :
@@ -140,7 +168,26 @@ void generate_calibration(const Calibrate& op, Model& model, int& plates, Towers
         params.start               = a.at("start").get<double>();
         params.end                 = a.at("end").get<double>();
         params.step                = kind == "temperature" ? 5 : a.at("step").get<double>();
-        params.nozzle_based_resize = false;
+        params.nozzle_based_resize = kind == "vfa" && a.value("resize", false);
+        if (params.nozzle_based_resize) {
+            params.vfa_layer_height = config.option<ConfigOptionFloats>("nozzle_diameter")->get_at(0) / 2.;
+            check(params.vfa_layer_height > 0, "Invalid nozzle diameter.");
+        }
+        if (motion(params.mode)) {
+            const bool rrf = motion_firmware(config) == gcfRepRapFirmware;
+            params.test_model = kind == "cornering" ? 2 : 1;
+            params.shaper_type = "Default";
+            if (kind == "frequency") {
+                params.freqStartX = params.start;
+                params.freqEndX = params.end;
+                params.freqStartY = rrf ? params.start : a.value("y_start", params.start);
+                params.freqEndY = rrf ? params.end : a.value("y_end", params.end);
+                params.start = a.value("damping", 0.15);
+            } else if (kind == "damping") {
+                params.freqStartX = a.value("frequency", 30.);
+                params.freqStartY = rrf ? params.freqStartX : a.value("y_start", params.freqStartX);
+            }
+        }
         tower(samples, params, config);
     }
     const auto current = plate_layout(config, plates);
@@ -165,7 +212,7 @@ void configure_calibration(Calib_Params& p, DynamicPrintConfig& config)
     config.set_key_value("enable_wrapping_detection", new ConfigOptionBool(false));
     config.set_key_value("max_volumetric_extrusion_rate_slope", new ConfigOptionFloat(0));
     const bool volume = p.mode == CalibMode::Calib_Vol_speed_Tower;
-    if (volume || p.mode == CalibMode::Calib_VFA_Tower) {
+    if (volume || p.mode == CalibMode::Calib_VFA_Tower || motion(p.mode)) {
         // Keep the project presets untouched. These overrides apply to this tower only.
         config.set_key_value("spiral_mode", new ConfigOptionBool(true));
         config.set_key_value("timelapse_type", new ConfigOptionEnum<TimelapseType>(tlTraditional));
@@ -179,7 +226,41 @@ void configure_calibration(Calib_Params& p, DynamicPrintConfig& config)
         config.set_key_value("resonance_avoidance", new ConfigOptionBool(false));
         config.set_key_value("enable_overhang_speed", new ConfigOptionBoolsNullable(1, false));
         config.set_key_value("slow_down_layer_time", new ConfigOptionFloats{0.});
-        p.nozzle_based_resize = false;
+        if (p.mode == CalibMode::Calib_VFA_Tower && p.nozzle_based_resize)
+            config.set_key_value("initial_layer_print_height", new ConfigOptionFloat(p.vfa_layer_height));
+    }
+    if (motion(p.mode)) {
+        const bool klipper = motion_firmware(config) == gcfKlipper;
+        check(check_calib_params(p, config) == CalibParamsError::None, "Invalid motion calibration for this printer.");
+        const bool corner = p.mode == CalibMode::Calib_Cornering;
+        const bool junction = has_junction_deviation(config);
+        auto limit = [&](const char* key, double minimum) {
+            auto& value = config.option<ConfigOptionFloats>(key)->values.at(0);
+            value = corner ? p.end : std::max(value, minimum);
+        };
+        if (junction)
+            limit("machine_max_junction_deviation", 0.25);
+        else {
+            limit("machine_max_jerk_x", klipper ? 5 : 10);
+            limit("machine_max_jerk_y", klipper ? 5 : 10);
+        }
+        auto& defaults = config.option<ConfigOptionFloatsNullable>(junction ? "default_junction_deviation" : "default_jerk")->values;
+        std::fill(defaults.begin(), defaults.end(), 0.);
+        config.set_key_value("input_shaping_emit", new ConfigOptionBool(corner));
+        if (corner) {
+            config.set_key_value("input_shaping_type", new ConfigOptionEnum<InputShaperType>(InputShaperType::Disable));
+            auto& speed = config.option<ConfigOptionFloats>("filament_max_volumetric_speed")->values.at(0);
+            speed = std::max(speed, 200.);
+        } else {
+            config.set_key_value("accel_to_decel_enable", new ConfigOptionBool(true));
+            config.set_key_value("accel_to_decel_factor", new ConfigOptionPercent(100));
+            if (p.mode == CalibMode::Calib_Input_shaping_freq)
+                config.set_key_value("layer_height", new ConfigOptionFloat(0.2));
+        }
+        config.set_key_value("slow_down_min_speed", new ConfigOptionFloats{0.});
+        config.set_key_value("slow_down_for_layer_cooling", new ConfigOptionBools{false});
+        config.set_key_value("spiral_mode_smooth", new ConfigOptionBool(false));
+        config.set_key_value("bottom_surface_pattern", new ConfigOptionEnum<InfillPattern>(ipRectilinear));
     }
     if (volume) {
         // Plater::calib_max_vol_speed converts the requested flow to a speed ramp.

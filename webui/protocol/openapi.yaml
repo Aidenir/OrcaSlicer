@@ -9,6 +9,28 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/extensions:
+    post:
+      operationId: extensions
+      summary: Manage isolated plugins and optional Orca Cloud sessions on the configured private worker.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [list, preview, install, enable, disable, uninstall, configure, run, asset, hook, connect, disconnect, subscriptions, unsubscribe, download, pull]
+              additionalProperties: true
+      responses:
+        "200":
+          description: Worker result, a sanitized error or disabled when no worker is configured.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
   /api/v1/model-links:
     post:
       operationId: modelLinks
@@ -94,6 +116,10 @@ paths:
       responses:
         "200":
           description: OVGC toolpath stream
+          headers:
+            X-Orca-Print-Time:
+              description: Normal-mode estimated seconds including preparation and waits.
+              schema: {type: number}
           content:
             application/octet-stream:
               schema: {type: string, format: binary}
@@ -3351,7 +3377,12 @@ components:
       required: [op, kind]
       properties:
         op: { type: string, enum: [plate.calibrate] }
-        kind: { type: string, enum: [flow, fine, pressure, temperature, retraction, volumetric, vfa] }
+        kind: { type: string, enum: [flow, fine, pressure, temperature, retraction, volumetric, vfa, frequency, damping, cornering] }
+        resize: {type: boolean}
+        frequency: {type: number}
+        damping: {type: number}
+        y_start: {type: number}
+        y_end: {type: number}
         start: { type: number }
         end: { type: number }
         step: { type: number }

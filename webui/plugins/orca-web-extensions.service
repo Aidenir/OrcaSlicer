@@ -1,0 +1,18 @@
+[Unit]
+Description=OrcaSlicer Web UI extension manager
+After=network.target
+
+[Service]
+Type=simple
+UMask=0077
+NoNewPrivileges=yes
+MemoryMax=512M
+TasksMax=64
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=%h/.local/share/orca-web/extensions/image.env
+ExecStart=/usr/bin/python3 -B %h/.local/share/orca-web/extensions/manager.py %h/.local/share/orca-web/extensions/socket/api %h/.local/share/orca-web/extensions/packages --image ${RUNNER_IMAGE}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

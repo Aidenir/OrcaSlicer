@@ -2,7 +2,7 @@ import { useShortcuts } from '../app/preferences';
 import { UndoRedo } from '../app/UndoRedo';
 import { useCompact } from '../app/useCompact';
 import { CameraButtons } from '../scene/CameraButtons';
-import { keys } from '../scene/shortcuts.gen';
+
 import { ViewCube } from './ViewCube';
 import { CalibrationDialog } from './CalibrationDialog';
 import { EditPanel } from './EditPanel';
@@ -120,6 +120,17 @@ export function PlateArea({
   onToggleSidebar(): void;
 }) {
   const keys = useShortcuts();
+  const { GIZMOS, GIZMO_KEYS } = useMemo(() => {
+    // GLGizmosManager::init(): the gizmos the toolbar offers, their names and keys.
+    const GIZMOS: { gizmo: Gizmo; name: string; key: string }[] = [
+      { gizmo: 'move', name: 'Move', key: keys.gizmo_move.toLowerCase() },
+      { gizmo: 'rotate', name: 'Rotate', key: keys.gizmo_rotate.toLowerCase() },
+      { gizmo: 'scale', name: 'Scale', key: keys.gizmo_scale.toLowerCase() },
+      { gizmo: 'flatten', name: 'Lay on Face', key: keys.gizmo_flatten.toLowerCase() },
+    ];
+    const GIZMO_KEYS: Record<string, Gizmo> = Object.fromEntries(GIZMOS.map((g) => [g.key, g.gizmo]));
+    return { GIZMOS, GIZMO_KEYS };
+  }, [keys]);
   const { t, tc } = useT();
   const id = useCurrentProject((s) => s.id);
   const plate = useCurrentProject((s) => s.plate);
@@ -339,7 +350,7 @@ export function PlateArea({
       if (target?.closest('input, select, textarea, [contenteditable], dialog, [role="menu"]')) return;
       const letter = e.key.toUpperCase();
       if (!busy && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat) {
-        const tool = EDIT_TOOLS.find((item) => item.key && item.key === letter);
+        const tool = EDIT_TOOLS.find((item) => item.key && keys[item.key] === letter);
         if (tool && (!editing || editing === tool)) {
           toggleEdit(tool);
           return;
@@ -394,9 +405,9 @@ export function PlateArea({
       }
       if (e.key === 'Delete' || e.key === 'Backspace') remove(selected);
       // GLCanvas3D::on_char(): + and − add and remove an instance of the selected object.
-      else if (e.key === keys.add_instance && canAddInstance)
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && letter === keys.add_instance && canAddInstance)
         setInstances(selected[0]!, objects[selected[0]!]!.instances.length + 1);
-      else if (e.key === keys.remove_instance && canRemoveInstance)
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && letter === keys.remove_instance && canRemoveInstance)
         setInstances(selected[0]!, objects[selected[0]!]!.instances.length - 1);
       else if (e.key === 'Escape') setSelection(new Set());
       // GLGizmosManager: M, R, S and F turn the gizmos on and off.
@@ -415,6 +426,7 @@ export function PlateArea({
     return () => window.removeEventListener('keydown', onKey);
   }, [
     keys,
+    GIZMO_KEYS,
     editing,
     toggleEdit,
     run,
@@ -959,15 +971,6 @@ export function PlateArea({
     </div>
   );
 }
-
-// GLGizmosManager::init(): the gizmos the toolbar offers, their names and keys.
-const GIZMOS: { gizmo: Gizmo; name: string; key: string }[] = [
-  { gizmo: 'move', name: 'Move', key: keys.gizmo_move.toLowerCase() },
-  { gizmo: 'rotate', name: 'Rotate', key: keys.gizmo_rotate.toLowerCase() },
-  { gizmo: 'scale', name: 'Scale', key: keys.gizmo_scale.toLowerCase() },
-  { gizmo: 'flatten', name: 'Lay on Face', key: keys.gizmo_flatten.toLowerCase() },
-];
-const GIZMO_KEYS: Record<string, Gizmo> = Object.fromEntries(GIZMOS.map((g) => [g.key, g.gizmo]));
 
 /** A button of the canvas toolbar: the desktop's icon, its tooltip as its name. */
 function Tool({

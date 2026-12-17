@@ -119,6 +119,7 @@ int main(int argc, char** argv)
             "Address and port to listen on. Use 0.0.0.0:8080 to accept other machines; "
             "complete password setup on a trusted network.")
         ("datadir", po::value<std::string>(), "User data directory: presets, projects, settings. Default: the per-user config directory's OrcaSlicer-web.")
+        ("extensions-socket", po::value<std::string>()->default_value(""), "Private Unix socket of the isolated extension manager.")
         ("pages-socket", po::value<std::string>()->default_value(""), "Private Unix socket of a trusted Python Pages worker.")
         ("bambu-controls", "Enable physical controls, camera and print submission for managed printers on a trusted network.")
         ("bambu-printers", "Allow trusted web clients to manage read-only Bambu LAN monitors and install the optional network plugin.")
@@ -218,6 +219,8 @@ int main(int argc, char** argv)
     Web::BambuService bambu(events, resources);
     Web::PrinterRegistry printers(bambu, data, resources, args.count("bambu-printers") || args.count("bambu-controls"));
     Web::SliceService slicing(projects, presets, jobs, print_queue);
+    if (auto socket = args["extensions-socket"].as<std::string>(); !socket.empty())
+        slicing.set_layer_hooks([socket](const nlohmann::json& job) { return Web::run_layer_hooks(socket, job); });
 
     if (args.count("bambu-storage")) {
         try {
@@ -250,7 +253,7 @@ int main(int argc, char** argv)
     http.auth_file = data / "web-password";
     Web::HttpServer server(http);
     printers.add_routes(server);
-    Web::register_pages(server, args["pages-socket"].as<std::string>());
+    Web::register_pages(server, args["pages-socket"].as<std::string>(), args["extensions-socket"].as<std::string>());
     Web::register_model_links(server);
     if (args.count("bambu-printers") || args.count("bambu-controls"))
         Web::register_elegoo_cloud(server, jobs, data, {}, args.count("bambu-controls") ? Web::elegoo_live(slicing, presets) : Web::ElegooLive{});

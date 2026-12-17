@@ -1,3 +1,5 @@
+import { Extensions } from './Extensions';
+import { extension } from '../api/extensions';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
@@ -18,7 +20,7 @@ addEventListener('message', event => {
 });
 </script>`;
 
-function Page({ name, html }: { name: string; html: string }) {
+function Page({ name, html, plugin }: { name: string; html: string; plugin?: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [failed, fail] = useState(false);
   const { t } = useT();
@@ -35,9 +37,12 @@ function Page({ name, html }: { name: string; html: string }) {
       )
         return;
       try {
-        const messages = await unwrap(
-          api.POST('/api/v1/pages', { body: { name, data: event.data.data }, signal: controller.signal }),
-        );
+        const messages = plugin
+          ? ((await extension({ action: 'run', id: plugin, name, data: event.data.data }, controller.signal))
+              .messages ?? [])
+          : await unwrap(
+              api.POST('/api/v1/pages', { body: { name, data: event.data.data }, signal: controller.signal }),
+            );
         if (!controller.signal.aborted) {
           fail(false);
           for (const data of messages) source.postMessage(data, '*');
@@ -51,7 +56,7 @@ function Page({ name, html }: { name: string; html: string }) {
       controller.abort();
       window.removeEventListener('message', listener);
     };
-  }, [name]);
+  }, [name, plugin]);
   return (
     <>
       {failed && <p role="alert">{t('Plugin message failed.')}</p>}
@@ -102,7 +107,7 @@ function Script({ name }: { name: string }) {
   );
 }
 
-export function PluginPages({ close }: { close: () => void }) {
+export function PluginPages({ close, sync }: { close: () => void; sync?: boolean }) {
   const { t } = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
@@ -117,7 +122,7 @@ export function PluginPages({ close }: { close: () => void }) {
   const title = t('Plugin pages');
   const page = query.data?.[index];
   return (
-    <dialog ref={dialog} className="printer-dialog" onClose={close} aria-label={title}>
+    <dialog ref={dialog} className="printer-dialog plugin-manager" onClose={close} aria-label={title}>
       <WindowTitle title={title} onClose={close} />
       <section className="printer-dialog-body">
         <a
@@ -127,8 +132,9 @@ export function PluginPages({ close }: { close: () => void }) {
         >
           {t('Browse')} · Orca Cloud Plugin Hub ↗
         </a>
-        {query.data && <span role="status">{query.data.length ? t('Online') : t('Disabled')}</span>}
+        {!!query.data?.length && <span role="status">{t('Online')}</span>}
       </section>
+      <Extensions Page={Page} expanded={sync} />
       {query.isPending ? (
         <p>{t('Loading')}…</p>
       ) : query.isError ? (
@@ -167,9 +173,7 @@ export function PluginPages({ close }: { close: () => void }) {
             <Page key={page.name} {...page} />
           )}
         </>
-      ) : (
-        <p>{t('No plugin pages are installed on this server.')}</p>
-      )}
+      ) : null}
     </dialog>
   );
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
 import { presetsChanged, type PresetState } from '../api/presets';
@@ -21,13 +22,39 @@ export function BedType({ state, busy }: { state: PresetState; busy: boolean }) 
       if (project === useCurrentProject.getState().id) presetsChanged(data);
     },
   });
-  const warnings = scene.data?.plates
-    .filter((p) => p.unsupported_surface)
-    .map((p) => (
-      <p key={p.index} role="alert" className="sidebar-error">
-        {t('Plate')} {p.index + 1} · <s>{p.unsupported_surface}</s> → {p.bed_type && surfaces[p.bed_type]}
-      </p>
-    ));
+  const printer = state.printer.selected;
+  const surface = state.bed.selected;
+  const [last, remember] = useState<{
+    project?: string;
+    printer: string;
+    surface?: string;
+    replaced?: string;
+  }>({ project, printer, surface });
+  if (last.project !== project || last.printer !== printer || last.surface !== surface) {
+    const unsupported =
+      last.surface && (!state.bed.types_selectable || !state.bed.types.includes(last.surface));
+    const replaced =
+      last.project === project && last.printer !== printer && last.surface !== surface && unsupported
+        ? last.surface
+        : undefined;
+    remember({ project, printer, surface, replaced });
+  }
+  const warnings = (
+    <>
+      {last.replaced && surface && (
+        <p role="alert" className="sidebar-error">
+          {t('Plate type')} · <s>{t(last.replaced)}</s> → {t(surface)}
+        </p>
+      )}
+      {scene.data?.plates
+        .filter((p) => p.unsupported_surface)
+        .map((p) => (
+          <p key={p.index} role="alert" className="sidebar-error">
+            {t('Plate')} {p.index + 1} · <s>{p.unsupported_surface}</s> → {p.bed_type && surfaces[p.bed_type]}
+          </p>
+        ))}
+    </>
+  );
   if (!state.bed.types_selectable || !choices.length) return <>{warnings}</>;
   return (
     <>

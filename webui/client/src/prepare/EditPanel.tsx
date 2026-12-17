@@ -1,3 +1,4 @@
+import { PluginAsset } from '../app/Extensions';
 import { useEffect, useEffectEvent, useState, useMemo } from 'react';
 import { useCurrentProject } from '../api/projects';
 import { cutFrame } from './cutFrame';
@@ -692,7 +693,42 @@ function Workspace({
       );
       break;
     }
-    case 'Texture':
+    case 'Texture': {
+      const readHeightMap = async (file: File) => {
+        setReading(true);
+
+        setFailure('');
+        try {
+          const image = await createImageBitmap(file);
+          try {
+            const scale = Math.min(1, 512 / Math.max(image.width, image.height));
+            const canvas = document.createElement('canvas');
+            const width = (canvas.width = Math.max(1, Math.round(image.width * scale)));
+            const height = (canvas.height = Math.max(1, Math.round(image.height * scale)));
+            const context = canvas.getContext('2d')!;
+            context.fillStyle = 'black';
+            context.fillRect(0, 0, width, height);
+            context.drawImage(image, 0, 0, width, height);
+            const rgba = context.getImageData(0, 0, width, height);
+            const pixels = [];
+            for (let i = 0; i < rgba.data.length; i += 4) {
+              const value = Math.round(
+                0.2126 * rgba.data[i]! + 0.7152 * rgba.data[i + 1]! + 0.0722 * rgba.data[i + 2]!,
+              );
+              pixels.push(value);
+              rgba.data[i] = rgba.data[i + 1] = rgba.data[i + 2] = value;
+            }
+            context.putImageData(rgba, 0, 0);
+            updateLayer({ image: { width, height, pixels, preview: canvas.toDataURL() } });
+          } finally {
+            image.close();
+          }
+        } catch {
+          setFailure(t('Cannot read this image.'));
+        } finally {
+          setReading(false);
+        }
+      };
       valid = textures.length > 0 && !reading && stack.every((v) => !v.visible || v.image);
       edit = { ...base, action: 'displace', textures, resolution };
       panel = (
@@ -741,45 +777,14 @@ function Workspace({
               type="file"
               accept="image/png,image/jpeg,image/webp"
               disabled={reading}
-              onChange={async (event) => {
+              onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (!file) return;
-                setReading(true);
                 event.target.value = '';
-                setFailure('');
-                try {
-                  const image = await createImageBitmap(file);
-                  try {
-                    const scale = Math.min(1, 512 / Math.max(image.width, image.height));
-                    const canvas = document.createElement('canvas');
-                    const width = (canvas.width = Math.max(1, Math.round(image.width * scale)));
-                    const height = (canvas.height = Math.max(1, Math.round(image.height * scale)));
-                    const context = canvas.getContext('2d')!;
-                    context.fillStyle = 'black';
-                    context.fillRect(0, 0, width, height);
-                    context.drawImage(image, 0, 0, width, height);
-                    const rgba = context.getImageData(0, 0, width, height);
-                    const pixels = [];
-                    for (let i = 0; i < rgba.data.length; i += 4) {
-                      const value = Math.round(
-                        0.2126 * rgba.data[i]! + 0.7152 * rgba.data[i + 1]! + 0.0722 * rgba.data[i + 2]!,
-                      );
-                      pixels.push(value);
-                      rgba.data[i] = rgba.data[i + 1] = rgba.data[i + 2] = value;
-                    }
-                    context.putImageData(rgba, 0, 0);
-                    updateLayer({ image: { width, height, pixels, preview: canvas.toDataURL() } });
-                  } finally {
-                    image.close();
-                  }
-                } catch {
-                  setFailure(t('Cannot read this image.'));
-                } finally {
-                  setReading(false);
-                }
+                if (file) void readHeightMap(file);
               }}
             />
           </label>
+          <PluginAsset kind="Texture" accept={/\.(png|jpe?g|webp)$/i} pick={readHeightMap} />
           {texture && (
             <img
               src={texture.preview}
@@ -808,6 +813,7 @@ function Workspace({
         </>
       );
       break;
+    }
     case 'Mesh':
       edit = { ...base, action: mode, target, other };
       valid =

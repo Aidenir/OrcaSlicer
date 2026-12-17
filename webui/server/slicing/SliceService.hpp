@@ -62,6 +62,8 @@ public:
 
     // POST /api/v1/projects/{id}/plates/{plate}/slice, GET …/slice, GET …/gcode, GET …/gcode/lines,
     // GET …/toolpaths.
+    using LayerHooks = std::function<nlohmann::json(const nlohmann::json&)>;
+    void set_layer_hooks(LayerHooks hooks) { m_layer_hooks = std::move(hooks); }
     void set_storage(std::shared_ptr<const BambuStorage> storage) { m_storage = std::move(storage); }
     void add_routes(HttpServer& server);
 
@@ -72,6 +74,7 @@ private:
 
     std::string archive_job(const std::string& project, int plate, const std::string& slice, std::shared_ptr<const BambuStorage> target, ArchiveSubmit submit = {});
     std::shared_ptr<const BambuStorage> m_storage;
+    LayerHooks m_layer_hooks;
     ProjectService& m_projects;
     PresetService&  m_presets;
     JobRegistry&    m_jobs;

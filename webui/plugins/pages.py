@@ -105,7 +105,7 @@ class Package:
     pass
 
 
-def load(paths, data, modules=()):
+def load(paths, data, modules=(), extend=None, extra=()):
     pages = {}
     packages = []
     orca = types.ModuleType("orca")
@@ -126,7 +126,7 @@ def load(paths, data, modules=()):
         return cls
 
     def register(cls):
-        if not issubclass(cls, (Page, Script)):
+        if not issubclass(cls, (Page, Script, *extra)):
             raise TypeError("Only Pages and Script capabilities are supported")
         page = cls()
         name = page.get_name()
@@ -144,6 +144,8 @@ def load(paths, data, modules=()):
 
     orca.plugin = plugin
     orca.register_capability = register
+    if extend:
+        extend(orca, register)
     errors = []
     for path in [*paths, *modules]:
         count = len(packages)

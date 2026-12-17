@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { unzipSync } from 'fflate';
-import { api, unwrap } from '../api/client';
+import { api } from '../api/client';
 import type { Project } from '../api/projects';
 import { usePresets } from '../api/presets';
 import { useT } from '../i18n/store';
@@ -38,6 +38,7 @@ export function InspectGcode({ close }: { close: () => void }) {
   const [busy, working] = useState(false);
   const [view, setView] = useState<ToolpathView>();
   const [layer, setLayer] = useState(0);
+  const [seconds, setSeconds] = useState<number>();
   const [moves, setMoves] = useState<number[]>([]);
   const [move, setMove] = useState(0);
   const showLayer = useCallback((view: ToolpathView, top: number) => {
@@ -64,16 +65,19 @@ export function InspectGcode({ close }: { close: () => void }) {
     setBytes(undefined);
     try {
       if (!code.length || code.length > limit) throw new Error();
-      const stream = await unwrap(
-        api.POST('/api/v1/inspect-gcode', {
-          body: new TextDecoder().decode(code),
-          bodySerializer: (body) => body,
-          headers: { 'Content-Type': 'application/octet-stream' },
-          parseAs: 'arrayBuffer',
-          signal: controller.signal,
-        }),
-      );
-      if (!controller.signal.aborted) setBytes(new Uint8Array(stream));
+      const { data: stream, response } = await api.POST('/api/v1/inspect-gcode', {
+        body: new TextDecoder().decode(code),
+        bodySerializer: (body) => body,
+        headers: { 'Content-Type': 'application/octet-stream' },
+        parseAs: 'arrayBuffer',
+        signal: controller.signal,
+      });
+      if (!response.ok || !stream) throw new Error();
+      if (!controller.signal.aborted) {
+        const estimate = Number(response.headers.get('X-Orca-Print-Time'));
+        setSeconds(Number.isFinite(estimate) && estimate > 0 ? estimate : undefined);
+        setBytes(new Uint8Array(stream));
+      }
     } catch {
       if (!controller.signal.aborted) fail(true);
     } finally {
@@ -177,7 +181,8 @@ export function InspectGcode({ close }: { close: () => void }) {
             />
           </label>
           <span>
-            {t('Estimated time')} {shortTime(viewer.getLayersEstimatedTimes().reduce((a, b) => a + b, 0))}
+            {t('Estimated time')}{' '}
+            {shortTime(seconds ?? viewer.getLayersEstimatedTimes().reduce((a, b) => a + b, 0))}
           </span>
         </section>
       )}

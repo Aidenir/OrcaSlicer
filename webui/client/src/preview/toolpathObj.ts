@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import type { VGCodeViewer, Vertex } from './vgcode/vgcode';
 
-type Sample = Pick<Vertex, 'position' | 'type' | 'width' | 'height' | 'role'>;
+type Sample = Pick<Vertex, 'position' | 'type' | 'width' | 'height' | 'role'> & { gcodeId?: number };
 interface Source {
   getVertex(id: number): Sample;
   getViewVisibleRange(): [number, number];
@@ -14,7 +14,6 @@ function axes(a: Sample, b: Sample, source: Source) {
   if (a.type !== extrude || b.type !== extrude || !source.isExtrusionRoleVisible(b.role)) return;
   const forward = new Vector3().fromArray(b.position).sub(new Vector3().fromArray(a.position)).normalize();
   const right = forward.clone().cross(z).normalize();
-  if (!right.lengthSq()) return;
   return { forward, right, up: right.clone().cross(forward) };
 }
 
@@ -57,17 +56,19 @@ export function toolpathObj(view: Source) {
     const next = c && axes(b, c, view);
     if (current) {
       const { forward, right, up } = current;
-      if (!ring) {
+      // Desktop starts a rounded cap wherever two consecutive vertices
+      // refer to the same G-code line, including subdivided arc moves.
+      if (!ring || (a.gcodeId !== undefined && a.gcodeId === b.gcodeId)) {
         ring = section(a, right, up);
         cap(a, forward, ring, -1);
       }
       const turn = next ? up.dot(forward.clone().cross(next.forward)) : 0;
-      const bent = next && Math.abs(turn) > 1e-5;
+      const bent = next && Math.abs(Math.abs(forward.dot(next.forward)) - 1) >= 1e-4;
       const end = section(b, bent ? right.clone().add(next.right).normalize() : right, up);
       const outgoing = end.slice();
       if (bent) {
-        const outside = turn > 0 ? 0 : 2;
-        const sign = turn > 0 ? 1 : -1;
+        const outside = turn >= 0 ? 0 : 2;
+        const sign = turn >= 0 ? 1 : -1;
         const center = new Vector3().fromArray(b.position);
         const mid = end[outside]!;
         const startEdge = (end[outside] = vertex(

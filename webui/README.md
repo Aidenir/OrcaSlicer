@@ -489,7 +489,9 @@ object positions and sizes in this browser. Project coordinates remain in millim
 Reset clears remembered primitive sizes and CANVAS tray preset choices. Unsaved
 changes still require confirmation. Under **Keyboard shortcuts**, search by action
 or key, focus an editable binding and press the replacement shortcut. Keep the
-same modifier. Reset inside this section restores the generated bindings.
+same modifier. Transform, editing tool, instance and camera bindings are editable.
+Desktop-only commands remain visible as references. Reset inside this section
+restores the generated bindings.
 
 The language menu includes English and 22 translated catalogs. Web-specific
 translations are machine-generated and awaiting review. Check the original
@@ -923,8 +925,16 @@ one undo step. Escape or clicking the active tool again cancels the pending edit
 **Calibration** in the plate toolbar creates a separate plate on a flat-bed printer. Flow
 rate has two passes. Pressure advance, temperature, retraction, maximum volumetric
 speed and vertical fine artifact (VFA) towers use filament 1. Set the volumetric
-ramp in mm³/s or the VFA ramp in mm/s. VFA uses the original tower dimensions
-and the preset layer height. The calibration guide opens in a separate tab.
+ramp in mm³/s or the VFA ramp in mm/s. VFA can scale the model to the nozzle
+and use half its diameter as the layer height. Leave scaling off to use the
+reference geometry and preset layer height.
+
+Klipper, Marlin 2 and RepRapFirmware profiles also offer **Cornering** and
+**Input shaping** frequency and damping sweeps. Cornering uses the SCV V2
+model with jerk in mm/s or Marlin junction deviation in mm. Input shaping uses
+the fast tower and the firmware's default shaper. RepRapFirmware uses one
+frequency for both axes. Inspect the commands and confirm the actual firmware
+supports them before printing. The calibration guide opens in a separate tab.
 Keep a tower alone on its plate. Temperature steps are 5 °C and must stay within the
 filament's range. Slice the new plate and inspect the preview before printing.
 
@@ -998,7 +1008,72 @@ Use a distinct hostname for each proxy, separate from Orca. Supply an origin
 without a path, trailing slash or credentials. This public file must contain no
 secrets. Reload **Device** and select an entry under **Printer interfaces**.
 
-### Python plugin pages
+### Isolated plugins and Sync Presets
+
+**File → Plugins → Manage plugins** accepts local PEP 723 Python files up to
+8 MiB and self-contained pure Python wheels whose import name matches their
+distribution. Review the version, SHA-256 digest, detected capabilities,
+permissions and dependencies. Approval runs registration in a disposable
+container. A successful install starts disabled. **Enable** makes capabilities
+available. Choose the file again to update or reinstall. A failed registration
+leaves the previous version intact. Uninstall can retain private storage.
+
+Pages and Scripts run on demand. A plugin has up to 1 MiB of private storage,
+including its JSON settings. Each invocation starts a new process. Settings
+and installed plugins are shared by users of this slicer. Keep secrets out of
+plugin settings. The manager rejects external permissions, native extensions,
+external package dependencies and printer agents. Static inspection is
+advisory. The container enforces the execution restrictions even for dynamic code.
+
+Enable a **Pipeline** entry for the current process to run a read-only
+`posSlice` hook per object after slicing, before G-code export. It receives
+the object ID and layer count. Messages appear in job warnings. Other desktop
+hook stages, mutable geometry and G-code access are outside this interface.
+**Texture displacement** accepts plugin height maps. **Custom build plate**
+offers plugin PNG, SVG and STL files for existing printers. Selecting an asset
+copies it through the regular editor. Disabling a plugin removes its choices
+and skips its hooks without deleting existing project data.
+
+**File → Sync Presets** opens the same manager. Use HTTPS or localhost and
+enter an Orca Cloud access token. The token stays in worker memory for at
+most 12 hours. Closing the dialog ends the connection when the worker is
+reachable. **Refresh** compares subscriptions with installed versions.
+Use the official Hub to subscribe. Review and approve a package separately
+to install it. Unsubscribe and disconnect leave local files in place. Offline
+installations remain usable. A preset pull previews incoming settings and
+marks collisions. Save or discard unsaved edits before importing. Rename a
+conflict to import a copy. Only checked profiles are sent to the regular
+non-overwriting preset importer. No pull deletes or uploads local presets.
+
+The extension manager is optional. Only an operator can provide its private
+Unix socket. On a Linux Docker host with Python 3.10+, `packaging` and
+`tomli` (Python 3.10 only), run from the repository root with a dedicated
+account. That account controls Docker. Prefer a rootless engine. Keep the
+manager and its socket inaccessible to other users.
+
+```bash
+umask 077
+dir="$HOME/.local/share/orca-web/extensions"
+mkdir -p "$dir/socket" "$HOME/.config/systemd/user"
+docker build -t orca-extension-runner:local -f webui/plugins/Dockerfile.runner webui/plugins
+docker image inspect -f 'RUNNER_IMAGE={{.Id}}' orca-extension-runner:local >"$dir/image.env"
+install -m 600 webui/plugins/manager.py "$dir/"
+install -m 600 webui/plugins/orca-web-extensions.service "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now orca-web-extensions
+```
+
+Mount only `$dir/socket` read-only at `/extensions` in the server and add
+`--extensions-socket /extensions/api`. Keep Web UI authentication enabled.
+Never mount the Docker socket in the server or runner. Runners get no host
+mounts or network and run as a non-root user with a read-only filesystem,
+bounded temporary storage, CPU, memory, processes, response size and runtime.
+The broker sends just the approved package, its own state and invocation
+inputs. Remove the flag to turn off management and hooks. Run the isolated
+tests with `cd webui/plugins && python3 -m unittest test_manager` after
+building the runner.
+
+### Operator-managed Python plugin pages
 
 **File → Plugins** shows capabilities and versions from the optional worker.
 A failed registration appears separately so other plugins remain usable.
@@ -1032,5 +1107,4 @@ ExecutionResult message. Callbacks can be synchronous or asynchronous. Keep them
 short because the relay times out after five seconds. A timeout cannot stop
 synchronous code. The worker shares plugin state across users. It runs Python with its account's
 permissions and has no desktop audit hook or access to desktop GUI and printer APIs. Run under a restricted
-account with no printer secrets. Never load untrusted files. Browser users cannot
-supply paths or upload code.
+account with no printer secrets. Never load untrusted files. This trusted worker accepts only operator-supplied paths.

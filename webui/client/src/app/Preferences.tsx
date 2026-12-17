@@ -19,6 +19,9 @@ export function Preferences({ close }: { close: () => void }) {
     <dialog ref={ref} onClose={close} className="printer-dialog preferences" aria-label={t('Preferences')}>
       <WindowTitle title={t('Preferences')} onClose={close} />
       <section>
+        <strong>
+          {t('Preferences')} · {window.location.host}
+        </strong>
         <AppearancePreferences />
         <label>
           {t('Units')}
@@ -49,6 +52,9 @@ export function Preferences({ close }: { close: () => void }) {
             {t('Reset')}
           </button>
         </label>
+        <p>
+          {t('Project')} · {t('Plate type')} / {t('Printer')} / {t('Filament')} / {t('Process')}
+        </p>
         {blocked && <p role="alert">{t('Error')}</p>}
         <details>
           <summary>{t('Keyboard shortcuts')}</summary>

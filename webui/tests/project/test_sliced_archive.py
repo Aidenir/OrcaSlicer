@@ -115,9 +115,18 @@ class SlicedArchive(unittest.TestCase):
         self.run_job(plate + "/slice")
         before = self.api(root)
         code = self.api(plate + "/gcode")
-        stream = self.api("inspect-gcode", code)
+        before_time = self.api(plate + "/slice")["print_time"]
+        request = Request(self.base + "inspect-gcode", data=code, headers={"Content-Type": "application/octet-stream"})
+        with urlopen(request, timeout=60) as response:
+            stream = response.read()
+            seconds = float(response.headers["X-Orca-Print-Time"])
         self.assertEqual(stream[:4], b"OVGC")
-        self.assertGreater(struct.unpack_from("<I", stream, 12)[0], 1000)
+        count = struct.unpack_from("<I", stream, 12)[0]
+        self.assertGreater(count, 1000)
+        vertices = list(struct.iter_unpack("<16fII4B", stream[-76 * count:]))
+        self.assertEqual(len({v[17] for v in vertices}), 100)
+        self.assertAlmostEqual(seconds, before_time, delta=2)
+        self.assertGreater(seconds, sum(v[10] for v in vertices))
         for bad in [b"broken", b"\x00", b"G1 X4 Y2\n"]:
             with self.assertRaises(HTTPError) as error:
                 self.api("inspect-gcode", bad)
@@ -152,11 +161,80 @@ class SlicedArchive(unittest.TestCase):
             self.api(root + "/mesh-export", dict(format="stl", revision=scene["revision"]-1))
         self.assertEqual(error.exception.code, 409)
 
+    def test_editable_curves_and_compatibility(self):
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+
+        def values(kind):
+            return self.api("presets/" + kind + "/config", project=pid)["values"]
+
+        def edit(kind, **changes):
+            self.api("presets/" + kind + "/config", {
+                "changes": [dict(key=k, value=v) for k, v in changes.items()]}, "PATCH", pid)
+
+        original = values("filament")
+        original_name = self.api("presets", project=pid)["filament"]["selected"][0]
+        ramming = '"130 105 6.6 6.8| 0.125 6.6 0.375 6.8"'
+        edit("filament", filament_ramming_parameters=ramming)
+        self.api("presets/filament/discard", {}, project=pid)
+        self.assertEqual(values("filament"), original)
+        edit("filament", filament_ramming_parameters=ramming)
+        self.api("presets/filament/save", {"name": "Custom ramming"}, project=pid)
+        self.assertEqual(values("filament")["filament_ramming_parameters"], ramming)
+        printers = '"MyKlipper 0.4 nozzle";"Unavailable printer"'
+        edit("print", compatible_printers=printers)
+        self.api("presets/print/save", {"name": "Filtered process"}, project=pid)
+        edit("print", compatible_printers="")
+        self.api("presets/print/discard", {}, project=pid)
+        self.assertEqual(values("print")["compatible_printers"], printers)
+        edit("print", small_area_infill_flow_compensation="1", small_area_infill_flow_compensation_model="0,0;1,1")
+        before = values("print")
+        with self.assertRaises(HTTPError) as error:
+            edit("print", spiral_mode="1")
+        self.assertEqual(json.load(error.exception)["id"], "spiral_mode")
+        self.assertEqual(values("print"), before)
+        self.api(root + "/import?filename=cube.obj", (ROOT / "tests/data/20mm_cube.obj").read_bytes())
+        self.run_job(root + "/plates/1/slice")
+        code = self.api(root + "/plates/1/gcode")
+        self.assertIn(b"; small_area_infill_flow_compensation_model = 0,0;1,1", code)
+        self.assertIn(b"; filament_ramming_parameters = " + ramming.encode(), code)
+        self.api("presets/print/discard", {}, project=pid)
+        state = self.api("presets/select", {"type": "printer", "name": "MyKlipper 0.2 nozzle"}, project=pid)
+        self.assertNotIn("Filtered process", [row["name"] for row in state["print"]["presets"]])
+        self.api("presets/select", {"type": "filament", "name": original_name}, project=pid)
+        self.assertEqual(values("filament")["filament_ramming_parameters"], original["filament_ramming_parameters"])
+
+    def test_motion_towers(self):
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        before = self.api("presets/print/config", project=pid)["values"]
+        self.assertEqual(self.api("presets/printer/config", project=pid)["values"]["gcode_flavor"], "klipper")
+        for plate, (kind, start, end, command) in enumerate([
+            ("cornering", 1, 15, b"SQUARE_CORNER_VELOCITY="),
+            ("frequency", 15, 110, b"SHAPER_FREQ_X="),
+            ("damping", 0, 0.4, b"DAMPING_RATIO_X="),
+        ], 2):
+            op = dict(op="plate.calibrate", kind=kind, start=start, end=end, step=1)
+            with self.assertRaises(HTTPError):
+                self.api(root + "/ops", dict(op, start=end))
+            self.api(root + "/ops", op)
+            target = f"{root}/plates/{plate}"
+            self.run_job(target + "/slice")
+            code = self.api(target + "/gcode")
+            values = [float(v) for v in re.findall(command + rb"([0-9.]+)", code)]
+            # Same ranges and models as desktop calibration_generate_test on MyKlipper 0.4.
+            expected = {"frequency": (301, 299), "damping": (301, 298), "cornering": (501, 499)}
+            self.assertEqual((self.api(target + "/slice")["layers"], len(set(values))), expected[kind])
+            self.assertAlmostEqual(max(values), end, delta=max(0.01, end * 0.02))
+        self.assertEqual(before, self.api("presets/print/config", project=pid)["values"])
+
     def test_speed_towers(self):
         self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
         pid = self.api("projects", {})["id"]
         root = "projects/" + pid
         before = self.api("presets/print/config", project=pid)["values"]
+        with self.assertRaises(HTTPError):
+            self.api(root + "/ops", dict(op="plate.calibrate", kind="frequency", start=15, end=110, step=1))
         for plate, kind, start, end, step in [(2, "volumetric", 5, 8, 0.5), (3, "vfa", 40, 60, 10)]:
             op = dict(op="plate.calibrate", kind=kind, start=start, end=end, step=step)
             with self.assertRaises(HTTPError):
@@ -193,6 +271,12 @@ class SlicedArchive(unittest.TestCase):
         edit = dict(plate=1, key="curr_bed_type")
         self.api(root + "/settings", dict(edit, revision=scene["revision"], value="Textured PEI Plate"))
         self.run_job(root + "/plates/1/slice")
+        review = self.api(root + "/print-plan", {"plate": 0})
+        self.assertEqual(review["items"][0]["bed_type"], "textured_plate")
+        gcode = self.api(root + "/plates/1/gcode")
+        self.assertIn(b"; curr_bed_type = Textured PEI Plate", gcode)
+        self.assertIn(b"M190 S55", gcode)
+        self.assertIn(b"; textured_plate_temp_initial_layer = 55", gcode)
         self.assertEqual(choose("High Temp Plate"), "High Temp Plate")
         self.assertTrue(self.api(root + "/plates/1/slice")["stale"])
         self.assertEqual(self.api("presets", project=other)["bed"]["selected"], "Textured PEI Plate")

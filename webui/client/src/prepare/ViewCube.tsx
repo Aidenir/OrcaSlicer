@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Matrix4 } from 'three';
 import { useT } from '../i18n/store';
 import { directions, type CameraRig, type Direction } from '../scene/camera';
-import { keys } from '../scene/shortcuts.gen';
+import { useShortcuts } from '../app/preferences';
 
 const faces = [
   ['front', 'Front', 'rotateY(0deg)'],
@@ -15,6 +15,7 @@ const faces = [
 
 export function ViewCube({ rig }: { rig: CameraRig }) {
   const { t } = useT();
+  const keys = useShortcuts();
   const cube = useRef<HTMLDivElement>(null);
   const [ortho, setOrtho] = useState(rig.orthographic);
   useEffect(() => {
@@ -39,7 +40,7 @@ export function ViewCube({ rig }: { rig: CameraRig }) {
       )
         return;
       for (const name of Object.keys(directions) as Direction[]) {
-        if (keys[`view_${name}`] === 'Ctrl+' + e.key) {
+        if (keys[`view_${name}`] === 'Ctrl+' + e.key.toUpperCase()) {
           e.preventDefault();
           rig.orient(name);
         }
@@ -52,7 +53,7 @@ export function ViewCube({ rig }: { rig: CameraRig }) {
       rig.controls.removeEventListener('change', update);
       window.removeEventListener('keydown', shortcut);
     };
-  }, [rig]);
+  }, [rig, keys]);
   return (
     <div className="camera-tools" role="group" aria-label={t('View')}>
       <div ref={cube} className="view-cube">

@@ -308,6 +308,16 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         try {
             print->process();
             ctx.throw_if_cancelled();
+            // A read-only posSlice snapshot. No project paths, printer settings or G-code cross the socket.
+            const auto& hooks = print->config().slicing_pipeline_plugin.values;
+            if (m_layer_hooks && !hooks.empty() && !hooks.front().empty()) {
+                auto objects = json::array();
+                for (const auto* object : print->objects())
+                    objects.push_back({{"id", object->id().id}, {"layers", object->layers().size()}});
+                for (const auto& message : m_layer_hooks({{"action", "hook"}, {"names", hooks}, {"objects", objects}}))
+                    ctx.warning({{"message", message.get<std::string>()}});
+                ctx.throw_if_cancelled();
+            }
             result->gcode_path = print->export_gcode(result->gcode_path, &processed, thumbnails);
             keep_print_speed(config, result->gcode_path);
         } catch (const SlicingErrors& errors) {
@@ -647,10 +657,12 @@ void SliceService::add_routes(HttpServer& server)
             auto colors = result.extruder_colors;
             if (colors.empty())
                 colors.emplace_back("#21a5a8");
+            // The desktop summary includes preparation and waits with no corresponding move.
+            const auto seconds = result.print_statistics.modes[size_t(PrintEstimatedStatistics::ETimeMode::Normal)].time;
             const auto data = export_toolpaths(result, colors);
             return HttpResponse{200, "application/octet-stream",
                                 std::string(reinterpret_cast<const char*>(data.data()), data.size()),
-                                {{"Cache-Control", "no-store"}}};
+                                {{"Cache-Control", "no-store"}, {"X-Orca-Print-Time", std::to_string(seconds)}}};
         } catch (const std::exception&) {
             return HttpResponse::error(422, "bad_gcode", "Cannot read G-code.");
         }

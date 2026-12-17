@@ -61,7 +61,7 @@ function AppMenu() {
   const [migrate, setMigrate] = useState(false);
   const [mesh, setMesh] = useState(false);
   const [preferences, setPreferences] = useState(false);
-  const [pages, setPages] = useState(false);
+  const [pages, setPages] = useState<'plugins' | 'sync'>();
   const [password, setPassword] = useState(false);
   const [diagnostics, setDiagnostics] = useState(false);
   const open = useRef<HTMLInputElement>(null);
@@ -120,7 +120,7 @@ function AppMenu() {
       {migrate && <FilamentMigration close={() => setMigrate(false)} />}
       {mesh && project && <MeshExport project={project} close={() => setMesh(false)} />}
       {preferences && <Preferences close={() => setPreferences(false)} />}
-      {pages && <PluginPages close={() => setPages(false)} />}
+      {pages && <PluginPages sync={pages === 'sync'} close={() => setPages(undefined)} />}
       {password && <PasswordDialog onClose={() => setPassword(false)} />}
       {diagnostics && <Diagnostics onClose={() => setDiagnostics(false)} />}
       <input
@@ -194,7 +194,7 @@ function AppMenu() {
             {
               label: t('File'),
               submenu: [
-                { label: t('Plugins'), onSelect: () => setPages(true) },
+                { label: t('Plugins'), onSelect: () => setPages('plugins') },
                 { label: t('New project'), disabled: busy, onSelect: () => make.mutate() },
                 { label: t('Import from link'), onSelect: openModelImport },
                 { label: t('Open') + ' G-code', onSelect: () => setInspect(true) },
@@ -223,6 +223,7 @@ function AppMenu() {
                 },
                 { label: t('Import ZIP Archive'), disabled: busy, onSelect: () => zip.current?.click() },
                 { label: t('Import Configs'), disabled: busy, onSelect: () => setPresets('import') },
+                { label: t('Sync Presets'), onSelect: () => setPages('sync') },
                 { label: t('Migrate Filament Presets'), onSelect: () => setMigrate(true) },
                 {
                   label: t('Export Preset Bundle'),
@@ -257,7 +258,7 @@ function AppMenu() {
               label: t('Preferences'),
               onSelect: () => setPreferences(true),
             },
-            { label: t('Plugin pages'), onSelect: () => setPages(true) },
+            { label: t('Plugin pages'), onSelect: () => setPages('plugins') },
             {
               label: t('Password'),
               onSelect: () => setPassword(true),

@@ -1,0 +1,63 @@
+.extensions {
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 8px;
+  max-height: 65dvh;
+  flex-shrink: 0;
+}
+.extensions :is(fieldset, form, label) {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  margin: 6px 0;
+}
+.extensions fieldset {
+  border: 1px solid var(--orca-separator);
+  border-radius: 6px;
+}
+.extensions label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+.extensions :is(input, textarea) {
+  min-width: 0;
+}
+.extensions textarea {
+  min-height: 6rem;
+}
+.extensions button {
+  padding: 0.45rem 0.8rem;
+  margin: 3px;
+  cursor: pointer;
+}
+.extensions summary {
+  cursor: pointer;
+  padding: 6px;
+}
+.extensions iframe {
+  width: 100%;
+  height: 230px;
+}
+dialog.plugin-manager {
+  width: min(94vw, 42rem);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.plugin-manager .extensions pre {
+  white-space: pre-wrap;
+  max-height: 12rem;
+  overflow: auto;
+}
+.extensions button {
+  background: var(--orca-panel-bg);
+  color: inherit;
+  border: 1px solid var(--orca-separator);
+  border-radius: 5px;
+}
+.extensions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.extensions button:not(:disabled):hover {
+  border-color: var(--orca-accent, #00a15a);
+}
