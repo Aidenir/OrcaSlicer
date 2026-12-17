@@ -1,4 +1,5 @@
 #include "Moonraker.hpp"
+#include "slic3r/Utils/Bonjour.hpp"
 #include <algorithm>
 #include "Centauri.hpp"
 #include "PrinterRegistry.hpp"
@@ -167,6 +168,28 @@ void PrinterRegistry::add_routes(HttpServer& server)
     if (!m_enabled)
         return;
 
+    server.route("POST", "/api/v1/printers/discover", [](const HttpRequest& req) {
+        if (req.content_type != "application/json" || req.body != "{}")
+            return HttpResponse::error(400, "invalid", "Expected an empty object.");
+        // Scope the desktop DNS-SD socket to one bounded search. Only surface
+        // candidates here. The normal connection check still runs on Connect.
+        try {
+            auto io = std::make_shared<boost::asio::io_context>();
+            json found = json::array();
+            std::set<std::string> seen;
+            LookupSocket socket({}, "moonraker", "_moonraker._tcp.local", "tcp", [&](BonjourReply&& reply) {
+                const auto ip = reply.ip.to_string();
+                if (found.size() < 64 && private_address(ip) && reply.port &&
+                    seen.insert(ip + ":" + std::to_string(reply.port)).second)
+                    found.push_back({{"ip", ip}, {"port", reply.port}, {"name", reply.service_name}});
+            }, BonjourRequest::MCAST_IP4, io);
+            socket.send();
+            io->run_for(std::chrono::seconds(3));
+            return HttpResponse::json(200, found.dump(-1, ' ', false, json::error_handler_t::replace));
+        } catch (const std::exception&) {
+            return HttpResponse::error(503, "discovery", "Bonjour discovery unavailable. Enter the printer IP address.");
+        }
+    });
     server.route("POST", "/api/v1/bambu/discover", [](const HttpRequest& req) {
         if (req.content_type!="application/json" || req.body!="{}")
             return HttpResponse::error(400,"invalid","Expected an empty object.");

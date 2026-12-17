@@ -362,7 +362,9 @@ notifications including spaghetti alerts still require hardware verification.
 
 ### Connect Klipper through Moonraker
 
-In **Device**, choose **+** and **Klipper / Moonraker**. Enter the private IPv4 address and
+In **Device**, choose **+** and **Klipper / Moonraker**. Select a discovered printer or use
+**Find printers** to repeat the Bonjour search. The server must receive mDNS multicast
+from the LAN. If a Docker bridge or network boundary blocks it, enter the private IPv4 address and
 HTTP port (usually 7125). Supply an API key if Moonraker requires it. Use a trusted network
 because HTTP transmits credentials without encryption. The server checks the connection
 before saving. Saved printers reconnect automatically. No Bambu plugin is involved.

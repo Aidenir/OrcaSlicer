@@ -26,6 +26,7 @@ on:
       - 'src/libvgcode/**'
       # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
       - 'src/slic3r/GUI/LibVGCode/**'
+      - 'src/slic3r/Utils/Bonjour.*'
       - 'src/slic3r/Utils/ColorSpaceConvert.*'
       - 'src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp'
       - 'src/slic3r/GUI/DeviceCore/DevCalib.cpp'
@@ -76,6 +77,7 @@ on:
       - 'src/libvgcode/**'
       # Compiled into orca-server unmodified, or ported (webui/upstream-watch.json).
       - 'src/slic3r/GUI/LibVGCode/**'
+      - 'src/slic3r/Utils/Bonjour.*'
       - 'src/slic3r/Utils/ColorSpaceConvert.*'
       - 'src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp'
       - 'src/slic3r/GUI/DeviceCore/DevCalib.cpp'

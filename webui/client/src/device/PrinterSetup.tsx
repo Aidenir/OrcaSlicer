@@ -33,6 +33,14 @@ export function PrinterSetup({
   const [manual, setManual] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const bonjour = useQuery({
+    queryKey: ['moonraker-discover'],
+    queryFn: ({ signal }) => unwrap(api.POST('/api/v1/printers/discover', { body: {}, signal })),
+    enabled: open && moon,
+    refetchOnWindowFocus: false,
+    retry: false,
+    gcTime: 0,
+  });
   const discover = useQuery({
     queryKey: ['bambu-discover'],
     queryFn: () => unwrap(api.POST('/api/v1/bambu/discover', { body: {} })),
@@ -251,6 +259,37 @@ export function PrinterSetup({
                 )}
                 {moon && (
                   <>
+                    <div className="control-row">
+                      <button
+                        type="button"
+                        disabled={bonjour.isFetching || busy}
+                        onClick={() => void bonjour.refetch()}
+                      >
+                        {bonjour.isFetching ? t('Searching LAN…') : t('Find printers')}
+                      </button>
+                      {bonjour.data?.map((row) => (
+                        <button
+                          type="button"
+                          key={row.ip + ':' + row.port}
+                          disabled={busy}
+                          onClick={(event) => {
+                            const form = event.currentTarget.form!;
+                            for (const key of ['ip', 'port', 'name'] as const) {
+                              (form.elements.namedItem(key) as HTMLInputElement).value = String(
+                                row[key],
+                              ).slice(0, 80);
+                            }
+                            (form.elements.namedItem('code') as HTMLInputElement).value = '';
+                            setError('');
+                          }}
+                        >
+                          {row.name} · {row.ip}:{row.port}
+                        </button>
+                      ))}
+                      {!bonjour.isFetching && (bonjour.isError || bonjour.data?.length === 0) && (
+                        <small>{t('No printers discovered. Enter an IP address manually.')}</small>
+                      )}
+                    </div>
                     <p>{t('Use a trusted LAN. Moonraker connects over unencrypted HTTP.')}</p>
                     <label>
                       {t('Port')}

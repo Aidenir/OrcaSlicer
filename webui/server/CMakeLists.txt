@@ -4,6 +4,7 @@ target_link_libraries(orca_web_bambu PUBLIC orca_web_events)
 # orca-server: links libslic3r (built with SLIC3R_GUI off or on; it uses no GUI code) and serves the
 # web client from www/ beside the binary.
 add_executable(orca-server
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../src/slic3r/Utils/Bonjour.cpp
     main.cpp
     services/ElegooCloud.cpp
     bambu/PrinterRegistry.cpp

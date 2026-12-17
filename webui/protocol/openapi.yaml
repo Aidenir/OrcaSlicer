@@ -432,6 +432,29 @@ paths:
                 required: [job]
                 properties:
                   job: { type: string }
+  /api/v1/printers/discover:
+    post:
+      operationId: findMoonraker
+      summary: Find Moonraker services via Bonjour on the server LAN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, maxProperties: 0}
+      responses:
+        "200":
+          description: Candidates awaiting connection verification
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [name, ip, port]
+                  properties:
+                    name: {type: string}
+                    ip: {type: string}
+                    port: {type: integer}
   /api/v1/bambu/discover:
     post:
       operationId: discoverBambu

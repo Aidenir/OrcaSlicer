@@ -3598,3 +3598,22 @@ test('recovery retains the latest three successful revisions of an edited projec
   await expect(page.getByText('Revision 2 ·', { exact: false })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/recovery-history.png' });
 });
+
+test('Bonjour fills Moonraker settings without reusing a key or connecting', async ({ page }) => {
+  await fakeServer(page);
+  await page.route('**/api/v1/bambu/setup', (r) => r.fulfill({ json: { enabled: true } }));
+  await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/v1/printers/discover', (r) =>
+    r.fulfill({ json: [{ ip: '192.168.3.8', name: 'Workshop', port: 7126 }] }),
+  );
+  await page.goto('/device');
+  await page.getByRole('button', { name: 'Add printer' }).click();
+  await page.getByLabel('Connection method').selectOption('moonraker');
+  const dialog = page.getByRole('dialog', { name: 'Add printer' });
+  await dialog.locator('[name=code]').fill('previous');
+  await dialog.getByRole('button', { name: /Workshop/ }).click();
+  await expect(dialog.locator('[name=code]')).toHaveValue('');
+  await expect(dialog.locator('[name=ip]')).toHaveValue('192.168.3.8');
+  await expect(dialog.locator('[name=port]')).toHaveValue('7126');
+  await page.screenshot({ path: 'test-results/bonjour.png' });
+});
