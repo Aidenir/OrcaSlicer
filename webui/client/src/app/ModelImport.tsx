@@ -134,6 +134,7 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
   const [progress, report] = useState('');
   const [pending, challenge] = useState<{ state: 'email' | 'totp'; session: string }>();
   const [method, setMethod] = useState(site === 'makerworld' ? 'password' : 'token');
+  const [resumeImport, resume] = useState(false);
   const account = useRef<HTMLDetailsElement>(null);
   const listing = useQuery({
     queryKey: ['model-link', site, id, !!session],
@@ -155,6 +156,18 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
   const title = listing.data?.title || sites[site] + ' ' + id;
   const blocked = !local && (listing.isError || (!listing.isPending && !files.length));
   const fallback = t('Sign in or download the files on the source site and choose them here.');
+  function promptSignIn() {
+    saveSession();
+    resume(true);
+    fail(window.isSecureContext ? '' : fallback);
+    if (account.current) {
+      account.current.open = true;
+      requestAnimationFrame(() => {
+        account.current?.scrollIntoView({ block: 'nearest' });
+        account.current?.querySelector('input')?.focus();
+      });
+    }
+  }
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -166,7 +179,7 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
       if (session) {
         await requestModels({ site, action: 'disconnect', session });
         saveSession();
-        choose(undefined);
+        resume(false);
         return;
       }
       const credentials = pending
@@ -183,9 +196,11 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
       }
       saveSession(result.session);
       challenge(undefined);
-      choose(undefined);
-      setLocal(undefined);
       if (account.current) account.current.open = false;
+      if (resumeImport && !local && selected.length && selected.length <= 100) {
+        resume(false);
+        await start(result.session);
+      }
     } catch {
       fail(t('Sign in again.'));
     } finally {
@@ -207,6 +222,7 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
         }
       }
       if (!models.length) throw new Error();
+      resume(false);
       nextBatch((value) => value + 1);
       setLocal(models);
       choose(undefined);
@@ -216,19 +232,29 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
       working(false);
     }
   }
-  async function start() {
+  async function start(connection = session) {
+    if (site === 'makerworld' && !local && !connection) {
+      promptSignIn();
+      return;
+    }
     working(true);
     fail('');
     try {
       await importModels(
         source,
         title,
-        selected.map((file) => ({ ...file, local: previews.cached(file) })),
-        session,
+        connection === session
+          ? selected.map((file) => ({ ...file, local: previews.cached(file) }))
+          : selected,
+        connection,
         report,
       );
       done();
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'provider_login') {
+        promptSignIn();
+        return;
+      }
       fail(e instanceof Error && !(e instanceof ApiError && e.code === 'provider') ? t(e.message) : fallback);
     } finally {
       working(false);
@@ -249,6 +275,7 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
         </summary>
         {session || window.isSecureContext ? (
           <form onSubmit={connect}>
+            {resumeImport && <small>{fallback}</small>}
             {!session && (
               <>
                 <small>{t('Credentials are used for this session only.')}</small>
@@ -303,6 +330,7 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
                   className="dialog-button"
                   disabled={busy}
                   onClick={() => {
+                    resume(false);
                     challenge(undefined);
                     fail('');
                   }}
@@ -312,6 +340,7 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
               )}
               <button type="submit" className="dialog-button" disabled={busy}>
                 {session ? t('Disconnect') : t('Sign in')}
+                {resumeImport && !session && selected.length > 0 && ` → ${t('Import')} (${selected.length})`}
               </button>
             </div>
           </form>

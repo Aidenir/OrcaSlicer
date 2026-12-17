@@ -24,6 +24,8 @@ struct Denied
 {};
 struct Invalid
 {};
+struct SignInRequired
+{};
 
 bool digits(const std::string& value)
 { return !value.empty() && value.size() <= 16 && value.find_first_not_of("0123456789") == std::string::npos; }
@@ -54,7 +56,7 @@ bool file_url(const std::string& site, const std::string& url)
         return domain("thingiverse.com") || domain("makerbot.com");
     if (site == "printables")
         return domain("printables.com") || domain("prusaprinters.org");
-    return domain("bambulab.com") || domain("makerworld.com") ||
+    return host == "makerworld.bblmw.com" || host == "public-cdn.bblmw.com" || domain("bambulab.com") || domain("makerworld.com") ||
            (domain("amazonaws.com") && (host.rfind("s3.", 0) == 0 || host.find(".s3.") != std::string::npos));
 }
 
@@ -164,6 +166,8 @@ std::string https(const std::string& url, const std::string& bearer, const json&
         if (!token.empty())
             return json{{"accessToken", token}}.dump();
     }
+    if (status == 401 && !binary && url.rfind(bambu, 0) == 0)
+        throw SignInRequired{};
     if (status != 200 || out.bytes.empty())
         throw Denied{};
     return std::move(out.bytes);
@@ -197,7 +201,7 @@ struct Connections
         std::lock_guard lock(mutex);
         auto it = sessions.find(id);
         if (it == sessions.end() || it->second.site != site || it->second.expires <= Clock::now())
-            throw Denied{};
+            throw SignInRequired{};
         auto value = it->second;
         if (remove)
             sessions.erase(it);
@@ -337,6 +341,16 @@ HttpResponse models(
             if (preview.empty())
                 preview = image(entry, "cover", cdn);
             if (add(instance, name + " (" + instance + ").3mf", nullptr, preview)) {
+                if (token.empty())
+                    throw SignInRequired{};
+                // The public instance ID and internal profile ID are different.
+                // Prefer the instance manifest. Older profiles may only have an IoT URL.
+                const auto manifest = json::parse(fetch(bambu + "design-service/instance/" + instance + "/f3mf?type=download",
+                                                        token, nullptr, false));
+                if (manifest.contains("url") && manifest["url"].is_string())
+                    url = manifest["url"].get<std::string>();
+                if (!url.empty())
+                    break;
                 const auto profile = identifier(entry, "profileId");
                 const auto mid     = model.at("modelId").get<std::string>();
                 if (!digits(profile) || mid.empty() ||
@@ -403,7 +417,7 @@ void register_model_links(HttpServer& server, ModelFetch fetch)
             if (action == "disconnect") {
                 try {
                     connections->get(site, session, true);
-                } catch (const Denied&) {}
+                } catch (const SignInRequired&) {}
                 return HttpResponse::json(200, "{}");
             }
             const auto id   = input.value("id", "");
@@ -417,6 +431,9 @@ void register_model_links(HttpServer& server, ModelFetch fetch)
                     throw Denied{};
             }
             return models(fetch, site, token, id, action == "list" ? "" : file);
+        } catch (const SignInRequired&) {
+            // HTTP 401 belongs to the Web UI session, independent of provider credentials.
+            return HttpResponse::error(403, "provider_login", "Sign in to the model provider.");
         } catch (const Invalid&) {
             return HttpResponse::error(400, "invalid", "Invalid model request.");
         } catch (...) {

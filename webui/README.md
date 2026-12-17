@@ -468,7 +468,10 @@ Local files and ZIP entries preview automatically as you scroll. The slicer serv
 the file without opening a project. A preview over 1.5 million triangles can be unavailable even if the file
 can be imported. The dialog reuses up to 256 MiB of provider downloads.
 
-Expand **Sign in** in the dialog over HTTPS or localhost. MakerWorld accepts Bambu Cloud
+MakerWorld requires a Bambu Cloud session for 3MF downloads. If you choose **Import**
+without a session, the dialog opens **Sign in** and resumes the selected import after
+verification. You can also expand **Sign in** before importing over HTTPS or localhost.
+MakerWorld accepts Bambu Cloud
 email and password with email or authenticator verification, or an access token.
 Thingiverse and Printables accept provider access tokens. Use only a trusted slicer server.
 It forwards credentials to the selected provider and keeps tokens in memory for up to

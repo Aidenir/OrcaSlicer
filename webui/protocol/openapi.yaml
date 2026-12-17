@@ -97,6 +97,8 @@ paths:
               schema: {type: string, format: binary}
         "400":
           description: Invalid provider, model identifier or action
+        "403":
+          description: Provider sign-in required or expired
         "502":
           description: Source unavailable, verification required or authorization expired
   /api/v1/presets/migrate-filaments:

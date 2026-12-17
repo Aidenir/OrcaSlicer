@@ -16,6 +16,8 @@ TEST_CASE("Model links resolve provider files and keep sign-in scoped to one sit
         if (binary) {
             if (!token.empty())
                 return "leaked";
+            if (url == "https://makerworld.bblmw.com/makerworld/box.3mf?key=a%2Bb%3D&part=1")
+                return "profile";
             return url == "https://cdn.thingiverse.com/file" || url == "https://files.printables.com/file" ||
                            url == "https://s3.us-east-1.amazonaws.com/file" ?
                        "mesh" :
@@ -33,6 +35,13 @@ TEST_CASE("Model links resolve provider files and keep sign-in scoped to one sit
             return R"({"accessToken":"private"})";
         if (url == "https://api.bambulab.com/v1/design-service/design/42")
             return R"({"title":"Box","modelId":"US1","instances":[{"title":"Lid","id":9,"profileId":33,"extention":{"modelInfo":{"plates":[{"thumbnail":{"url":"https://makerworld.bblmw.com/makerworld/plate.png"}}]}}}]})";
+        if (url == "https://api.bambulab.com/v1/design-service/instance/9/f3mf?type=download") {
+            if (token == "signed")
+                return R"({"url":"https://makerworld.bblmw.com/makerworld/box.3mf?key=a%2Bb%3D&part=1"})";
+            if (token == "badhost")
+                return R"({"url":"https://makerworld.bblmw.com.example.org/model.3mf"})";
+            return "{}";
+        }
         if (url == "https://api.bambulab.com/v1/iot-service/api/user/profile/33?model_id=US1" && token == "private")
             return R"({"url":"https://s3.us-east-1.amazonaws.com/file"})";
         if (url == "https://api.printables.com/graphql/") {
@@ -65,6 +74,13 @@ TEST_CASE("Model links resolve provider files and keep sign-in scoped to one sit
     CHECK(call(request).status == 502);
     request["file"] = "9";
     request["site"] = "makerworld";
+    CHECK(call(request).status == 403);
+    auto connect = [&](const std::string& token) {
+        return json::parse(call({{"action", "connect"}, {"site", "makerworld"}, {"token", token}}).body).at("session");
+    };
+    request["session"] = connect("signed");
+    CHECK(call(request).body == "profile");
+    request["session"] = connect("badhost");
     CHECK(call(request).status == 502);
     auto challenge = json::parse(
         call({{"action", "connect"}, {"site", "makerworld"}, {"email", "owner@example.com"}, {"password", "sample"}}).body);
@@ -75,10 +91,10 @@ TEST_CASE("Model links resolve provider files and keep sign-in scoped to one sit
     request["session"] = json::parse(login.body).at("session");
     CHECK(call(request).body == "mesh");
     request["site"] = "thingiverse";
-    CHECK(call(request).status == 502);
+    CHECK(call(request).status == 403);
     request["site"] = "makerworld";
     CHECK(call({{"action", "disconnect"}, {"site", "makerworld"}, {"session", request.at("session")}}).status == 200);
-    CHECK(call(request).status == 502);
+    CHECK(call(request).status == 403);
     CHECK(call({{"action", "list"}, {"site", "printables"}, {"id", "../bad"}}).status == 400);
     auto totp = json::parse(
         call({{"action", "connect"}, {"site", "makerworld"}, {"email", "two@example.com"}, {"password", "sample"}}).body);

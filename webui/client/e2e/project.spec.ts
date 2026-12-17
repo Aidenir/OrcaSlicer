@@ -4105,6 +4105,53 @@ test('model link sign-in verifies a code and scopes the session to MakerWorld', 
   await expect.poll(() => calls.some((c) => c.action === 'disconnect' && c.session === 'handle')).toBe(true);
 });
 
+test('model link resumes the chosen MakerWorld download after Bambu verification', async ({ page }) => {
+  const { project } = await fakeServer(page);
+  const downloads: string[] = [];
+  await page.route('**/api/v1/model-links', (r) => {
+    const data = r.request().postDataJSON();
+    if (data.action === 'connect')
+      return r.fulfill({
+        json: data.code ? { state: 'connected', session: 'active' } : { state: 'email', session: 'pending' },
+      });
+    if (data.action === 'download') {
+      expect(data.session).toBe('active');
+      downloads.push(data.file);
+      return r.fulfill({ body: 'mesh', contentType: 'application/octet-stream' });
+    }
+    return r.fulfill({
+      json: {
+        title: 'Train',
+        files: [
+          { id: '1', name: 'Five.3mf' },
+          { id: '2', name: 'Four.3mf' },
+        ],
+      },
+    });
+  });
+  const next = { ...project, id: '2' };
+  await page.route('**/api/v1/projects', (r) =>
+    r.request().method() === 'POST' ? r.fulfill({ json: next }) : r.fallback(),
+  );
+  await page.route('**/api/v1/projects/2', (r) => r.fulfill({ json: next }));
+  await page.route('**/api/v1/projects/2/import?*', (r) => r.fulfill({ json: next }));
+  await page.goto('/project');
+  await page.getByRole('button', { name: 'Import from link' }).click();
+  const dialog = page.locator('dialog.model-link');
+  await dialog.getByRole('textbox').fill('https://makerworld.com/en/models/3794082-train#profileId-1');
+  await dialog.getByLabel('Five.3mf').uncheck();
+  await dialog.getByLabel('Four.3mf').check();
+  await dialog.getByRole('button', { name: 'Import (1)' }).click();
+  await dialog.getByLabel('Email', { exact: true }).fill('test@example.com');
+  await dialog.getByLabel('Password', { exact: true }).fill('test-password');
+  await dialog.locator('form button[type=submit]').click();
+  await dialog.getByLabel(/Verification code/).fill('001234');
+  expect(downloads).toEqual([]);
+  await dialog.locator('form button[type=submit]').click();
+  await expect(page).toHaveURL(/\/prepare$/);
+  expect(downloads).toEqual(['2']);
+});
+
 test('model link handles a site challenge and rolls back a failed ZIP import', async ({ page }) => {
   const { project } = await fakeServer(page);
   await page.route('**/api/v1/model-links', (r) =>
