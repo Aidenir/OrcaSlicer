@@ -19,6 +19,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -280,6 +281,7 @@ TEST_CASE("Password setup, rotation and opt-out protect HTTP and WebSocket acces
     const auto first = auth(setup, "", "https://127.0.0.1");
     REQUIRE(first.status == 200);
     CHECK(first.cookie.find("HttpOnly; SameSite=Strict; Secure") != std::string::npos);
+    CHECK(first.cookie.find("Max-Age=2592000") != std::string::npos);
     const auto cookie = first.cookie.substr(0, first.cookie.find(';'));
     CHECK(access("other=1; " + cookie) == 200);
     webui_test::WsClient socket(server.port(), "/api/v1/ws", cookie);
@@ -308,12 +310,38 @@ TEST_CASE("Password setup, rotation and opt-out protect HTTP and WebSocket acces
     HttpServer restarted(options);
     REQUIRE(restarted.start(error));
     CHECK(fetch(restarted.port(), http::verb::get, "/api/v1/auth").body == R"({"state":"disabled"})");
-    CHECK(fetch(restarted.port(), http::verb::post, "/api/v1/auth", setup).status == 200);
+    const auto fresh = fetch(restarted.port(), http::verb::post, "/api/v1/auth", setup);
+    REQUIRE(fresh.status == 200);
+    const auto persistent = fresh.cookie.substr(0, fresh.cookie.find(';'));
+    const auto login2 = fetch(restarted.port(), http::verb::post, "/api/v1/auth", R"({"action":"login","password":"first password"})");
+    REQUIRE(login2.cookie.find("Max-Age=2592000") != std::string::npos);
+    const auto second = login2.cookie.substr(0, login2.cookie.find(';'));
     restarted.stop();
     HttpServer protected_server(options);
     REQUIRE(protected_server.start(error));
     CHECK(fetch(protected_server.port(), http::verb::get, "/api/v1/auth").body == R"({"state":"login"})");
+    auto session = [&](HttpServer& instance, const std::string& value) {
+        return fetch(instance.port(), http::verb::get, "/api/v1/auth", "", value).body;
+    };
+    CHECK(session(protected_server, persistent) == R"({"state":"authenticated"})");
+    CHECK(session(protected_server, cookie) == R"({"state":"login"})");
+    const auto logout = fetch(protected_server.port(), http::verb::post, "/api/v1/auth", R"({"action":"logout"})", persistent);
+    CHECK(logout.cookie.find("Max-Age=0") != std::string::npos);
     protected_server.stop();
+    HttpServer after_logout(options);
+    REQUIRE(after_logout.start(error));
+    CHECK(session(after_logout, persistent) == R"({"state":"login"})");
+    CHECK(session(after_logout, second) == R"({"state":"authenticated"})");
+    after_logout.stop();
+    auto entries = nlohmann::json::parse(std::ifstream(data.path / "web-sessions"));
+    REQUIRE(entries.size() == 1);
+    CHECK(entries.begin().key() != second.substr(second.find('=') + 1));
+    entries.begin().value() = 1;
+    data.write("web-sessions", entries.dump());
+    HttpServer expired(options);
+    REQUIRE(expired.start(error));
+    CHECK(session(expired, second) == R"({"state":"login"})");
+    expired.stop();
     data.write("web-password", "");
     HttpServer corrupt(options);
     CHECK_FALSE(corrupt.start(error));

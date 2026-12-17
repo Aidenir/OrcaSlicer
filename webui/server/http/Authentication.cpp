@@ -9,6 +9,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -20,6 +21,14 @@ namespace Slic3r { namespace Web {
 namespace {
 
 using namespace std::chrono_literals;
+constexpr auto lifetime = std::chrono::duration_cast<std::chrono::seconds>(30 * 24h).count();
+constexpr size_t max_sessions = 128;
+
+std::int64_t now_seconds()
+{
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
 constexpr char prefix[] = "pbkdf2-sha256:600000:";
 constexpr size_t salt_offset = sizeof(prefix) - 1;
 
@@ -52,20 +61,7 @@ std::string password_record(const std::string& password, const std::string& salt
     return prefix + salt + ":" + hex(hash.data(), hash.size());
 }
 
-} // namespace
-
-Authentication::Authentication(std::filesystem::path path) : file(std::move(path))
-{
-    if (!std::filesystem::exists(file))
-        return;
-    std::ifstream input(file);
-    if (!std::getline(input, record) || input.peek() != EOF ||
-        (record != "disabled" && (record.size() != salt_offset + 129 || record.compare(0, salt_offset, prefix) != 0 ||
-                                  record[salt_offset + 64] != ':')))
-        throw std::runtime_error("Cannot read Web UI password configuration.");
-}
-
-void Authentication::save(const std::string& value)
+void save(const std::filesystem::path& file, const std::string& value)
 {
     auto temp = file;
     temp += ".tmp";
@@ -76,14 +72,50 @@ void Authentication::save(const std::string& value)
     output << value << '\n';
     output.close();
     std::filesystem::rename(temp, file);
-    record = value;
-    sessions.clear();
+}
+
+} // namespace
+
+Authentication::Authentication(std::filesystem::path path) : file(std::move(path))
+{
+    session_file = file.parent_path() / "web-sessions";
+    if (!std::filesystem::exists(file))
+        return;
+    std::ifstream input(file);
+    if (!std::getline(input, record) || input.peek() != EOF ||
+        (record != "disabled" && (record.size() != salt_offset + 129 || record.compare(0, salt_offset, prefix) != 0 ||
+                                  record[salt_offset + 64] != ':')))
+        throw std::runtime_error("Cannot read Web UI password configuration.");
+
+    std::ifstream saved(session_file);
+    if (!saved || record == "disabled")
+        return;
+    const auto entries = nlohmann::json::parse(saved, nullptr, false);
+    if (!entries.is_object() || entries.size() > max_sessions)
+        return;
+    const auto now = now_seconds();
+    for (const auto& [key, expiry] : entries.items())
+        if (key.size() == 64 && expiry.is_number_unsigned() && expiry > now && expiry <= now + lifetime)
+            sessions.emplace(key, expiry.get<std::int64_t>());
+}
+
+// A copied session file contains no bearer tokens. Changing the password record
+// also invalidates old keys if the server stops between the two file writes.
+std::string Authentication::session_key(const std::string& token) const
+{
+    if (token.size() != 64)
+        return {};
+    const auto input = record + token;
+    std::array<unsigned char, 32> hash;
+    if (EVP_Digest(input.data(), input.size(), hash.data(), nullptr, EVP_sha256(), nullptr) != 1)
+        throw std::runtime_error("Cannot hash session token.");
+    return hex(hash.data(), hash.size());
 }
 
 bool Authentication::valid_session(const std::string& token) const
 {
-    auto it = sessions.find(token);
-    return it != sessions.end() && it->second > Clock::now();
+    auto it = sessions.find(session_key(token));
+    return it != sessions.end() && it->second > now_seconds();
 }
 
 bool Authentication::allowed(const std::string& token)
@@ -149,21 +181,33 @@ HttpResponse Authentication::handle(const std::string& method, const std::string
 
     const bool issue = action != "disable" && action != "logout";
     const std::string id = issue ? random_token() : "";
-    if (action == "disable")
-        save("disabled");
-    else if (action == "setup" || action == "change")
-        save(password_record(next, random_token()));
-    sessions.erase(token);
+    if (action == "disable" || action == "setup" || action == "change") {
+        const auto value = issue ? password_record(next, random_token()) : std::string("disabled");
+        save(file, value);
+        record = value;
+        sessions.clear();
+    }
+    auto updated = sessions;
+    updated.erase(session_key(token));
+    const auto now = now_seconds();
+    for (auto it = updated.begin(); it != updated.end();) {
+        if (it->second <= now)
+            it = updated.erase(it);
+        else
+            ++it;
+    }
     if (issue) {
-        if (sessions.size() >= 128)
-            sessions.erase(std::min_element(sessions.begin(), sessions.end(), [](const auto& a, const auto& b) {
+        if (updated.size() >= max_sessions)
+            updated.erase(std::min_element(updated.begin(), updated.end(), [](const auto& a, const auto& b) {
                 return a.second < b.second;
             }));
-        sessions[id] = Clock::now() + 24h;
+        updated[session_key(id)] = now + lifetime;
     }
+    save(session_file, nlohmann::json(updated).dump());
+    sessions.swap(updated);
     auto reply = state(id);
     reply.headers.emplace_back("Set-Cookie", "orca_session=" + id + "; Path=/; HttpOnly; SameSite=Strict" +
-                               (secure ? "; Secure" : "") + (issue ? "" : "; Max-Age=0"));
+                               (secure ? "; Secure" : "") + "; Max-Age=" + std::to_string(issue ? lifetime : 0));
     return reply;
 }
 

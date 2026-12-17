@@ -48,7 +48,11 @@ password** to turn protection back on.
 The server stores a salted PBKDF2-SHA256 hash or the disabled setting in
 `<datadir>/web-password`. Keep the data directory private and outside the web root.
 To reset a forgotten password, stop the server, move that file aside, restart on
-localhost and set a new password. Sessions expire after 24 hours or a server restart.
+localhost and set a new password. Each browser stays signed in for 30 days
+from sign-in, including across server restarts and upgrades that keep the data directory.
+Signing out revokes that browser's session. Clearing cookies also prompts for a new sign-in.
+The server stores session token hashes and expiration times in `<datadir>/web-sessions`.
+To revoke all sessions, stop the server and remove that file before restarting.
 Signing out does not erase browser recovery copies.
 
 For remote use, terminate HTTPS at a reverse proxy on a dedicated hostname. Keep the

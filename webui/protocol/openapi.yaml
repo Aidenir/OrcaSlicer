@@ -213,7 +213,7 @@ paths:
                 new_password: { type: string, format: password, description: Required for setup and change. }
       responses:
         "200":
-          description: Updated state and HttpOnly session cookie
+          description: Updated state and HttpOnly cookie valid for 30 days from sign-in or cleared on logout and disable
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Access" }
