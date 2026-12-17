@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>orca-web</Name>
+  <Repository>ghcr.io/aidenir/orcaslicer-webui:main</Repository>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Overview>OrcaSlicer web UI. Set the first password locally before exposing the UI through a proxy.</Overview>
+  <Project>https://github.com/Aidenir/OrcaSlicer/tree/webui/main/webui</Project>
+  <ExtraParams>--publish 127.0.0.1:18080:8080 --stop-timeout 30</ExtraParams>
+  <Config Name="Orca data" Target="/data" Default="/mnt/user/appdata/orca-web" Mode="rw" Description="Private projects, credentials and settings" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/orca-web</Config>
+</Container>

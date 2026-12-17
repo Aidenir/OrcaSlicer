@@ -874,3 +874,13 @@ webui/tools/sync-upstream.sh --ref v2.4.0 --build-dir build
 `--no-client` skip those parts. The workflow `webui-sync.yml` does the same on `webui/main` each
 week, or when started by hand with a ref, and pushes the merge to `webui/sync/<date>`; GitHub
 runs it only once the workflow file is on the repository's default branch.
+
+### NAS deployment
+
+Use [TrueNAS Install via YAML](https://apps.truenas.com/managing-apps/installing-custom-apps/)
+with [truenas.yaml](docker/truenas.yaml), replacing the dataset path with an existing
+private dataset. On Unraid, copy [unraid.xml](docker/unraid.xml) to the Docker
+`templates-user` directory and select it under **Add Container**. Check the mapped
+directory and substitute an available image tag from your build if needed.
+Both templates bind to loopback. Forward port 18080 over SSH to complete setup,
+then configure a private HTTPS reverse proxy. Keep the data directory across upgrades.

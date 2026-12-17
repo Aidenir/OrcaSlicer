@@ -1,0 +1,9 @@
+services:
+  orca:
+    image: ghcr.io/aidenir/orcaslicer-webui:main
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - /mnt/tank/apps/orca-web:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
