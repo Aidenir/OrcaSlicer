@@ -155,6 +155,21 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
           )}
         </section>
       )}
+      {state.wifi_dbm != null && (
+        <span>
+          {t('Wi-Fi')} · {state.wifi_dbm} dBm
+        </span>
+      )}
+      {state.speed_percent != null && (
+        <span>
+          {t('Speed')} · {state.speed_percent}%
+        </span>
+      )}
+      {state.stage != null && (
+        <span>
+          {t('Stage')} · {state.stage}
+        </span>
+      )}
       {state.firmware && (
         <span>
           {t('Firmware')} · {state.firmware}

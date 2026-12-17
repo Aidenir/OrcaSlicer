@@ -170,9 +170,9 @@ class LanMonitor(unittest.TestCase):
         publish(control, b"device/OTHER/report", reports[-1])
         publish(control, TOPIC, {"info": {"command": "get_version", "module": [
             {"name": "ota", "sw_ver": "01.02.03.04", "sn": "093TESTP2S"}]}})
-        publish(control, TOPIC, {"print": {"command": "push_status", "bed_temper": 50,
+        publish(control, TOPIC, {"print": {"command": "push_status", "bed_temper": 50, "wifi_signal": "-64dBm", "spd_mag": 124, "stg_cur": 3,
                                           "hms": [{"attr": 83886859, "code": 65540}]}})
-        changed = self.wait_for("online", 20, bed_temper=50)
+        changed = self.wait_for("online", 20, bed_temper=50, wifi_dbm=-64, speed_percent=124, stage=3)
         self.assertEqual(changed["state"]["firmware"], "01.02.03.04")
         self.assertIn("Filament Buffer", changed["state"]["hms"][0]["message"])
         request = Request(self.base + "replay", data=json.dumps(

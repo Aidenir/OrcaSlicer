@@ -2313,6 +2313,9 @@ components:
               slice: {type: string}
               thumbnail: {type: boolean}
         speed_mode: {type: integer}
+        wifi_dbm: {type: integer}
+        speed_percent: {type: integer}
+        stage: {type: integer}
         auto_refill: {type: boolean}
         canvas:
           type: array

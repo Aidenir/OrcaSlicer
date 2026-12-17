@@ -342,6 +342,18 @@ json bambu_status_patch(const json& report, AmsInventory* inventory)
         }
         else if (key == "xcam" && value.is_object())
             inspection_status(value, patch);
+        else if (key == "wifi_signal" && value.is_string()) {
+            const auto& text = value.get_ref<const std::string&>();
+            int signal = 0;
+            const auto end = text.data() + text.size();
+            const auto result = std::from_chars(text.data(), end, signal);
+            if (result.ec == std::errc{} && signal >= -127 && signal <= 0 &&
+                (result.ptr == end || (end - result.ptr == 3 && text.compare(text.size() - 3, 3, "dBm") == 0)))
+                patch["wifi_dbm"] = signal;
+        } else if (key == "spd_mag" && integer(value) > 0 && integer(value) <= 1000)
+            patch["speed_percent"] = integer(value);
+        else if (key == "stg_cur" && integer(value) >= 0 && integer(value) <= 255)
+            patch["stage"] = integer(value);
         else if (key == "spd_lvl" && integer(value) >= 1 && integer(value) <= 4)
             patch["speed_mode"] = integer(value) - 1;
         else if (key == "hms" && value.is_array())
