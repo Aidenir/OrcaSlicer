@@ -23,16 +23,20 @@ test and check a change.
 - GitHub Actions minutes are paid for, so CI is not where the server gets built or verified. A push
   runs only the extractors' tests. The client, wasm and server jobs of `.github/workflows/webui.yml`
   run only when the workflow is started by hand. Don't push just to see CI, and don't wait on it.
-  Build and test locally as below, then push.
+  Build and test locally as below, then follow the delivery rules.
 - `.github/workflows/webui-deps.yml` publishes the prebuilt Linux dependencies as the pre-release
   `webui-deps-linux-<hash>`, once per version of `deps/`.
 
 ## Delivering a Web UI change
 
-- After local verification, commit the work, push to `origin/webui/main` and confirm the remote
-  revision. For changes to the running application, redeploy all live instances of this Web UI.
-  Check the existing deployment and its launch settings, including the `orca-web` container when present.
-- Build the Release server and production client from the pushed revision. Smoke-test the candidate
+- Commit after local verification and follow the [author rules](../AGENTS.md#finishing-work).
+  Only verified `Aidenir` changes go directly to `origin/webui/main`. For other or unverified
+  authors, publish a feature branch and open or update a PR targeting `Aidenir/OrcaSlicer:webui/main`.
+  Leave live instances untouched until the PR merges.
+- Once application changes land on `webui/main`, verify the remote revision and redeploy every
+  live instance of this Web UI. Check existing launch settings, including the `orca-web` container
+  when present.
+- Build the Release server and production client from that revision. Smoke-test the candidate
   with isolated data. Preserve the previous image, network, ports, flags, volumes and credentials.
 - Check for running jobs and unsaved projects before restarting. Back up persistent data and
   record open workspaces and sliced plates. Keep printer controls idle during verification.

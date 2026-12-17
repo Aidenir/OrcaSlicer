@@ -4,15 +4,24 @@ OrcaSlicer — open-source C++17 3D slicer. wxWidgets GUI, CMake build system.
 
 ## Finishing work
 
-After implementing a change, build and test it locally, review the diff, then commit and push
-the completed work to its tracking branch. Include only files belonging to the task. Reconcile
-remote changes before pushing and keep unrelated local edits intact.
+After implementing a change, build and test it locally, review the diff and commit only the
+task's changes. Reconcile remote updates and preserve unrelated edits.
 
-Redeploy every live instance of the affected application from the pushed revision. Preserve
+Check the GitHub author of the commits being submitted. Use GitHub's author mapping for the
+Git author email. The authenticated account or local display name alone is insufficient.
+
+- If all new commits are authored by `Aidenir`, push directly to the target branch and verify
+  the remote revision.
+- For any other or unverified author, push only a feature branch (to a fork if needed) and
+  open or update a pull request against the target branch. Follow the pull request guidance
+  below. Leave merging to the maintainer.
+
+Redeploy every affected live instance once the application change is on the target branch,
+using the pushed or merged revision. Never deploy an unmerged PR to a live instance. Preserve
 configuration and persistent data, keep a rollback option and verify the running version and
 changed behavior. Follow [webui/AGENTS.md](webui/AGENTS.md) for the Web UI. Report the commit,
-push and deployment results, including any blockers. Follow explicit user instructions to skip
-or defer any of these steps.
+push or PR link and deployment status, including any blockers. Follow explicit user instructions
+to skip or defer any of these steps.
 
 ## Build Commands
 
