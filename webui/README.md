@@ -936,11 +936,17 @@ account. For containers, share just the private socket directory. Use **OrcaSlic
 Plugin pages** to open the calculator. Omit the flag to disable access. Restart the
 worker with a fresh socket directory after changing the plugin list.
 
-Only self-contained Pages plugins with a PEP 723 manifest, one package and unique
-page names are supported. Each page supplies `get_ui()` and handles messages with
+Supply one package per PEP 723 file or use `--module import_name` for a package
+installed in the worker’s virtual environment. Install dependencies there yourself.
+Use unique capability names. The worker calls `on_load` and `on_unload` and supports
+versioned JSON configuration and `orca.host.plugin.storage()`. Pass `--data DIR`
+to keep private settings across socket directory changes. Each page supplies `get_ui()` and handles messages with
 `on_message(data)` and synchronous `self.post_message(value)`. HTML runs in an
 opaque iframe with inline resources and the `window.orca` message bridge.
-The worker shares plugin state across users. It runs Python with its account's
-permissions and has no desktop audit hook or host API. Run under a restricted
+Choose **Run script** to call a Script capability’s `execute()` and display its
+ExecutionResult message. Callbacks can be synchronous or asynchronous. Keep them
+short because the relay times out after five seconds. A timeout cannot stop
+synchronous code. The worker shares plugin state across users. It runs Python with its account's
+permissions and has no desktop audit hook or access to desktop GUI and printer APIs. Run under a restricted
 account with no printer secrets. Never load untrusted files. Browser users cannot
 supply paths or upload code.

@@ -25,6 +25,7 @@ paths:
                   properties:
                     name: {type: string}
                     html: {type: string}
+                    script: {type: boolean, default: false}
     post:
       operationId: messagePage
       requestBody:

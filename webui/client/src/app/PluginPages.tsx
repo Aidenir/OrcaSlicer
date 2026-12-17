@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
 import { useT } from '../i18n/store';
 import { WindowTitle } from '../ui/WindowTitle';
@@ -67,6 +67,41 @@ function Page({ name, html }: { name: string; html: string }) {
   );
 }
 
+function Script({ name }: { name: string }) {
+  const { t } = useT();
+  const run = useMutation({
+    mutationFn: async () => {
+      const [response] = await unwrap(
+        api.POST('/api/v1/pages', { body: { name, data: { action: 'execute' } } }),
+      );
+      if (
+        !response ||
+        typeof response !== 'object' ||
+        !('status' in response) ||
+        !('message' in response) ||
+        typeof response.message !== 'string'
+      )
+        throw new Error();
+      const failed = response.status !== 'Success' && response.status !== 'Skipped';
+      return {
+        failed,
+        message:
+          response.message ||
+          (failed ? t('Script failed.') : response.status === 'Skipped' ? t('Skipped') : t('Done')),
+      };
+    },
+  });
+  return (
+    <section className="printer-dialog-body">
+      <button className="dialog-button" type="button" disabled={run.isPending} onClick={() => run.mutate()}>
+        {run.isPending ? t('Running…') : t('Run script')}
+      </button>
+      {run.error && <p role="alert">{t('Script failed.')}</p>}
+      {run.data && <p role={run.data.failed ? 'alert' : 'status'}>{run.data.message}</p>}
+    </section>
+  );
+}
+
 export function PluginPages({ close }: { close: () => void }) {
   const { t } = useT();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -101,7 +136,7 @@ export function PluginPages({ close }: { close: () => void }) {
               </option>
             ))}
           </select>
-          <Page key={page.name} {...page} />
+          {page.script ? <Script key={page.name} name={page.name} /> : <Page key={page.name} {...page} />}
         </>
       ) : (
         <p>{t('No plugin pages are installed on this server.')}</p>

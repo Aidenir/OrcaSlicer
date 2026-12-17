@@ -3714,3 +3714,26 @@ test('desktop Moonraker connection submits only the trusted preset name', async 
   await page.getByRole('button', { name: /Connect.*Bench.*https/ }).click();
   await expect(page.getByRole('dialog', { name: 'Add printer' })).toHaveCount(0);
 });
+
+test('installed scripts require a deliberate run and show the result as text', async ({ page }) => {
+  await fakeServer(page);
+  let runs = 0;
+  await page.route('**/api/v1/pages', (r) => {
+    if (r.request().method() === 'POST') {
+      expect(r.request().postDataJSON()).toEqual({ name: 'Report', data: { action: 'execute' } });
+      runs++;
+      return r.fulfill({ json: [{ status: 'Success', message: '<b>Complete</b>' }] });
+    }
+    return r.fulfill({ json: [{ name: 'Report', script: true, html: '' }] });
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Plugin pages' }).click();
+  const button = page.getByRole('button', { name: 'Run script' });
+  await expect(button).toBeVisible();
+  expect(runs).toBe(0);
+  await button.click();
+  await expect(page.getByText('<b>Complete</b>')).toBeVisible();
+  expect(runs).toBe(1);
+  await page.screenshot({ path: 'test-results/scripts.png' });
+});
