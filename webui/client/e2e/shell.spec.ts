@@ -173,18 +173,25 @@ test('first use, sign-out, sign-in and password settings on desktop and phone', 
   expect(actions).toEqual(['setup', 'change', 'logout', 'login', 'login', 'disable']);
 });
 
-test('all bundled languages load with labelled keyboard-accessible first-run controls', async ({ page }) => {
+test('all bundled languages load with labelled keyboard-accessible first-run controls', async ({
+  context,
+}) => {
   test.setTimeout(120000);
-  await page.setViewportSize({ width: 320, height: 640 });
-  await page.route('**/api/v1/auth', (r) => r.fulfill({ json: { state: 'setup' } }));
-  const index = await page.request.get('/locales/index.json');
+  await context.route('**/api/v1/auth', (r) => r.fulfill({ json: { state: 'setup' } }));
+  const index = await context.request.get('/locales/index.json');
   const { languages } = (await index.json()) as { languages: { code: string }[] };
   expect(languages.length).toBeGreaterThan(1);
-  await page.goto('/');
+  await context.addInitScript(() => {
+    localStorage.setItem('orca.language', new URL(location.href).searchParams.get('locale')!);
+  });
   for (const [i, { code }] of languages.entries()) {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 320, height: 640 });
     await page.emulateMedia({ colorScheme: i % 2 ? 'light' : 'dark' });
-    await page.evaluate((lang) => localStorage.setItem('orca.language', lang), code);
-    await page.reload();
+    // The initial HTML already says en, even before its catalog has loaded.
+    const response = page.waitForResponse('**/locales/' + code + '.json', { timeout: 15000 });
+    await page.goto('/?locale=' + code);
+    expect(await (await response).finished()).toBeNull();
     await expect(page.locator('html')).toHaveAttribute('lang', code.replaceAll('_', '-'));
     const inputs = page.locator('input[type=password]');
     await expect(inputs).toHaveCount(2);
@@ -201,5 +208,6 @@ test('all bundled languages load with labelled keyboard-accessible first-run con
     await expect(inputs.last()).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.locator('button[type=submit]')).toBeFocused();
+    await page.close();
   }
 });
