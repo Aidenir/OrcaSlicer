@@ -1,9 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
-import { vgcodeInputsHash } from '../../scripts/vgcode-inputs.mjs';
+import { lowPrecisionIntegerSamplers, vgcodeInputsHash } from '../../scripts/vgcode-inputs.mjs';
 import stamp from './vgcode/inputs.sha256?raw';
 
 describe('the packaged WebAssembly viewer', () => {
@@ -14,12 +11,7 @@ describe('the packaged WebAssembly viewer', () => {
   });
 
   it('reads its integer textures at full precision', () => {
-    // On some GPUs (Chrome on AMD) a lowp or mediump sampler reads segment ids as 16 bits, so segments
-    // from vertex 32768 on are drawn from other data. The software renderer of the smoke test can't show it.
-    const shaders = readFileSync(
-      resolve(import.meta.dirname, '../../../../src/libvgcode/src/ShadersES.hpp'),
-      'utf8',
-    );
-    expect(shaders).not.toMatch(/(lowp|mediump)\s+[ui]sampler/);
+    // The software renderer of the smoke test can't show the fault, so the shaders are checked.
+    expect(lowPrecisionIntegerSamplers()).toEqual([]);
   });
 });
