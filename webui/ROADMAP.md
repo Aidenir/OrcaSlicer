@@ -8,6 +8,10 @@ releases stays routine.
 For current progress on `webui/main`, see [work package status](#6-milestones-and-work-packages).
 The architecture and API sections describe the target design. See [README.md](README.md) for available features.
 
+For the next desktop compatibility work, see [M11](#m11--desktop-compatibility).
+Start with the global build plate selector, Preferences and the plugin manager.
+M11 covers existing printers only.
+
 **Web UI priorities**
 
 1. **AMS and multicolour management** (M5-10, M6-3). Connect filament setup, colour assignments and AMS tray management through to print review.
@@ -262,7 +266,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | WP | Status | Task |
 |---|---|---|
 | **M3-1** | ✅ Done | Generated settings renderer: one field component per option type (`coFloat`, `coPercent`, `coFloatOrPercent`, `coInt`, `coBool`, `coEnum`, `coString`, vectors, points), sidetext, tooltips, simple/advanced/expert mode, search box. Desktop look via the M0-6 tokens. |
-| **M3-2** | ✅ Done | Process / Filament / Printer tabs from `tab-layout.json`, including per-extruder pages and the custom widgets (bed shape dialog, custom G-code editor with placeholder list, plate type, etc.). |
+| **M3-2** | 🟡 Partial. Generated tabs, bed geometry and G-code placeholders work. Global surface selection and dedicated editors remain in M11-1 and M11-5 through M11-7. | Process / Filament / Printer tabs from `tab-layout.json`, including per-extruder pages and the custom widgets (bed shape dialog, custom G-code editor with placeholder list, plate type, etc.). |
 | **M3-3** | ✅ Done | ConfigManipulation port (bucket B): enable/disable + show/hide rules evaluated server-side, plus the "this change also requires …" prompts returned as structured questions the client shows as dialogs. |
 | **M3-4** | ✅ Done | Preset management: dirty markers, save / save as / delete / rename, compare presets dialog, "unsaved changes" dialog, inheritance and system-vs-user distinction, import/export bundles. |
 | **M3-5** | ✅ Done | Per-object / per-part / per-layer-range / per-plate settings (TabPrintModel, TabPrintLayer, TabPrintPlate layouts), add-setting popup by category. |
@@ -339,6 +343,9 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 
 | Area | Desktop reference | Web coverage and gaps |
 |---|---|---|
+| Build plate | Plater sidebar, PlateSettingsDialog | Plate Settings offers a local surface override. The global selector and remembered printer defaults are missing (M11-1 and M11-2). |
+| Preferences | Preferences, MainFrame | Language and theme controls exist. Units, editable shortcuts and remembered decisions need a Preferences dialog (M11-3 and M11-4). |
+| Plugins | PluginsDialog, PluginResolver | The optional worker runs Pages and Script plugins. The desktop manager and Orca Cloud Plugin Hub are separate from the Bambu network installer (M11-11 through M11-15). |
 | Application menus | MainFrame, BBLTopbar | Project creation, open, import, save, recent projects, undo, redo, tab navigation and languages. ZIP and profile imports, selective preset export and Troubleshoot Center are available. |
 | Prepare | Plater, GUI_Factories, GLGizmosManager | Shared plate menu, object operations, transform and editing shortcuts. Copy, cut and paste across project tabs. See M8-8 and M8-9 for geometry limits. |
 | Settings | Tab, PresetBundle | Generated field layout, printer setup, filament catalog, local overrides and user presets. Check vendor-specific conditions and preset migrations against desktop. |
@@ -357,7 +364,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | **M9-4** | 🟡 Partial. Standalone app manifest, install flow and offline retry page implemented. Large meshes decode in workers. Compact indices, shared geometry with idle eviction and selection updates reduce rendering work. Verify on physical devices. | Performance: large models (decimated display meshes), many objects, low-end hardware; PWA install. |
 | **M9-5** | 🟡 Partial. Docker, TrueNAS Compose and Unraid XML templates available. Validated Compose and XML locally. NAS runtime checks remain. | Packaging: Docker (amd64 first, since the Bambu plugin decides the architecture; arm64 if and when it works), Unraid/TrueNAS templates. |
 | **M9-6** | ✅ Done. [Design](../docs/HLSD/web-ui.md) and [user guide](README.md). | Docs: `docs/HLSD/web-ui.md` describing the design as it stands (per AGENTS.md), user guide. |
-| **M9-7** *(later)* | ✅ Done. Optional trusted Python worker supports installed modules and files, Pages, explicit Script execution, asynchronous callbacks, storage and versioned settings. Verified worker, Release relay and browser. Desktop GUI and device APIs are outside this worker. | Python plugins in the server (the Pages capability maps naturally to web). |
+| **M9-7** | ✅ Done. See M11-11 through M11-15 for desktop installation, management and additional capabilities. Optional trusted Python worker supports installed modules and files, Pages, explicit Script execution, asynchronous callbacks, storage and versioned settings. Verified worker, Release relay and browser. Desktop GUI and device APIs are outside this worker. | Python plugins in the server (the Pages capability maps naturally to web). |
 | **M9-8** | ✅ Done. German navigation checked at 1440, 1150, 960 and 390 px. | Increase spacing between Home, Prepare, Preview, Device and Project on desktop. Check that longer translated labels fit alongside Slice and Export, and preserve the compact phone and tablet layouts. |
 | **M9-9** | ✅ Done. Dark surface pixels verified in Chromium at 2× scale in Prepare and Preview. | Match the supplied desktop dark palette for the build plate, sidebar and navigation while retaining the light palette. |
 
@@ -380,6 +387,65 @@ All three use sample data. The live Canvas layout opens on `/prepare` and `/prev
 | **M10-3** | 🟡 Partial. Production meshes use touch handles, selectable rotation increments, numeric controls and undo. Compact landscape places controls beside the model. Check precision, Lay on Face and Cut on physical devices. | Touch gizmos: bigger handles, explicit mode switch instead of keyboard modifiers, numeric entry sheet. |
 | **M10-5** | 🟡 Partial. Process, Filament and Printer pages retain searches across switches. Live height sliders use printer limits. Exact values and server validation remain available. Verify the on-screen keyboard and slider precision on physical devices. | Settings on phones: one page at a time, search-first. |
 
+### M11 — Desktop compatibility
+
+These gaps come from comparing desktop controls with the Web client and API on
+`webui/main`. Priorities are suggested implementation order. Each row gives a
+desktop reference, prerequisites and a check that can run without physical printers.
+Keep the local workflow usable without Orca Cloud. Cloud checks can use a test account
+or fixtures, with live service checks reported separately. No new printer integrations.
+
+#### Build plates and preferences
+
+| WP | Status | Priority | Task and acceptance check | Reference and dependencies |
+|---|---|---|---|---|
+| **M11-1** | ⬜ Open | High | Add a global **Plate type** selector beside the printer in Prepare and in compact Settings. Use supported surfaces from the printer profile. Hide it on fixed beds. Show the effective surface on each plate. Change the global surface in a two-plate project and verify only the inheriting plate changes, stale slices cannot be sent and clearing the override restores inheritance. | [Plater.cpp](../src/slic3r/GUI/Plater.cpp), [PlateSettingsDialog](client/src/prepare/PlateSettingsDialog.tsx), M2-2, M3-5 |
+| **M11-2** | ⬜ Open | High | Remember the preferred surface per printer for new projects. Preserve supported project and plate choices on 3MF import. On printer change, identify unsupported surfaces and show the replacement before slicing. Verify two open projects stay independent, then compare bed temperatures, G-code, exported 3MF and print review with desktop. | Plater sidebar, PresetBundle project config, M11-1 |
+| **M11-3** | ⬜ Open | High | Add **Preferences** to the Orca menu. Include existing theme and language controls, metric and imperial display units and a reset for remembered project and preset prompts. Identify browser and project settings separately. Verify a dimension edited in inches reopens at the same physical size in millimetres and display changes alone leave the slice intact. | [Preferences.cpp](../src/slic3r/GUI/Preferences.cpp), [StatusBar](client/src/app/StatusBar.tsx), M9-2, M9-3 |
+| **M11-4** | ⬜ Open | Medium | Add a searchable shortcut reference and editor using the generated action list. Detect conflicts and browser-reserved bindings, restore defaults and show active keys in menus. Test a remapped command after reload and ensure typing in a field never invokes it. | Preferences keyboard page, M2-6, M11-3 |
+
+#### Settings and presets
+
+The [layout extractor](tools/tab_layout_overrides.json) already identifies the custom
+widgets below. [SettingsTabs](client/src/settings/SettingsTabs.tsx) currently passes
+their options to the generic field renderer. Verify each editor with a desktop preset
+and compare the saved values after reopening in both applications.
+
+| WP | Status | Priority | Task and acceptance check | Reference and dependencies |
+|---|---|---|---|---|
+| **M11-5** | ⬜ Open | High | Add **All** and **Set…** pickers for compatible printers and processes. Preserve compatibility expressions and unavailable preset names unless explicitly removed. Verify filtering after a change, reset and save as. | Tab, `compatible_printers`, `compatible_prints`, M3-1 |
+| **M11-6** | ⬜ Open | Medium | Edit small-area infill flow compensation as extrusion length and flow factor rows. Support insertion, deletion and reset. Reject invalid or unordered data before saving and verify the resulting slice against desktop. | Tab, `small_area_infill_flow_compensation_model`, M3-1 |
+| **M11-7** | ⬜ Open | Medium | Edit filament ramming speed over time with a graph and accessible numeric inputs for the curve, line width and spacing. Verify cancel preserves the original parameters and only the selected filament changes on save. | TabFilament, `filament_ramming_parameters`, M3-1 |
+| **M11-8** | ⬜ Open | High | Extend Compare presets to select both sides independently and transfer checked differences into the editable target. Preview dependent changes, preserve unrelated edits and leave system presets untouched. Test a single extruder-specific value and a cancelled transfer. | [UnsavedChangesDialog.cpp](../src/slic3r/GUI/UnsavedChangesDialog.cpp), [PresetDialogs](client/src/prepare/PresetDialogs.tsx), M3-4 |
+| **M11-9** | ⬜ Open | High | Add **Migrate Filament Presets** for user profiles that lose printer compatibility after a profile update. Preview affected profiles, back up originals and report unresolved matches. Run migration twice on a legacy fixture without duplicating profiles. | MainFrame, `check_legacy_user_filament_presets`, M3-7 |
+| **M11-10** | ⬜ Open | Medium | Add optional **Sync Presets** from Orca Cloud. Preview incoming changes and conflicts with unsaved edits. Verify a cancelled or interrupted pull leaves local presets intact and disconnecting retains local copies. | [MainFrame.cpp](../src/slic3r/GUI/MainFrame.cpp), M3-4, M11-12 |
+
+#### Plugins
+
+The [desktop Plugins dialog](../src/slic3r/GUI/PluginsDialog.cpp) supports local
+installation and opens the [Orca Cloud Plugin Hub](https://cloud.orcaslicer.com/app/plugins/plugin-hub).
+The [Web worker](plugins/pages.py) currently runs trusted files or installed modules
+selected by the operator. Keep installation opt-in and separate from M5-1. A local
+Web UI password alone must not grant unrestricted code execution on the server.
+
+| WP | Status | Priority | Task and acceptance check | Reference and dependencies |
+|---|---|---|---|---|
+| **M11-11** | ⬜ Open | High | Add **File → Plugins** with installed versions, source, capabilities, worker status and load errors. Show a useful disabled state when no worker is configured. Verify a broken plugin cannot hide the remaining entries and diagnostics omit private paths and secrets. | PluginsDialog, M9-7 |
+| **M11-12** | ⬜ Open | High | Connect **Browse plugins** to the official Hub. Add opt-in Orca Cloud sign-in, subscription refresh, unsubscribe and disconnect. Distinguish subscribed, installed, outdated and orphaned copies. Test expired sessions and offline use. Subscribing alone must never run code. | PluginsDialog, PluginResolver, M11-11 |
+| **M11-13** | ⬜ Open | High | Define the operator-controlled execution boundary before enabling browser installs. Review declared permissions and dependencies before execution. Isolate plugin storage and processes from printer credentials and unrelated projects. Test denied access, permission revocation, timeouts and worker restart. | [Desktop permission design](../docs/HLSD/plugin-permissions.md), M9-7, M9-1 |
+| **M11-14** | ⬜ Open | High | Install local Python files and wheels, then add subscribed packages when M11-12 is ready. Support enable, disable, update, reinstall, uninstall and configuration. Verify version checks, dependency failure rollback, explicit approval for new permissions and the choice to retain or remove settings. | PluginManager, PluginsDialog, M11-11, M11-13 |
+| **M11-15** | ⬜ Open | Medium | Extend compatibility beyond Pages and Script to slicing hooks, textures and printer assets for existing profiles. Show unsupported capabilities before install. Compare a sample slicing hook and asset pack with desktop, including disabling the plugin and reopening the project. | Desktop plugin capabilities, M11-13, M11-14 |
+
+#### Files, preview and calibration
+
+| WP | Status | Priority | Task and acceptance check | Reference and dependencies |
+|---|---|---|---|---|
+| **M11-16** | ⬜ Open | High | Add **Open G-code** for standalone inspection without a source project. Open plain G-code and select a plate from a sliced 3MF. Verify layers, moves and estimates against desktop. Reject corrupt files without altering the current workspace or sending commands. | MainFrame, GCodeViewer, M4-1, M4-4 |
+| **M11-17** | ⬜ Open | Medium | Add desktop mesh export choices for one combined STL or DRC, individual files and generic 3MF. Explain which project settings are lost. Reimport a transformed multi-object fixture and compare dimensions, placement and object counts. | MainFrame export menu, M2-8 |
+| **M11-18** | ⬜ Open | Medium | Export toolpaths as OBJ from Preview. Compare output geometry for a known layer range with desktop and disable export for stale or missing toolpaths. | MainFrame, GCodeViewer, M4-1 |
+| **M11-19** | ⬜ Open | High | Extend the existing calibration dialog with maximum volumetric flow and vertical fine artifact (VFA) tests. Validate ranges and generate separate plates. Check geometry, speed changes and G-code against desktop without starting a print. | MainFrame calibration menu, [CalibrationDialog](client/src/prepare/CalibrationDialog.tsx), M8-7 |
+| **M11-20** | ⬜ Open | Medium | Add cornering and input shaping frequency and damping tests, with the calibration guide available from the menu. Gate by supported firmware and compare generated parameters and commands against desktop. Keep real tuning measurements separate. | MainFrame, CalibUtils, M8-7 |
+
 ### Dependency overview
 
 ```
@@ -391,6 +457,7 @@ M0 (all parallel, M0-10 Bambu spike is critical path)
                                    M7 other printers: after M1, Centauri Carbon 2 first
  M9 productization runs alongside from M2 onward
  M10 phone slicing and preview after M2–M4, print delivery with M5, monitoring with M6
+ M11 desktop compatibility extends existing features, with dependencies per row
 ```
 
 **Shortest path to something you can use:** M0 → M1 → M5 (with a bare-bones Prepare view from M2-1/M2-2) lets you
