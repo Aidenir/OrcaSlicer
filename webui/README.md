@@ -1,7 +1,7 @@
 # OrcaSlicer web UI
 
 A browser UI for OrcaSlicer backed by `orca-server`, a headless server that links libslic3r. The
-plan, and the rules for keeping upstream merges easy, are in [ROADMAP.md](ROADMAP.md). Changes this
+[design](../docs/HLSD/web-ui.md), plan, and the rules for keeping upstream merges easy, are in [ROADMAP.md](ROADMAP.md). Changes this
 folder needs elsewhere in the tree are listed in [CORE_PATCHES.md](CORE_PATCHES.md).
 
 ## Build
