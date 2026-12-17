@@ -101,3 +101,18 @@ the camera through 60 frames and shows the time a frame takes, up to the display
 The heap is the cost to watch: the bytes are copied into the heap and then decoded into a second
 copy before the viewer builds its own. Decoding straight from the fetched buffer and streaming it in
 chunks are the next steps (M4-2).
+
+### Real slice benchmark
+
+The Release server sliced a 240-sided cylinder (88 mm radius, 102 mm high)
+with a fresh data directory and its default profiles. The resulting 49,859,105
+bytes of G-code produced 465,554,132 bytes of OVGC across the preview chunks.
+The standalone demo rendered all 6,125,705 vertices in headless Chromium
+153 with SwiftShader at 1024 × 720. The viewer reported a 1,857 ms load,
+491.5 MiB of CPU allocations, 227 MiB of GPU allocations and a 1,218.7 MiB
+WASM heap. Load excludes the transfer and first frame. Software rendering
+was too slow to establish an interactive frame rate for the full model.
+
+To repeat, join the plate's toolpath chunks in index order and open that
+binary in the demo. The main client limits the transfer to 192 MiB and
+shows only complete layers within that budget for a slice this large.
