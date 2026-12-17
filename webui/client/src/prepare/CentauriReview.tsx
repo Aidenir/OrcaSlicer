@@ -32,13 +32,13 @@ export function CentauriReview({
   const trays = state.canvas ?? [];
   // Only a textured or a smooth slice has a matching plate; any other surface is chosen by hand.
   // A plan without a surface keeps the textured plate.
-  const sliced =
+  const matchingBed =
     item.bed_type === 'hot_plate'
       ? 'B'
       : !item.bed_type || item.bed_type === 'textured_plate'
         ? 'A'
         : undefined;
-  const bed = choices.bed ?? sliced;
+  const bed = choices.bed ?? matchingBed;
   const leveling = choices.leveling ?? true;
   const timelapse = choices.timelapse ?? false;
   const [external, setExternal] = useState(false);
