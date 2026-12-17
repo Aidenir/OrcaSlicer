@@ -2617,8 +2617,9 @@ test('Centauri Carbon 2 starts directly with the reviewed Canvas assignments', a
 for (const [bed_type, build] of [
   ['textured_plate', 'A'],
   ['hot_plate', 'B'],
+  ['cool_plate', ''],
 ] as const) {
-  test(`Centauri Carbon 2 send window preselects build plate ${build} for a ${bed_type} slice`, async ({
+  test(`Centauri Carbon 2 send window preselects build plate ${build || 'none'} for a ${bed_type} slice`, async ({
     page,
   }) => {
     const server = await fakeServer(page);
@@ -2663,7 +2664,18 @@ for (const [bed_type, build] of [
     await group.getByRole('button', { name: 'Options' }).click();
     await page.getByRole('menuitemradio', { name: 'Print plate', exact: true }).click();
     await group.getByRole('button', { name: 'Print plate', exact: true }).click();
-    await expect(page.getByRole('dialog').getByLabel('Build plate')).toHaveValue(build);
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Build plate')).toHaveValue(build);
+    // A surface with no matching plate must be chosen by hand.
+    if (!build) await expect(dialog.getByRole('button', { name: 'Start print' })).toBeDisabled();
+    await dialog.getByLabel('Build plate').selectOption(build === 'B' ? 'A' : 'B');
+    await expect(dialog.getByRole('button', { name: 'Start print' })).toBeEnabled();
+    // A Canvas update re-creates the review but keeps the choice.
+    device.state.canvas.push({ unit: 0, tray: 2, type: 'PETG', color: '#AA8800', loaded: false });
+    device.revision++;
+    await dialog.getByRole('button', { name: 'Refresh' }).click();
+    await expect(dialog.getByRole('option', { name: /PETG/ }).first()).toBeAttached();
+    await expect(dialog.getByLabel('Build plate')).toHaveValue(build === 'B' ? 'A' : 'B');
   });
 }
 
