@@ -162,7 +162,8 @@ download. Use a private, persistent data volume. Access codes are stored in plai
    not install camera libraries. An installed plugin can be reused by additional printers.
    Choose **Update plug-in** under the same connection method and confirm to fetch
    the latest compatible release. The worker picks it up on restart. The server
-   keeps the installed file if downloading or unpacking fails.
+   keeps the installed file if downloading or unpacking fails. A release outside the
+   supported 02.08.04 series is rejected before the archive is downloaded.
 4. Open the printer picker to switch printers. **Remove printer** in that menu stops that connection and
    deletes its saved configuration. Remove and add the printer again to change its access code.
    Saved printers resume when the server restarts with the flag enabled.
