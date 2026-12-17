@@ -795,7 +795,8 @@ with `--desktop` on the desktop side using the same work directory. Add `--reuse
 to `--compare-only` to recheck existing pairs without a CLI. The command exits nonzero
 for any difference or failed case. Use `--slice-only` to check engine versions, executable
 commands, time, filament, object counts and archive integrity while still reporting differences
-in packaging and preset keys. In `report.json`, paired values list Web first and
+in packaging and preset keys. Use `--printer-package` to also fail on unexpected archive
+entries and setting changes outside the known differences for these ten fixtures. In `report.json`, paired values list Web first and
 desktop second. Compare matching versions when investigating differences. Headless CLI
 builds may omit thumbnails. The Web archive must independently include valid image
 headers, object labels, metadata paths and a matching G-code checksum.

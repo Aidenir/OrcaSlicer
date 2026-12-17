@@ -139,15 +139,48 @@ def compare(web, desktop):
         "changed": sorted(k for k in a.keys() & b.keys() if a[k] != b[k]),
     }
     if any(settings.values()):
+        if "outer_wall_speed" in settings["changed"]:
+            values = a["outer_wall_speed"]
+            if isinstance(values, list) and len(values) == 1 and b["outer_wall_speed"] == values * 3:
+                settings["repeated_wall_speed"] = True
         diff["settings"] = settings
     return diff
+
+
+def printer_package_differences(diff):
+    """Allow only the observed editable CLI versus print package differences."""
+    failures = dict(diff)
+    files = {
+        "missing": r"3D/(Objects/Cube_[1-4]\.model|_rels/3dmodel\.model\.rels)",
+        "extra": r"Metadata/((plate_1(_small)?|pick_1|top_1)\.png|plate_1\.statistics\.json)",
+    }
+    for key, pattern in files.items():
+        if all(re.fullmatch(pattern, name) for name in diff.get(key, [])):
+            failures.pop(key, None)
+    if "header" in diff:
+        web, cli = diff["header"]
+        if web["printer_model_id"] == "N7" and not cli["printer_model_id"] and web == dict(cli, printer_model_id="N7"):
+            failures.pop("header")
+    if "settings" in diff:
+        settings = diff["settings"]
+        known = {"allow_overhang_speedup", "compatible_machine_expression_group", "compatible_process_expression_group",
+                 "different_settings_to_system", "inherits_group", "overhang_0_4_speed"}
+        allowed = {"thumbnails"}
+        if settings.get("repeated_wall_speed"):
+            allowed.add("outer_wall_speed")
+        if not settings["extra"] and set(settings["missing"]) <= known and set(settings["changed"]) <= allowed:
+            failures.pop("settings")
+    return failures
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--desktop", type=Path)
-    parser.add_argument("--slice-only", action="store_true",
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--printer-package", action="store_true",
+                        help="Check print output and reject unexpected packaging differences")
+    checks.add_argument("--slice-only", action="store_true",
                         help="Require equal versions, commands, estimates and material, but report packaging differences separately")
     parser.add_argument("--reuse-desktop", action="store_true", help="Compare existing archive pairs without launching the CLI")
     modes = parser.add_mutually_exclusive_group()
@@ -178,6 +211,12 @@ def main():
             results[name] = {"error": str(exc)}
         print(name, ", ".join(results[name]) or "match", flush=True)
     (args.work / "report.json").write_text(json.dumps(results, indent=2))
+    if args.printer_package:
+        failed = {name: printer_package_differences(diff) for name, diff in results.items()}
+        for name, errors in failed.items():
+            if errors:
+                print(name, "unexpected differences", ", ".join(errors))
+        return int(any(failed.values()))
     if args.slice_only:
         # Keep the full diagnostics. The CLI includes editable model files and can omit
         # print thumbnails, while the printer package intentionally skips source models.
