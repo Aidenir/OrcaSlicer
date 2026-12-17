@@ -28,6 +28,8 @@ function Camera({ id, bambu }: { id: string; bambu: boolean }) {
       url = '',
       timer = 0,
       last = Date.now();
+    // Allow time for printer TLS, the MQTT certificate chain and the first keyframe.
+    const timeout = bambu ? 60000 : 15000;
     const update = async () => {
       try {
         const { response, data } = await api.POST('/api/v1/bambu/printers/{id}/camera', {
@@ -43,11 +45,11 @@ function Camera({ id, bambu }: { id: string; bambu: boolean }) {
           url = URL.createObjectURL(data);
           if (image.current) image.current.src = url;
           last = Date.now();
-        } else if (response.status !== 202 || Date.now() - last > 15000) throw new Error();
+        } else if (response.status !== 202 || Date.now() - last > timeout) throw new Error();
         timer = window.setTimeout(() => void update(), 180);
       } catch {
         if (controller.signal.aborted) return;
-        if (++retries <= 3 && Date.now() - last < 15000) {
+        if (++retries <= 3 && Date.now() - last < timeout) {
           timer = window.setTimeout(() => void update(), retries * 500);
         } else {
           setFailed(true);
@@ -61,7 +63,7 @@ function Camera({ id, bambu }: { id: string; bambu: boolean }) {
       window.clearTimeout(timer);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [playing, id]);
+  }, [playing, id, bambu]);
   return (
     <section className="live-camera">
       <h2>{t('Camera')}</h2>

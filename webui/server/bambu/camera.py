@@ -73,24 +73,30 @@ async def camera_connection(config):
 
     async def connect():
         return await asyncio.wait_for(asyncio.open_connection(
-            config["ip"], 322, ssl=context, server_hostname=config["serial"]), 6)
+            config["ip"], 322, ssl=context, server_hostname=config["serial"]), 12)
+
+    # The P2S omits its intermediate CA. Fetch the verified chain up front
+    # instead of waiting for a failed camera handshake on each open.
+    if config["model_id"] != "N7":
+        try:
+            return await connect()
+        except ssl.SSLCertVerificationError as error:
+            if error.verify_code != 20:  # Missing issuer
+                raise
 
     try:
-        return await connect()
-    except ssl.SSLCertVerificationError as error:
-        if error.verify_code != 20:  # Missing issuer
-            raise
-
-    # Some cameras omit the intermediate CA served by the printer's MQTT endpoint.
-    # Verify both connections against the bundled roots and the saved serial.
-    chain = await asyncio.to_thread(subprocess.run, [
-        "/usr/bin/openssl", "s_client", "-connect", config["ip"] + ":8883",
-        "-verify_return_error", "-verify_hostname", config["serial"],
-        "-CAfile", config["ca_file"], "-showcerts",
-    ], input=b"", capture_output=True, timeout=8, check=True)
-    certificates = re.findall(rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
-                              chain.stdout, re.S)
-    context.load_verify_locations(cadata=b"\n".join(certificates[1:]).decode("ascii"))
+        chain = await asyncio.to_thread(subprocess.run, [
+            "/usr/bin/openssl", "s_client", "-connect", config["ip"] + ":8883",
+            "-verify_return_error", "-verify_hostname", config["serial"],
+            "-CAfile", config["ca_file"], "-showcerts",
+        ], input=b"", capture_output=True, timeout=12, check=True)
+        certificates = re.findall(rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+                                  chain.stdout, re.S)
+        if len(certificates) > 1:
+            context.load_verify_locations(cadata=b"\n".join(certificates[1:]).decode("ascii"))
+    except (OSError, subprocess.SubprocessError):
+        # Firmware that supplies a complete chain can still connect directly.
+        pass
     return await connect()
 
 
@@ -151,7 +157,11 @@ async def rtsp(config, publish):
     def decode(port):
         password = quote(config["access_code"], safe="")
         url = f"rtsp://bblp:{password}@127.0.0.1:{port}/streaming/live/1"
-        with av.open(url, options={"rtsp_transport": "tcp"}, timeout=8) as container:
+        options = {"rtsp_transport": "tcp"}
+        if config["model_id"] == "N7":
+            # Limit probing on the live stream. We sample frames by wall time.
+            options.update(analyzeduration="600000", probesize="262144")
+        with av.open(url, options=options, timeout=12) as container:
             last = 0
             for frame in container.decode(video=0):
                 if time.monotonic() - last >= .25:

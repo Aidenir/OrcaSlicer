@@ -192,7 +192,10 @@ Command errors appear below the controls. Successful requests leave the layout u
 Select the camera preview or **Open camera** to start viewing. **Close camera** stops polling.
 Camera viewing uses a direct LAN connection even for plugin printers. Linux server images include
 `python3-av` and `python3-pil` for the on-demand camera worker. It verifies the printer certificate,
-returns JPEG frames and disconnects after eight seconds without requests.
+returns JPEG frames and disconnects after eight seconds without requests. The Bambu
+camera player allows up to a minute for the first frame or a reconnect. The P2S
+worker requests the intermediate certificate from the printer’s MQTT endpoint
+before opening the video connection.
 
 Select a spool in **Device** to edit the material, read its RFID tag or load it.
 The active tray, AMS temperature, humidity and speed mode follow printer reports.

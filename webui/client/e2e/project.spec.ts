@@ -2326,11 +2326,15 @@ test('sends typed commands only to the selected live printer and keeps the camer
     calls.push(r.request().postDataJSON());
     return r.fulfill({ json: true });
   });
-  await page.route('**/api/v1/bambu/printers/printer-2/camera', (r) => {
+  await page.route('**/api/v1/bambu/printers/printer-2/camera', async (r) => {
     expect(r.request().headers()['content-type']).toBe('application/json');
     frames++;
     if (frames === 1) return r.fulfill({ status: 503, json: {} });
-    if (frames === 2) return r.fulfill({ status: 202, json: null });
+    if (frames === 2) {
+      // A slow P2S can still be negotiating TLS after the old 15-second cutoff.
+      await page.clock.setFixedTime(new Date(Date.now() + 20000));
+      return r.fulfill({ status: 202, json: null });
+    }
     return r.fulfill({ contentType: 'image/jpeg', body: Buffer.from(jpeg, 'base64') });
   });
   await page.goto('/device');
