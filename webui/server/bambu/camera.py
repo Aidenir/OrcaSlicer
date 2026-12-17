@@ -10,8 +10,10 @@ import ssl
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from pathlib import Path
 from urllib.parse import quote
 
 
@@ -68,22 +70,62 @@ def jpeg_frames(config):
                     yield image
 
 
-async def camera_connection(config):
-    context = tls(config)
+def cached_issuer(path, ca_file):
+    # A writable cache must never introduce a new trust root. Verify the exact
+    # certificate we will load, using only the printer CA bundle.
+    try:
+        with path.open("rb") as file:
+            pem = file.read(16385)
+        if len(pem) > 16384 or pem.count(b"-----BEGIN") != 1:
+            return None
+        subprocess.run(["/usr/bin/openssl", "verify", "-CAfile", ca_file,
+                        "-no-CApath", "-no-CAstore"], input=pem,
+                       capture_output=True, timeout=3, check=True)
+        return pem.decode("ascii")
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return None
+
+
+def save_issuer(path, pem):
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            try:
+                file.write(pem)
+                file.flush()
+                os.replace(file.name, path)
+            finally:
+                Path(file.name).unlink(missing_ok=True)
+    except OSError:
+        pass  # A read-only printer directory still supports streaming.
+
+
+async def camera_connection(config, cache):
+    def new_context():
+        context = tls(config)
+        # Require a full chain to a bundled root even on Python 3.13+.
+        context.verify_flags &= ~getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0)
+        return context
+
+    context = new_context()
 
     async def connect():
         return await asyncio.wait_for(asyncio.open_connection(
             config["ip"], 322, ssl=context, server_hostname=config["serial"]), 12)
 
-    # The P2S omits its intermediate CA. Fetch the verified chain up front
-    # instead of waiting for a failed camera handshake on each open.
-    if config["model_id"] != "N7":
+    # The P2S omits its intermediate CA. On a hit, skip the second LAN handshake.
+    issuer = cached_issuer(cache, config["ca_file"]) if config["model_id"] == "N7" else None
+    if issuer or config["model_id"] != "N7":
         try:
+            if issuer:
+                context.load_verify_locations(cadata=issuer)
             return await connect()
         except ssl.SSLCertVerificationError as error:
-            if error.verify_code != 20:  # Missing issuer
+            if not issuer and error.verify_code != 20:  # Missing issuer
                 raise
+            # The printer may have rotated its certificate since the last view.
+            context = new_context()
 
+    certificates = []
     try:
         chain = await asyncio.to_thread(subprocess.run, [
             "/usr/bin/openssl", "s_client", "-connect", config["ip"] + ":8883",
@@ -97,7 +139,10 @@ async def camera_connection(config):
     except (OSError, subprocess.SubprocessError):
         # Firmware that supplies a complete chain can still connect directly.
         pass
-    return await connect()
+    stream = await connect()
+    if config["model_id"] == "N7" and len(certificates) > 1:
+        save_issuer(cache, certificates[1])
+    return stream
 
 
 def camera_request(request, config):
@@ -118,9 +163,9 @@ def camera_request(request, config):
     return request.replace(auth[b'response'], response, 1)
 
 
-async def rtsp(config, publish):
+async def rtsp(config, publish, cache):
     import av
-    remote, upstream = await camera_connection(config)
+    remote, upstream = await camera_connection(config, cache)
 
     async def requests(reader):
         try:
@@ -192,12 +237,12 @@ def main():
             for image in jpeg_frames(config):
                 publish(image)
         else:
-            asyncio.run(rtsp(config, publish))
+            asyncio.run(rtsp(config, publish, Path(sys.argv[1]).with_name("camera-issuer.pem")))
 
     worker = threading.Thread(target=stream, daemon=True)
     worker.start()
     with socket.socket(fileno=0) as client:
-        client.settimeout(8)
+        client.settimeout(60 if config.get("model_id") == "N7" else 8)
         while client.recv(1):
             frame = latest
             if not worker.is_alive() or (frame and time.monotonic() - frame[0] > 10):
