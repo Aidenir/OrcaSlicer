@@ -406,6 +406,7 @@ fails, earlier imports remain saved. Install parent profiles first.
 Save edited presets before choosing **File → Export Preset Bundle**. Search and select
 one or more printers with optional filament and process presets, or choose a filament bundle and
 check the printer vendor. Use JSON for one preset or ZIP for a mixed selection.
+Install matching parent profiles on the destination first. Import skips duplicate names.
 **Export presets** on the Import tab downloads all saved user presets. System presets and
 printer connection credentials are excluded.
 

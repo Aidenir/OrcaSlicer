@@ -1,0 +1,20 @@
+{
+	"compatible_printers": [
+		"MyKlipper 0.4 nozzle"
+	],
+	"filament_extruder_variant": [
+		"Direct Drive Standard",
+		"Direct Drive High Flow",
+		"Direct Drive Extra High Flow",
+		"Bowden Standard",
+		"Bowden High Flow",
+		"Bowden Extra High Flow"
+	],
+	"filament_settings_id": [
+		"Desktop filament"
+	],
+	"from": "User",
+	"inherits": "Generic PLA @System",
+	"name": "Desktop filament",
+	"version": "2.4.0.35"
+}

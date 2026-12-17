@@ -1,0 +1,17 @@
+{
+	"from": "User",
+	"inherits": "MyKlipper 0.4 nozzle",
+	"name": "Desktop printer",
+	"printer_extruder_id": [
+		"1",
+		"1",
+		"1"
+	],
+	"printer_extruder_variant": [
+		"Direct Drive Standard",
+		"Direct Drive High Flow",
+		"Direct Drive Extra High Flow"
+	],
+	"printer_settings_id": "Desktop printer",
+	"version": "2.4.0.10"
+}

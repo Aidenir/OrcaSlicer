@@ -81,6 +81,23 @@ class SlicedArchive(unittest.TestCase):
             time.sleep(0.1)
         self.fail("Job timed out " + job)
 
+    def test_native_presets(self):
+        # Saved in a fresh 2.6.0-dev desktop workspace through MCP preset_save.
+        folder = Path(__file__).parent / "fixtures" / "desktop"
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            for kind in ("printer", "process", "filament"):
+                file = folder / ("Desktop " + kind + ".json")
+                archive.write(file, kind + "/" + file.name)
+        self.assertEqual(self.api("presets/bundle", data.getvalue())["imported"], 3)
+        self.assertEqual(self.api("presets/bundle", data.getvalue())["skipped"], 3)
+        with zipfile.ZipFile(io.BytesIO(self.api("presets/bundle"))) as exported:
+            self.assertEqual(len(exported.namelist()), 3)
+            for path in exported.namelist():
+                saved = json.loads(exported.read(path))
+                original = json.loads((folder / (saved["name"] + ".json")).read_text())
+                self.assertEqual(saved["inherits"], original["inherits"])
+
     def test_desktop_profiles(self):
         for kind, name in [("printer", "Workshop"), ("filament", "Blue PLA")]:
             self.api(f"presets/{kind}/save", {"name": name})
