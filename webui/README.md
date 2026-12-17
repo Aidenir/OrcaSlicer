@@ -884,3 +884,20 @@ private dataset. On Unraid, copy [unraid.xml](docker/unraid.xml) to the Docker
 directory and substitute an available image tag from your build if needed.
 Both templates bind to loopback. Forward port 18080 over SSH to complete setup,
 then configure a private HTTPS reverse proxy. Keep the data directory across upgrades.
+
+### Embedded printer interfaces
+
+For a trusted Mainsail, Fluidd or OctoPrint installation, run a separate HAProxy
+listener using [printer-ui.cfg](docker/printer-ui.cfg). Replace the backend address,
+printer host and allowed Orca origin. Expose it only over a private network with
+independent access control. The printer UI has its own authentication. The Orca
+password does not protect the proxy. Use HTTPS for both origins outside a trusted
+local network. The listener forwards the site's root, APIs and WebSocket upgrades.
+Keep upstream frame restrictions intact and configure the printer UI to allow
+embedding by your Orca origin.
+
+Mount a read-only JSON array over `/opt/orca/bin/www/printer-interfaces.json`,
+for example `[{"name":"Workshop","origin":"http://printer.home.arpa:8081"}]`.
+Use a distinct hostname for each proxy, separate from Orca. Supply an origin
+without a path, trailing slash or credentials. This public file must contain no
+secrets. Reload **Device** and select an entry under **Printer interfaces**.

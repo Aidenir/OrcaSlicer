@@ -3625,3 +3625,24 @@ test('Bonjour fills Moonraker settings without reusing a key or connecting', asy
   await expect(dialog.locator('[name=port]')).toHaveValue('7126');
   await page.screenshot({ path: 'test-results/bonjour.png' });
 });
+
+test('printer interfaces open only on distinct proxy hosts', async ({ page }) => {
+  await fakeServer(page);
+  await page.route('**/printer-interfaces.json', (r) =>
+    r.fulfill({
+      json: [
+        { name: 'Unsafe', origin: 'http://127.0.0.1:8000' },
+        { name: 'Mainsail', origin: 'https://printer.example' },
+      ],
+    }),
+  );
+  await page.route('https://printer.example/**', (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<p>Ready</p>' }),
+  );
+  await page.goto('/device');
+  await expect(page.getByRole('button', { name: 'Unsafe' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mainsail' }).click();
+  await expect(page.frameLocator('iframe[title=Mainsail]').getByText('Ready')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.printer-window')).toHaveCount(0);
+});

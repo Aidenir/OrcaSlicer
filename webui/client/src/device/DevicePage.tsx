@@ -1,3 +1,4 @@
+import { PrinterInterfaces } from './PrinterInterfaces';
 import { PrintJobs, SkipObjects } from './PrintJobs';
 import { useWithCloud, isCloud } from './elegooLink';
 import { amsSlotLabel } from '../prepare/ams';
@@ -390,6 +391,7 @@ export function DevicePage() {
               void plugins.refetch();
             }}
           />
+          <PrinterInterfaces />
           <nav className="device-nav" aria-label={t('Device')}>
             {(Object.keys(destinations) as (keyof typeof destinations)[]).map((key) =>
               key === 'jobs' &&

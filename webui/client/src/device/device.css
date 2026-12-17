@@ -452,3 +452,24 @@
   max-height: 36dvh;
   overflow: auto;
 }
+
+.printer-interfaces {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+.printer-window[open] {
+  display: flex;
+  flex-direction: column;
+  width: 94vw;
+  height: 92dvh;
+  padding: 0;
+  border: 1px solid var(--orca-separator-strong);
+  background: var(--orca-window-bg);
+  color: var(--orca-text);
+}
+.printer-window iframe {
+  flex: 1;
+  width: 100%;
+  border: none;
+}
