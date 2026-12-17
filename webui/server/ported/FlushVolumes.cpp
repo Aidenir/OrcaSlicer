@@ -101,15 +101,15 @@ bool is_support_filament(const PresetBundle& bundle, size_t slot)
     return support != nullptr && support->get_at(0);
 }
 
-void auto_calc_flushing_volumes_internal(PresetBundle& bundle, const std::vector<bool>& changed, const FlushRules& rules)
+std::vector<double> calculated_flush_volumes(const PresetBundle& bundle, const std::vector<bool>& changed, const FlushRules& rules)
 {
     const size_t filaments = bundle.filament_presets.size();
     const DynamicPrintConfig full_config   = bundle.full_config();
     const size_t             extruder_nums = bundle.get_printer_extruder_count();
-    auto&                    project       = bundle.project_config.option<ConfigOptionFloats>("flush_volumes_matrix")->values;
+    auto                     project       = bundle.project_config.option<ConfigOptionFloats>("flush_volumes_matrix")->values;
     const auto*              datasets      = full_config.option<ConfigOptionIntsNullable>("nozzle_flush_dataset");
     if (project.size() != filaments * filaments * extruder_nums)
-        return;
+        return {};
 
     for (size_t extruder_id = 0; extruder_id < extruder_nums; ++extruder_id) {
         std::vector<double>    matrix            = get_flush_volumes_matrix(project, int(extruder_id), extruder_nums);
@@ -130,7 +130,7 @@ void auto_calc_flushing_volumes_internal(PresetBundle& bundle, const std::vector
                     for (const std::string& from_colour : slot_colours(bundle, from_idx))
                         for (const std::string& to_colour : slot_colours(bundle, to_idx)) {
                             const Rgba from = parse_colour(from_colour), to = parse_colour(to_colour);
-                            const std::optional<int> fixed = rules.fixed_volume(from, to);
+                            const std::optional<int> fixed = rules.fixed_volume ? rules.fixed_volume(from, to) : std::nullopt;
                             const int volume = fixed ? *fixed :
                                 calculator.calc_flush_vol(from.a, from.r, from.g, from.b, to.a, to.r, to.g, to.b);
                             flushing_volume = std::max(flushing_volume, volume);
@@ -142,6 +142,7 @@ void auto_calc_flushing_volumes_internal(PresetBundle& bundle, const std::vector
             }
         set_flush_volumes_matrix(project, matrix, int(extruder_id), extruder_nums);
     }
+    return project;
 }
 
 }} // namespace Slic3r::Web

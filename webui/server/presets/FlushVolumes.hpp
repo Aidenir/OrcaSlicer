@@ -26,6 +26,6 @@ std::vector<std::string> slot_colours(const PresetBundle& bundle, size_t slot);
 bool                     is_support_filament(const PresetBundle& bundle, size_t slot);
 
 // Recalculates the project's flush volumes from and to every slot marked in `changed`.
-void auto_calc_flushing_volumes_internal(PresetBundle& bundle, const std::vector<bool>& changed, const FlushRules& rules);
+std::vector<double> calculated_flush_volumes(const PresetBundle& bundle, const std::vector<bool>& changed, const FlushRules& rules);
 }
 }

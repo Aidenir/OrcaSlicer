@@ -265,9 +265,11 @@ in order. Extra filament slots are retained so existing assignments keep their n
 Choose compatible presets for unmatched materials, check the swatches and click **Apply**.
 Assign objects from their context menu or paint individual faces, then slice again.
 
-On a Centauri Carbon 2, purge volumes are recalculated when the printer, a filament preset or
-a colour changes, with ElegooSlicer's x1.0 multiplier and colour overrides. Other printers keep
-the default volumes. There is no editor for them yet.
+With multiple filaments, choose **Flushing volumes** in Prepare. Each row is the old
+filament and each column is the new one. Select the nozzle, edit a transition in mm³
+or choose **Recalculate**, then check the scaled results and choose **Apply**.
+Automatic calculation updates transitions when the printer, filament or colour
+changes. The Centauri Carbon 2 uses ElegooSlicer's ×1.0 multiplier and colour overrides.
 Its sliced G-code also leaves the print speed alone at filament changes, so a speed chosen on the
 printer or in **Device** lasts. Syncing from CANVAS picks the preset you applied the last
 time you synced that tray, while the tray holds the same material. This is remembered in the browser.

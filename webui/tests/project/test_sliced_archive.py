@@ -180,6 +180,25 @@ class SlicedArchive(unittest.TestCase):
         flat = self.api(project + "/ops", dict(text, surface=False))
         self.assertNotEqual(flat["objects"][0]["volumes"][1]["mesh"], curved["objects"][0]["volumes"][1]["mesh"])
 
+    def test_flush_volumes(self):
+        project = self.api("projects", {})["id"]
+        self.api("presets/filaments", {"count": 2}, "PUT", project)
+        path = "presets/flush"
+        initial = self.api(path, project=project)
+        self.assertEqual(initial["slots"], [0, 1])
+        self.assertEqual(len(initial["calculated"]), len(initial["matrix"]))
+        update = dict(initial, matrix=[0, 240, 355, 0], multipliers=[.65])
+        for bad in [dict(update, multipliers=[4]), dict(update, matrix=[0]), dict(update, project="other")]:
+            with self.assertRaises(HTTPError):
+                self.api(path, bad, "PUT", project)
+        self.api(path, update, "PUT", project)
+        with self.assertRaises(HTTPError) as error:
+            self.api(path, initial, "PUT", project)
+        self.assertEqual(error.exception.code, 409)
+        saved = self.api(path, project=project)
+        self.assertEqual(saved["matrix"], update["matrix"])
+        self.assertEqual(saved["multipliers"], update["multipliers"])
+
     def test_assembly_and_displacement(self):
         project = "projects/" + self.api("projects", {})["id"]
         cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()

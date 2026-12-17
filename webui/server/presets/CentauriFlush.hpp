@@ -7,8 +7,7 @@ namespace Slic3r {
 class PresetBundle;
 
 namespace Web {
-// The desktop's "auto calculate flush volumes", with ElegooSlicer's settings, for the Centauri Carbon 2
-// only: other printers keep the volumes their project was created with.
+// Track slot changes for all printers, with Elegoo-specific overrides on the Centauri Carbon 2.
 class CentauriFlush
 {
 public:
@@ -16,6 +15,8 @@ public:
     void forget() { *this = {}; }
     // To be called after every change of the bundle's selections.
     void refresh(PresetBundle& bundle, bool auto_calculate);
+
+    std::vector<double> calculate(const PresetBundle& bundle) const;
 
 private:
     // What the project's volumes are for.

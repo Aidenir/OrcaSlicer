@@ -177,7 +177,7 @@ TEST_CASE("The config to slice with is made of the selected presets", "[PresetSe
     CHECK(config.opt_string("print_settings_id") == state["print"]["selected"].get<std::string>());
 }
 
-TEST_CASE("Flush volumes are calculated for the Centauri Carbon 2 only", "[PresetService]")
+TEST_CASE("Flush volumes follow colour direction and Centauri Carbon 2 overrides", "[PresetService]")
 {
     DataDir             dir;
     Web::PresetService service;
@@ -193,10 +193,11 @@ TEST_CASE("Flush volumes are calculated for the Centauri Carbon 2 only", "[Prese
     auto multiplier = [&] { return service.full_config().option<ConfigOptionFloats>("flush_multiplier")->get_at(0); };
     const auto black_to_white = 1 * 3 + 2, white_to_black = 2 * 3 + 1;
 
-    // Other printers keep what a project is created with.
+    // Standard calculation is directional and keeps the normal multiplier.
     CHECK_THAT(multiplier(), Catch::Matchers::WithinAbs(0.3, 1e-6));
-    CHECK_THAT(matrix()[black_to_white], Catch::Matchers::WithinAbs(280., 1e-6));
-    CHECK_THAT(matrix()[white_to_black], Catch::Matchers::WithinAbs(280., 1e-6));
+    const double standard = matrix()[black_to_white];
+    CHECK(standard > matrix()[white_to_black]);
+    CHECK(matrix()[0] == 0.);
 
     // The Centauri Carbon 2 gets ElegooSlicer's multiplier and its fixed volumes for hard changes.
     must(service.set_installed_variants("Elegoo", "Elegoo Centauri Carbon 2", {"0.4"}, error));
@@ -215,7 +216,7 @@ TEST_CASE("Flush volumes are calculated for the Centauri Carbon 2 only", "[Prese
 
     must(service.select("printer", "MyKlipper 0.4 nozzle", 0, error));
     CHECK_THAT(multiplier(), Catch::Matchers::WithinAbs(0.3, 1e-6));
-    CHECK_THAT(matrix()[3 * 4 + 2], Catch::Matchers::WithinAbs(280., 1e-6));
+    CHECK_THAT(matrix()[3 * 4 + 2], Catch::Matchers::WithinAbs(standard, 1e-6));
 }
 
 TEST_CASE("The printer card shows the printer's model, picture and variants", "[PresetService]")

@@ -74,22 +74,23 @@ bool is_untouched(const PresetBundle& bundle)
     return true;
 }
 
-// Puts back what a project is created with, when leaving the Centauri Carbon 2.
-void reset(PresetBundle& bundle)
+bool is_centauri(const PresetBundle& bundle)
 {
-    auto& multipliers = bundle.project_config.option<ConfigOptionFloats>("flush_multiplier")->values;
-    std::fill(multipliers.begin(), multipliers.end(), CREATED_MULTIPLIER);
-    auto& matrix = bundle.project_config.option<ConfigOptionFloats>("flush_volumes_matrix")->values;
-    for (size_t i = 0; i < matrix.size(); ++i)
-        matrix[i] = created_volume(i, bundle.filament_presets.size());
+    const auto* model = bundle.printers.get_edited_preset().config.option<ConfigOptionString>("printer_model");
+    return model && model->value == CENTAURI_CARBON_2;
 }
 
 } // namespace
 
+std::vector<double> CentauriFlush::calculate(const PresetBundle& bundle) const
+{
+    return calculated_flush_volumes(bundle, std::vector<bool>(bundle.filament_presets.size(), true),
+                                    {is_centauri(bundle) ? centauri_flush_override : nullptr});
+}
+
 void CentauriFlush::refresh(PresetBundle& bundle, bool auto_calculate)
 {
-    const auto* model    = bundle.printers.get_edited_preset().config.option<ConfigOptionString>("printer_model");
-    const bool  centauri = model != nullptr && model->value == CENTAURI_CARBON_2;
+    const bool centauri = is_centauri(bundle);
     const std::string printer = bundle.printers.get_edited_preset().name;
 
     std::vector<std::string> slots;
@@ -100,20 +101,21 @@ void CentauriFlush::refresh(PresetBundle& bundle, bool auto_calculate)
         slots.push_back(std::move(key));
     }
 
-    if (auto_calculate && centauri && (!m_printer.empty() || is_untouched(bundle))) {
+    if (auto_calculate && !slots.empty() && (!m_printer.empty() || is_untouched(bundle))) {
         const bool new_printer = printer != m_printer;
-        // There is no editor for the multiplier, so it follows the printer.
-        if (new_printer) {
+        if (new_printer && (centauri || m_centauri)) {
             auto& multipliers = bundle.project_config.option<ConfigOptionFloats>("flush_multiplier")->values;
-            std::fill(multipliers.begin(), multipliers.end(), MULTIPLIER);
+            std::fill(multipliers.begin(), multipliers.end(), centauri ? MULTIPLIER : CREATED_MULTIPLIER);
         }
         std::vector<bool> changed(slots.size());
         for (size_t slot = 0; slot < slots.size(); ++slot)
             changed[slot] = new_printer || slot >= m_slots.size() || slots[slot] != m_slots[slot];
-        if (std::find(changed.begin(), changed.end(), true) != changed.end())
-            auto_calc_flushing_volumes_internal(bundle, changed, {centauri_flush_override});
-    } else if (auto_calculate && !centauri && m_centauri)
-        reset(bundle);
+        if (slots.size() > 1 && std::find(changed.begin(), changed.end(), true) != changed.end()) {
+            auto values = calculated_flush_volumes(bundle, changed, {centauri ? centauri_flush_override : nullptr});
+            if (!values.empty())
+                bundle.project_config.option<ConfigOptionFloats>("flush_volumes_matrix")->values = std::move(values);
+        }
+    }
 
     m_printer  = printer;
     m_slots    = std::move(slots);

@@ -792,6 +792,39 @@ paths:
               schema: {$ref: "#/components/schemas/PresetState"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "409": {$ref: "#/components/responses/UnsavedChanges"}
+  /api/v1/presets/flush:
+    get:
+      operationId: flushingVolumes
+      responses:
+        "200":
+          description: Per-nozzle source-major matrices in cubic millimetres before multiplication.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/FlushSettings" }
+                  - type: object
+                    required: [colors, slots, calculated, fast]
+                    properties:
+                      colors: {type: array, items: {type: string}}
+                      slots: {type: array, items: {type: integer}}
+                      calculated: {type: array, items: {type: number}}
+                      fast: {type: boolean}
+    put:
+      operationId: updateFlushingVolumes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FlushSettings" }
+      responses:
+        "200":
+          description: Updated project settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PresetState" }
+        "409": {description: Settings changed since opening}
+        "422": {description: Invalid volumes or nozzle layout}
   /api/v1/presets/filaments/assign:
     put:
       operationId: assignFilaments
@@ -2818,6 +2851,14 @@ components:
         kind:
           type: string
           enum: [system, user, project, default]
+    FlushSettings:
+      type: object
+      required: [version, project, matrix, multipliers]
+      properties:
+        version: {type: integer}
+        project: {type: string}
+        matrix: {type: array, items: {type: number, minimum: 0, maximum: 20000}}
+        multipliers: {type: array, items: {type: number, minimum: 0, maximum: 3}}
     PresetState:
       type: object
       required: [printer, print, filament, bed]

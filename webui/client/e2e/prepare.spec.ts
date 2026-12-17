@@ -860,3 +860,39 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(dialog).toBeHidden();
   });
 }
+
+test('flushing volumes keep directions distinct and preview the multiplier', async ({ page }) => {
+  const state = await fakeServer(page);
+  state.filament.selected = ['Generic PLA @System', 'Generic PLA @System'];
+  state.filament.colors = ['#fff000', '#000000'];
+  let saved;
+  await page.route('**/api/v1/presets/flush', (r) => {
+    if (r.request().method() === 'PUT') {
+      saved = r.request().postDataJSON();
+      return r.fulfill({ json: state });
+    }
+    return r.fulfill({
+      json: {
+        project: 'a',
+        version: 2,
+        slots: [0, 1],
+        colors: state.filament.colors,
+        matrix: [0, 220, 350, 0],
+        calculated: [0, 230, 370, 0],
+        multipliers: [1],
+        fast: false,
+      },
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Flushing volumes' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Flushing volumes' });
+  await dialog.getByText('Recalculate').click();
+  await dialog.getByLabel('From filament 1 to filament 2').fill('320');
+  await dialog.getByLabel('Multiplier').fill('0.5');
+  await expect(dialog.getByText('160', { exact: true })).toBeVisible();
+  await page.screenshot({ path: 'test-results/flush.png' });
+  await dialog.getByText('Apply', { exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(saved).toEqual({ project: 'a', version: 2, matrix: [0, 320, 370, 0], multipliers: [0.5] });
+});

@@ -1,3 +1,4 @@
+import { FlushingVolumes } from './FlushingVolumes';
 import { ProjectTabs } from '../app/ProjectTabs';
 import { FilamentCatalog } from './FilamentCatalog';
 import { PlateMenu } from './PlateMenu';
@@ -34,6 +35,7 @@ import './prepare.css';
 export function PreparePage({ preview = false }: { preview?: boolean }) {
   const { t } = useT();
   const presets = usePresets();
+  const [flushing, setFlushing] = useState(false);
   const [assign, setAssign] = useState<number>();
   const devices = useQuery({
     queryKey: devicesKey,
@@ -167,6 +169,17 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
               −
             </button>
           </header>
+          {count > 1 && (
+            <button
+              className="sidebar-link flush-link"
+              type="button"
+              disabled={busy}
+              onClick={() => setFlushing(true)}
+            >
+              {t('Flushing volumes')}
+            </button>
+          )}
+          {flushing && <FlushingVolumes onClose={() => setFlushing(false)} />}
           {assign !== undefined && state && (
             <FilamentAssignments
               filament={state.filament}

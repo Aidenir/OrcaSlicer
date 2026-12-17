@@ -1,0 +1,89 @@
+.filament-section .flush-link {
+  margin: 4px 8px;
+  min-height: var(--orca-target);
+}
+dialog.flush-dialog[open] {
+  height: auto;
+  width: fit-content;
+  max-width: 95vw;
+  min-width: min(360px, 95vw);
+  max-height: 92dvh;
+}
+.flush-dialog form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+  max-width: min(90vw, 920px);
+}
+.flush-dialog p {
+  margin: 0;
+  max-width: 52ch;
+}
+.flush-controls,
+.flush-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.flush-dialog footer {
+  justify-content: flex-end;
+}
+.flush-dialog input,
+.flush-dialog select {
+  width: 82px;
+  min-height: var(--orca-target);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+  background: var(--orca-window-bg);
+  color: inherit;
+  text-align: center;
+  font: inherit;
+}
+.flush-dialog input:invalid {
+  border-color: var(--orca-error);
+}
+.flush-grid {
+  overflow: auto;
+  max-height: 50dvh;
+}
+.flush-grid table {
+  border-spacing: 0;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.flush-grid th,
+.flush-grid td {
+  text-align: center;
+  padding: 5px;
+  border-bottom: 1px solid var(--orca-separator);
+}
+.flush-grid th {
+  position: sticky;
+  left: 0;
+  background: var(--orca-panel-bg);
+  white-space: nowrap;
+  z-index: 1;
+}
+.flush-grid thead th {
+  top: 0;
+  z-index: 2;
+}
+.flush-grid thead th:first-child {
+  z-index: 3;
+}
+.flush-grid i {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  border: 1px solid var(--orca-separator-strong);
+  border-radius: 4px;
+  margin-right: 5px;
+}
+.flush-grid small {
+  display: block;
+  margin-top: 3px;
+  color: var(--orca-text-sidetext);
+}

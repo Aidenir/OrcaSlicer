@@ -10,6 +10,7 @@
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/Config.hpp"
 #include "libslic3r/Point.hpp"
+#include "libslic3r/FlushVolCalc.hpp"
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "libslic3r/PrintConfig.hpp"
@@ -1227,6 +1228,63 @@ void PresetService::add_routes(HttpServer& server)
         });
     };
     route("GET", "/api/v1/presets", [this](const HttpRequest&) { return HttpResponse::json(200, state().dump()); });
+
+    auto flush = [this](const HttpRequest& req) {
+        auto& bundle = *m_bundle;
+        auto& config = bundle.project_config;
+        const auto* mode = config.option<ConfigOptionEnum<PrimeVolumeMode>>("prime_volume_mode");
+        const bool fast = mode && mode->value == PrimeVolumeMode::pvmFast && config.has("flush_multiplier_fast");
+        auto& multipliers = config.option<ConfigOptionFloats>(fast ? "flush_multiplier_fast" : "flush_multiplier")->values;
+        auto& matrix = config.option<ConfigOptionFloats>("flush_volumes_matrix")->values;
+        const auto slots = bundle.physical_filament_config_indices();
+        const size_t count = bundle.filament_presets.size();
+        const size_t nozzles = bundle.get_printer_extruder_count();
+        if (slots.size() < 2 || !nozzles || matrix.size() != count * count * nozzles)
+            return HttpResponse::error(422, "layout", "Choose at least two physical filaments.");
+        const auto version = generation(req.project_id);
+        if (req.method == "GET") {
+            auto factors = multipliers;
+            factors.resize(nozzles, 1.);
+            return HttpResponse::json(200, json{{"version", version}, {"project", req.project_id},
+                {"slots", slots}, {"colors", state_locked()["filament"]["colors"]}, {"multipliers", factors},
+                {"matrix", matrix}, {"calculated", m_flush.calculate(bundle)}, {"fast", fast}}.dump());
+        }
+        const auto body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("version") || body["version"] != version ||
+            !body.contains("project") || body["project"] != req.project_id)
+            return HttpResponse::error(409, "stale", "Settings changed. Reopen Flushing volumes.");
+        const auto invalid = HttpResponse::error(422, "invalid_flush", "Check flushing volumes and multipliers.");
+        if (!body.contains("matrix") || !body["matrix"].is_array() || body["matrix"].size() != matrix.size() ||
+            !body.contains("multipliers") || !body["multipliers"].is_array() || body["multipliers"].size() != nozzles)
+            return invalid;
+        // Only physical transitions are editable. Keep virtual slots in their original positions.
+        auto next = matrix;
+        std::vector<double> factors;
+        for (size_t nozzle = 0; nozzle < nozzles; ++nozzle) {
+            const auto& factor = body["multipliers"][nozzle];
+            if (!factor.is_number() || factor < 0 || factor > 3)
+                return invalid;
+            factors.push_back(factor.get<double>());
+            for (size_t from : slots)
+                for (size_t to : slots) {
+                    const size_t index = (nozzle * count + from) * count + to;
+                    const auto& value = body["matrix"][index];
+                    if (!value.is_number() || value < 0 || value > g_max_flush_volume || (from == to && value != 0))
+                        return invalid;
+                    next[index] = value.get<double>();
+                }
+        }
+        if (next != matrix || factors != multipliers) {
+            matrix = std::move(next);
+            multipliers = std::move(factors);
+            save_selections();
+            ++m_generation;
+            changed();
+        }
+        return HttpResponse::json(200, state_locked().dump());
+    };
+    route("GET", "/api/v1/presets/flush", flush);
+    route("PUT", "/api/v1/presets/flush", flush);
 
     route("POST", "/api/v1/presets/bed-assets/{asset}", [](const HttpRequest& req) {
         try {
