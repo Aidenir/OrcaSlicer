@@ -7,24 +7,40 @@ import type { Plan } from './ams';
 
 export type CentauriOptions = components['schemas']['CentauriOptions'];
 
+// What the user changed in the send window. It lives in the dialog, so a Canvas update
+// that re-creates the review keeps it.
+export type CentauriChoices = { bed?: 'A' | 'B'; leveling?: boolean; timelapse?: boolean };
+
 export function CentauriReview({
   device,
   item,
   actions,
+  choices,
+  onChoices,
   onStart,
 }: {
   device: Devices[number];
   item: Plan['items'][number];
   actions: HTMLElement;
+  choices: CentauriChoices;
+  onChoices: (change: CentauriChoices) => void;
   onStart: (options: CentauriOptions) => void;
 }) {
   const { t } = useT();
   const materials = item.materials ?? [];
   const { state } = device;
   const trays = state.canvas ?? [];
-  const [bed, setBed] = useState<'A' | 'B'>(item.bed_type === 'hot_plate' ? 'B' : 'A');
-  const [leveling, setLeveling] = useState(true);
-  const [timelapse, setTimelapse] = useState(false);
+  // Only a textured or a smooth slice has a matching plate; any other surface is chosen by hand.
+  // A plan without a surface keeps the textured plate.
+  const matchingBed =
+    item.bed_type === 'hot_plate'
+      ? 'B'
+      : !item.bed_type || item.bed_type === 'textured_plate'
+        ? 'A'
+        : undefined;
+  const bed = choices.bed ?? matchingBed;
+  const leveling = choices.leveling ?? true;
+  const timelapse = choices.timelapse ?? false;
   const [external, setExternal] = useState(false);
   const [selected, setSelected] = useState(() =>
     materials.map((m) => {
@@ -45,6 +61,7 @@ export function CentauriReview({
   const idle = (state.gcode_state === 'IDLE' || state.gcode_state === 'FINISH') && !state.print_error;
   const ready =
     idle &&
+    !!bed &&
     !mismatch &&
     !!materials.length &&
     (external ? materials.length === 1 && !trays.length : !duplicate && mapping.length === materials.length);
@@ -99,17 +116,30 @@ export function CentauriReview({
       <div className="canvas-settings">
         <label>
           {t('Build plate')}
-          <select value={bed} onChange={(e) => setBed(e.target.value as 'A' | 'B')}>
+          <select value={bed ?? ''} onChange={(e) => onChoices({ bed: e.target.value as 'A' | 'B' })}>
+            {!bed && (
+              <option value="" disabled>
+                —
+              </option>
+            )}
             <option value="A">{t('Textured plate')}</option>
             <option value="B">{t('Smooth plate')}</option>
           </select>
         </label>
         <label>
-          <input type="checkbox" checked={leveling} onChange={(e) => setLeveling(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={leveling}
+            onChange={(e) => onChoices({ leveling: e.target.checked })}
+          />
           {t('Bed leveling')}
         </label>
         <label>
-          <input type="checkbox" checked={timelapse} onChange={(e) => setTimelapse(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={timelapse}
+            onChange={(e) => onChoices({ timelapse: e.target.checked })}
+          />
           {t('Timelapse')}
         </label>
       </div>
@@ -118,7 +148,7 @@ export function CentauriReview({
           type="button"
           className="preset-dialog-button preset-dialog-primary"
           disabled={!ready}
-          onClick={() => onStart({ bed, leveling, timelapse, external, mapping })}
+          onClick={() => bed && onStart({ bed, leveling, timelapse, external, mapping })}
         >
           {t('Start print')}
         </button>,

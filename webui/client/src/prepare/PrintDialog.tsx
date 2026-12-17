@@ -1,7 +1,7 @@
 import { useSurfaceLabels } from './surfaces';
 import { library } from '../device/library';
 import { getCloud, isCloud, useWithCloud } from '../device/elegooLink';
-import { CentauriReview, type CentauriOptions } from './CentauriReview';
+import { CentauriReview, type CentauriChoices, type CentauriOptions } from './CentauriReview';
 import { Icon } from '../ui/Icon';
 import { printerCoverUrl, usePresets } from '../api/presets';
 import { requirements } from './ams';
@@ -212,6 +212,10 @@ export function PrintDialog({
   const error = review.error ?? submit.error ?? status.error ?? (submit.isIdle ? devices.error : null);
   const progress = status.data;
   const [batchDevice, setBatchDevice] = useState<string>();
+  // The send window's choices belong to one printer and slice.
+  const reviewKey = `${printer?.id}/${single?.slice_id}`;
+  const [centauri, setCentauri] = useState<{ key: string } & CentauriChoices>({ key: reviewKey });
+  if (centauri.key !== reviewKey) setCentauri({ key: reviewKey });
   const sent = !!batchDevice || ((live || storage) && progress?.state === 'done' && !error);
   const showDevice = useEffectEvent(() => {
     onClose();
@@ -561,6 +565,8 @@ export function PrintDialog({
                   device={printer}
                   item={single}
                   actions={actions}
+                  choices={centauri}
+                  onChoices={(change) => setCentauri((current) => ({ ...current, ...change }))}
                   onStart={(canvas) =>
                     (!isCloud(printer.id) ||
                       window.confirm(

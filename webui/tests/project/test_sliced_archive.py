@@ -305,6 +305,40 @@ class SlicedArchive(unittest.TestCase):
         fresh = self.api("projects", {}, project=imported)["id"]
         self.assertEqual(self.api("presets", project=fresh)["bed"]["selected"], "Textured PEI Plate")
 
+    def test_surface_per_printer(self):
+        p2s, cc2 = "Bambu Lab P2S 0.4 nozzle", "Elegoo Centauri Carbon 2 0.4 nozzle"
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        self.api("printers/catalog/Elegoo/Elegoo%20Centauri%20Carbon%202", {"installed": ["0.4"]}, "PUT")
+        pid = self.api("projects", {})["id"]
+
+        def use(printer):
+            self.api("presets/select", {"type": "printer", "name": printer}, project=pid)
+            return self.api("presets", project=pid)["bed"]
+
+        def choose(printer, other):
+            bed = use(printer)
+            self.assertTrue(bed["types_selectable"], printer)
+            surface = next((t for t in bed["types"] if t != bed["selected"] and t != other), None)
+            self.assertIsNotNone(surface, printer + " offers no other plate type")
+            self.api("presets/bed", dict(printer=printer, surface=surface), "PUT", pid)
+            return surface
+
+        default = use(cc2)["selected"]
+        self.assertEqual(default, "Textured PEI Plate")
+        first = choose(p2s, None)
+        second = choose(cc2, first)
+        self.assertNotEqual(second, default)
+        self.assertEqual(use(p2s)["selected"], first)
+        self.assertEqual(use(cc2)["selected"], second)
+
+        # The choice outlives the server.
+        self.proc.terminate()
+        self.proc.wait(timeout=15)
+        self.start_server()
+        pid = self.api("projects", {})["id"]
+        self.assertEqual(self.api("presets", project=pid)["bed"]["selected"], second)
+        self.assertEqual(use(p2s)["selected"], first)
+
     def test_native_presets(self):
         # Saved in a fresh 2.6.0-dev desktop workspace through MCP preset_save.
         folder = Path(__file__).parent / "fixtures" / "desktop"
