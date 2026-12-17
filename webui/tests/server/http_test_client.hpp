@@ -18,6 +18,7 @@
 #include <boost/beast/http/verb.hpp>
 #include <boost/beast/http/write.hpp>
 #include <boost/beast/websocket/stream.hpp>
+#include <boost/beast/websocket/stream_base.hpp>
 
 #include <chrono>
 #include <cstdint>
@@ -37,10 +38,12 @@ struct Reply
     std::string allow;
     std::string content_length;
     std::string body;
+    std::string cookie;
 };
 
 // One request over a fresh connection to the server on 127.0.0.1.
-inline Reply fetch(uint16_t port, http::verb method, const std::string& target, const std::string& body = {})
+inline Reply fetch(uint16_t port, http::verb method, const std::string& target, const std::string& body = {},
+                   const std::string& cookie = {}, const std::string& origin = {})
 {
     boost::asio::io_context ioc;
     beast::tcp_stream       stream(ioc);
@@ -50,6 +53,10 @@ inline Reply fetch(uint16_t port, http::verb method, const std::string& target, 
     req.set(http::field::host, "127.0.0.1");
     if (!body.empty())
         req.set(http::field::content_type, "application/json");
+    if (!cookie.empty())
+        req.set(http::field::cookie, cookie);
+    if (!origin.empty())
+        req.set(http::field::origin, origin);
     req.body() = body;
     req.prepare_payload();
     http::write(stream, req);
@@ -64,16 +71,20 @@ inline Reply fetch(uint16_t port, http::verb method, const std::string& target, 
     beast::error_code ec;
     stream.socket().shutdown(tcp::socket::shutdown_both, ec);
     return {res.result_int(), std::string(res[http::field::content_type]), std::string(res[http::field::allow]),
-            std::string(res[http::field::content_length]), res.body()};
+            std::string(res[http::field::content_length]), res.body(), std::string(res[http::field::set_cookie])};
 }
 
 // A WebSocket connection to the server, read synchronously with a deadline.
 class WsClient
 {
 public:
-    WsClient(uint16_t port, const std::string& target) : m_ws(m_ioc)
+    WsClient(uint16_t port, const std::string& target, const std::string& cookie = "") : m_ws(m_ioc)
     {
         beast::get_lowest_layer(m_ws).connect(tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port));
+        if (!cookie.empty())
+            m_ws.set_option(beast::websocket::stream_base::decorator([cookie](beast::websocket::request_type& req) {
+                req.set(http::field::cookie, cookie);
+            }));
         m_ws.handshake("127.0.0.1", target);
     }
     ~WsClient()

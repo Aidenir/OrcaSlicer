@@ -33,13 +33,48 @@ ctest --test-dir build/webui -C Release --output-on-failure
 
 ## Run
 
+### Password and access
+
+On first use, including an upgrade without a password file, **the first visitor sets the
+shared server password**. Complete setup on localhost before allowing other devices to
+connect. Enter at least eight characters and confirm. Setup signs you in immediately.
+
+Open the **OrcaSlicer logo → Password** menu on desktop or phone to change the password,
+sign out, or disable protection. Changing or disabling requires the current password.
+Changing it signs out other sessions. Disabling persists across restarts and allows anyone
+who can reach the server to use its APIs and set a new password. Choose **Password → Set
+password** to turn protection back on.
+
+The server stores a salted PBKDF2-SHA256 hash or the disabled setting in
+`<datadir>/web-password`. Keep the data directory private and outside the web root.
+To reset a forgotten password, stop the server, move that file aside, restart on
+localhost and set a new password. Sessions expire after 24 hours or a server restart.
+Signing out does not erase browser recovery copies.
+
+For remote use, terminate HTTPS at a reverse proxy on a dedicated hostname. Keep the
+HTTP listener private. Forward the original Host (including any nonstandard port),
+Origin and WebSocket upgrade headers, and set `X-Forwarded-Proto` to `https`. For example,
+with Caddy on the server host:
+
+```caddyfile
+slicer.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+The client files, health check and session endpoint are public. Other HTTP API requests
+and WebSocket connections require a session while protection is enabled. API clients can
+POST `{"action":"login","password":"..."}` as `application/json` to `/api/v1/auth` and
+reuse the returned cookie. Browser requests must be same-origin. The session cookie is
+HttpOnly, SameSite=Strict and marked Secure over HTTPS.
+
 ### With Docker
 
 To build the image from this source tree, from the repository's root:
 
 ```bash
 docker build -f webui/docker/Dockerfile.build -t orca-web .
-docker run --rm -p 8080:8080 -v orca-web-data:/data orca-web
+docker run --rm -p 127.0.0.1:8080:8080 -v orca-web-data:/data orca-web
 ```
 
 The first build compiles OrcaSlicer's dependencies, which takes an hour or more; Docker keeps them,
@@ -52,7 +87,7 @@ a week as the artifact `orca-web-image` (Actions page of the run):
 
 ```bash
 zstd -dc orca-web-image.tar.zst | docker load
-docker run --rm -p 8080:8080 -v orca-web-data:/data orca-web:ci
+docker run --rm -p 127.0.0.1:8080:8080 -v orca-web-data:/data orca-web:ci
 ```
 
 Then open <http://localhost:8080>. The image is described in [docker/Dockerfile](docker/Dockerfile).
@@ -67,7 +102,7 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 
 | Option | Default |
 |---|---|
-| `--listen host:port` | `127.0.0.1:8080`. The server has no login yet (M9-1), so listen on other addresses only on a network you trust. |
+| `--listen host:port` | `127.0.0.1:8080`. Listen on other addresses only on a network you trust. |
 | `--datadir dir` | `OrcaSlicer-web` in the per-user config directory (`~/.config` on Linux, `%APPDATA%` on Windows). It has the desktop's datadir layout, so it can also point at the desktop's datadir, but not while the desktop app is running. |
 | `--resources dir` | `resources` beside the binary's directory, else the source tree's. |
 | `--bambu-controls` | Enables `--bambu-printers` plus camera, device commands and print submission for saved printers. Off by default. |
@@ -104,7 +139,7 @@ Start the server with `--bambu-printers`. For example, on a machine where only l
 docker run --rm -p 127.0.0.1:8080:8080 -v orca-web-data:/data orca-web --bambu-printers
 ```
 
-The API has no login. Restrict access to trusted operators and use HTTPS for remote access.
+Restrict access to trusted operators and use HTTPS for remote access.
 Anyone who can reach the enabled API can add or remove printers and authorize a vendor plugin
 download. Use a private, persistent data volume. Access codes are stored in plaintext under
 `lan-printers/<id>/printer.json` with owner-only permissions on Linux. They are never returned by the API.
@@ -132,7 +167,7 @@ detected series and expands to list files on the server.
 
 Use `--bambu-controls` in place of `--bambu-printers` only on a trusted network.
 **Anyone who can reach the server can view cameras, move or heat a printer and start or stop jobs.**
-There is no login. Leave the server in monitoring mode when you only need status and AMS checks.
+Leave the server in monitoring mode when you only need status and AMS checks.
 
 Open **Device** and select a printer. On desktop, printing progress is below the camera.
 Temperature, fan, light, movement and AMS controls are on the right. Expand **Fan** to adjust
@@ -284,7 +319,7 @@ npx playwright install chromium
 npm run elegoo -- https://your-orca-server.example/
 ```
 
-In the window that opens, select **+ (Add printer) → Elegoo Cloud → Sign in with Elegoo**. Enter your
+In the window that opens, sign in to OrcaSlicer if prompted, then select **+ (Add printer) → Elegoo Cloud → Sign in with Elegoo**. Enter your
 credentials only in the separate Elegoo window. Closing that window cancels sign-in.
 The helper sends the resulting session directly to your chosen Orca server. Once your
 printer list loads you can close the helper. In an ordinary browser, open **Device →
@@ -399,7 +434,7 @@ upload-only review without starting a print.
 Use `--bambu-monitor /private/printer.json` with the same private file format as
 [printer storage](#send-to-printer-storage). The monitor is independent of upload
 permission. Specify both flags to enable both features. Choose one status source,
-either LAN monitoring or replay. The API has no login, so limit access to trusted users.
+either LAN monitoring or replay. Limit access to trusted users.
 
 Open **Device** for a read-only view. The server verifies the printer certificate
 against the configured CA and serial before subscribing to the printer's report topic.
@@ -463,7 +498,7 @@ This check does not verify that a spool contains enough material to finish the j
 ### Send to printer storage
 
 Start the server with `--bambu-storage /private/printer.json` only on a trusted network.
-The server has no login. Anyone with API access can upload to the configured printer.
+Anyone with API access can upload to the configured printer.
 Keep this file outside the web root and source tree, owner-only (mode 0600 on Linux).
 
 ```json
@@ -529,8 +564,7 @@ server, selects the bundled P2S profile and checks two plates. No printer or plu
 
 To enable **Print plate** and **Print all**, pass `--print-queue /path/to/queue` and configure a
 compatible local print service to watch that directory. Keep it outside the web root and restrict
-server access to trusted operators. Anyone with server access can submit G-code. The server has no
-login yet.
+server access to trusted operators. Anyone with server access can submit G-code.
 
 Each confirmation publishes one `batch-<id>/` directory after all files have been copied and the
 reviewed slices rechecked. Ignore hidden staging directories. Read `manifest.json` and process
@@ -546,7 +580,7 @@ of M5.
 ## Install on a phone or desktop
 
 Serve the web UI at the root of a trusted HTTPS origin. Localhost also works for development.
-The server has no login yet, so keep it on a trusted network. On **Home**, use **Install app**
+On **Home**, use **Install app**
 when the browser offers it. In Safari on iPhone or iPad, use **Share → Add to Home Screen**.
 On Android, use the browser's **Install app** or **Add to Home screen** menu.
 

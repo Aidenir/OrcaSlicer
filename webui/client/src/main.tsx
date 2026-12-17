@@ -1,3 +1,4 @@
+import { Access } from './app/Access';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -18,7 +19,9 @@ void initI18n();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      <Access>
+        <App />
+      </Access>
     </QueryClientProvider>
   </StrictMode>,
 );

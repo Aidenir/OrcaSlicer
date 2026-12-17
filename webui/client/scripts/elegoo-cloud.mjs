@@ -67,9 +67,13 @@ export async function enableLogin(
     try {
       const session = await signIn(await createContext());
       if (!session || !allowed()) return { error: 'cancelled' };
+      const cookies = await page.context().cookies(endpoint.href);
+      const sessionCookie = cookies.find((cookie) => cookie.name === 'orca_session');
+      const headers = { 'Content-Type': 'application/json' };
+      if (sessionCookie) headers.Cookie = 'orca_session=' + sessionCookie.value;
       const response = await request(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         redirect: 'error',
         signal: AbortSignal.timeout(15000),
         body: JSON.stringify({ action: 'login', ...session }),

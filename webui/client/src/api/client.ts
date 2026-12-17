@@ -1,3 +1,4 @@
+import { queryClient } from './queryClient';
 import createClient from 'openapi-fetch';
 
 import type { paths } from './schema.gen';
@@ -11,6 +12,10 @@ export function setApiProject(id?: string) {
   projectId = id;
 }
 api.use({
+  onResponse({ response, schemaPath }) {
+    if (response.status === 401 && schemaPath !== '/api/v1/auth')
+      void queryClient.invalidateQueries({ queryKey: ['access'] });
+  },
   onRequest({ request, schemaPath }) {
     if (
       projectId &&

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session';
 
 import { strToU8, zipSync } from 'fflate';
 import { fakeConfigs, fakeSettings, KLIPPER_CARD } from './fakeSettings';

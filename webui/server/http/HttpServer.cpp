@@ -1,5 +1,6 @@
 #include "HttpServer.hpp"
 
+#include "Authentication.hpp"
 #include "StaticFiles.hpp"
 
 #include <boost/asio/buffer.hpp>
@@ -80,6 +81,36 @@ std::vector<std::string> split_path(const std::string& path)
     return segments;
 }
 
+std::string session_token(const BeastRequest& request)
+{
+    constexpr char name[] = "orca_session=";
+    constexpr size_t length = sizeof(name) - 1;
+    const std::string cookies(request[http::field::cookie]);
+    for (size_t start = 0; start < cookies.size();) {
+        const size_t end = cookies.find(';', start);
+        const size_t key = cookies.find_first_not_of(" \t", start);
+        if (key != std::string::npos && cookies.compare(key, length, name) == 0)
+            return cookies.substr(key + length, end - key - length);
+        if (end == std::string::npos)
+            break;
+        start = end + 1;
+    }
+    return {};
+}
+
+bool same_origin(const BeastRequest& request)
+{
+    const std::string host(request[http::field::host]);
+    const std::string origin(request[http::field::origin]);
+    const auto site = request["Sec-Fetch-Site"];
+    if (!site.empty() && site != "same-origin" && site != "none")
+        return false;
+    // Non-browser clients may omit Origin. Browsers send it on writes and upgrades.
+    if (origin.empty())
+        return site.empty() || request.method() == http::verb::get || request.method() == http::verb::head;
+    return !host.empty() && (origin == "https://" + host || origin == "http://" + host);
+}
+
 bool is_parameter(const std::string& segment)
 {
     return segment.size() > 2 && segment.front() == '{' && segment.back() == '}';
@@ -91,6 +122,7 @@ bool is_parameter(const std::string& segment)
 struct HttpServer::Impl
 {
     Options                                   options;
+    std::unique_ptr<Authentication>           auth;
     std::optional<StaticFiles>                static_files;
     std::map<std::string, std::map<std::string, Handler>> routes; // path → method → handler
     struct PatternRoute
@@ -144,6 +176,7 @@ public:
         beast::get_lowest_layer(m_ws).expires_never();
         m_ws.set_option(ws::stream_base::timeout::suggested(beast::role_type::server));
         m_ws.set_option(ws::stream_base::decorator([](ws::response_type& res) { res.set(http::field::server, "orca-server"); }));
+        m_token = session_token(request);
         auto req = std::make_shared<BeastRequest>(std::move(request));
         m_ws.async_accept(*req, [self = shared_from_this(), req](beast::error_code ec) {
             if (ec)
@@ -181,6 +214,11 @@ private:
         m_ws.async_read(m_buffer, [self = shared_from_this()](beast::error_code ec, std::size_t) {
             if (ec)
                 return self->finish();
+            if (!self->authorized()) {
+                self->m_buffer.consume(self->m_buffer.size());
+                self->start_close(ws::close_code::policy_error);
+                return self->do_read();
+            }
             if (self->m_handler->on_message)
                 self->m_handler->on_message(self, beast::buffers_to_string(self->m_buffer.data()));
             self->m_buffer.consume(self->m_buffer.size());
@@ -188,8 +226,14 @@ private:
         });
     }
 
+    bool authorized() const { return !m_server->auth || m_server->auth->allowed(m_token); }
+
     void do_write()
     {
+        if (!authorized()) {
+            m_queue.clear();
+            return start_close(ws::close_code::policy_error);
+        }
         m_ws.text(true);
         m_ws.async_write(net::buffer(m_queue.front()), [self = shared_from_this()](beast::error_code ec, std::size_t) {
             self->m_queue.pop_front();
@@ -231,6 +275,7 @@ private:
     const HttpServer::Impl*       m_server;
     const WebSocketHandler*       m_handler;
     std::string                   m_query;
+    std::string                   m_token;
     beast::flat_buffer            m_buffer;
     std::deque<std::string>       m_queue;
     bool                          m_open    = false;
@@ -257,6 +302,23 @@ private:
         m_parser.emplace();
         m_parser->body_limit(m_server->options.max_body);
         m_stream.expires_after(m_server->options.timeout);
+        http::async_read_header(m_stream, m_buffer, *m_parser, [self = shared_from_this()](beast::error_code ec, std::size_t) {
+            self->on_header(ec);
+        });
+    }
+
+    void on_header(beast::error_code ec)
+    {
+        if (ec || m_parser->is_done())
+            return on_read(ec);
+        // Only authorized uploads need the large model limit. Check before Beast allocates the body.
+        const auto& request = m_parser->get();
+        if (m_server->auth && (request.target().substr(0, 12) == "/api/v1/auth" || !same_origin(request) ||
+                               !m_server->auth->allowed(session_token(request)))) {
+            if (m_parser->content_length().value_or(0) > Authentication::max_body)
+                return on_read(http::error::body_limit);
+            m_parser->body_limit(std::min(m_server->options.max_body, Authentication::max_body));
+        }
         http::async_read(m_stream, m_buffer, *m_parser,
                          [self = shared_from_this()](beast::error_code ec, std::size_t) { self->on_read(ec); });
     }
@@ -279,7 +341,8 @@ private:
             const std::string target(m_parser->get().target());
             const size_t      query_at = target.find('?');
             const auto        handler  = m_server->websockets.find(target.substr(0, query_at));
-            if (handler != m_server->websockets.end()) {
+            if (handler != m_server->websockets.end() &&
+                (!m_server->auth || (same_origin(m_parser->get()) && m_server->auth->allowed(session_token(m_parser->get()))))) {
                 const std::string query = query_at == std::string::npos ? std::string() : target.substr(query_at + 1);
                 std::make_shared<WebSocketSession>(m_stream.release_socket(), m_server, &handler->second, query)
                     ->run(m_parser->release());
@@ -345,7 +408,8 @@ BeastResponse HttpServer::Impl::handle(BeastRequest&& request) const
     res.set(http::field::content_type, reply.content_type);
     res.set("X-Content-Type-Options", "nosniff");
     // The API's answers are live state; the client's files change with every build of it.
-    res.set(http::field::cache_control, "no-cache");
+    res.set(http::field::cache_control, is_api ? "no-store" : "no-cache");
+    res.set("X-Frame-Options", "DENY");
     for (const auto& [name, value] : reply.headers)
         res.set(name, value);
     res.keep_alive(request.keep_alive());
@@ -365,6 +429,19 @@ HttpResponse HttpServer::Impl::handle_api(const BeastRequest& request) const
     HttpRequest       req;
     req.method       = std::string(request.method_string());
     req.path         = target.substr(0, query_at);
+    if (auth) {
+        if (!same_origin(request))
+            return HttpResponse::error(403, "invalid_origin", "Use the same origin as the Web UI.");
+        const auto token = session_token(request);
+        if (req.path == "/api/v1/auth") {
+            if (req.method == "POST" && request[http::field::content_type] != "application/json")
+                return HttpResponse::error(415, "expected_json", "Send application/json.");
+            const bool secure = request[http::field::origin].substr(0, 8) == "https://" || request["X-Forwarded-Proto"] == "https";
+            return auth->handle(req.method, request.body(), token, secure);
+        }
+        if (req.path != "/api/v1/health" && !auth->allowed(token))
+            return HttpResponse::error(401, "login_required", "Sign in to OrcaSlicer.");
+    }
     req.query        = query_at == std::string::npos ? std::string() : target.substr(query_at + 1);
     req.content_type = std::string(request[http::field::content_type]);
     req.project_id   = std::string(request["X-Orca-Project"]);
@@ -460,6 +537,14 @@ void HttpServer::websocket(const std::string& path, WebSocketHandler handler)
 bool HttpServer::start(std::string& error)
 {
     beast::error_code ec;
+    if (m_impl->options.auth_file) {
+        try {
+            m_impl->auth = std::make_unique<Authentication>(*m_impl->options.auth_file);
+        } catch (const std::exception& ex) {
+            error = ex.what();
+            return false;
+        }
+    }
     const auto        address = net::ip::make_address(m_impl->options.address, ec);
     if (ec) {
         error = "invalid listen address '" + m_impl->options.address + "': " + ec.message();

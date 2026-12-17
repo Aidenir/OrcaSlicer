@@ -4,9 +4,8 @@
 #   bin/www/          the client's build (webui/client, npm run build)
 #   resources/        the repository's resources/
 #
-#   docker run -p 8080:8080 -v orca-web-data:/data <image>
-# then open http://localhost:8080. The server has no login yet: publish the port only on a network
-# you trust.
+#   docker run -p 127.0.0.1:8080:8080 -v orca-web-data:/data <image>
+# then open http://localhost:8080. Set the server password before allowing remote access.
 FROM ubuntu:24.04
 
 RUN apt-get update \

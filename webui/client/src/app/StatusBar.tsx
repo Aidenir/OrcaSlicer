@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { PasswordDialog } from './Access';
 import { DarkModeToggle } from './TopBar';
 import { useCompact } from './useCompact';
 import { useSaveState, useDrafts } from '../api/recovery';
@@ -12,6 +14,7 @@ export function StatusBar() {
   const { t } = useT();
   const health = useHealth();
   const compact = useCompact();
+  const [password, setPassword] = useState(false);
   const id = useCurrentProject((s) => s.id);
   const saved = useSaveState((s) => (id ? s[id] : undefined));
   const drafts = useDrafts();
@@ -88,12 +91,22 @@ export function StatusBar() {
   if (compact) {
     return (
       <>
+        {password && <PasswordDialog onClose={() => setPassword(false)} />}
         <div id="orca-menu" className="orca-menu" popover="auto" role="dialog" aria-label="OrcaSlicer">
           <div className="orca-menu-heading">
             <strong>OrcaSlicer</strong>
             {connection}
           </div>
           <Preferences />
+          <button
+            type="button"
+            className="preset-dialog-button"
+            popoverTarget="orca-menu"
+            popoverTargetAction="hide"
+            onClick={() => setPassword(true)}
+          >
+            {t('Password')}
+          </button>
           {notifications}
           {save}
         </div>

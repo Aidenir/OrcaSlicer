@@ -9,6 +9,38 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/auth:
+    get:
+      operationId: getAccess
+      summary: Check first-run setup and the current browser session.
+      responses:
+        "200":
+          description: Current password protection and session state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Access" }
+    post:
+      operationId: updateAccess
+      summary: Set, change or disable the password, sign in or sign out.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [setup, login, change, disable, logout] }
+                password: { type: string, format: password, description: "Required for login, change and disable." }
+                new_password: { type: string, format: password, description: Required for setup and change. }
+      responses:
+        "200":
+          description: Updated state and HttpOnly session cookie
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Access" }
+        default:
+          description: Invalid request, credentials, origin or rate limit
   /api/v1/bambu/models:
     get:
       operationId: listBambuModels
@@ -2113,6 +2145,11 @@ components:
           schema:
             $ref: "#/components/schemas/UnsavedChanges"
   schemas:
+    Access:
+      type: object
+      required: [state]
+      properties:
+        state: { type: string, enum: [setup, login, authenticated, disabled] }
     AmsSlot:
       type: object
       required: [slot, type]

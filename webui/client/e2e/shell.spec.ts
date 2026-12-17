@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session';
 
 const HEALTH = {
   status: 'ok',
@@ -116,4 +116,59 @@ test.describe('first visit', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(page.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   });
+});
+
+test('first use, sign-out, sign-in and password settings on desktop and phone', async ({ page }) => {
+  let state = 'setup';
+  const actions: string[] = [];
+  await page.route('**/api/v1/auth', (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      actions.push(body.action);
+      if (body.password === 'incorrect')
+        return route.fulfill({
+          status: 401,
+          json: { error: 'wrong_password', message: 'Incorrect password.' },
+        });
+      state = body.action === 'logout' ? 'login' : body.action === 'disable' ? 'disabled' : 'authenticated';
+    }
+    return route.fulfill({ json: { state } });
+  });
+  await page.goto('/home');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const settings = async () => {
+    await button('OrcaSlicer').click();
+    await page.getByRole('menuitem', { name: 'Password' }).click();
+  };
+  await expect(button('OrcaSlicer')).toHaveCount(0);
+  await page.getByLabel('New password').fill('first password');
+  await page.getByLabel('Confirm password').fill('mismatch');
+  await button('Set password').click();
+  await expect(page.getByRole('alert')).toHaveText('Passwords do not match.');
+  await page.getByLabel('Confirm password').fill('first password');
+  await button('Set password').click();
+  await settings();
+  await page.getByLabel('Current password').fill('first password');
+  await page.getByLabel('New password').fill('second password');
+  await page.getByLabel('Confirm password').fill('second password');
+  await button('Change password').click();
+  await settings();
+  await button('Sign out').click();
+  await expect(button('Sign in')).toBeVisible();
+  await page.getByLabel('Password', { exact: true }).fill('incorrect');
+  await button('Sign in').click();
+  await expect(page.getByRole('alert')).toHaveText('Incorrect password.');
+  await page.getByLabel('Password', { exact: true }).fill('second password');
+  await button('Sign in').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button('OrcaSlicer').click();
+  await button('Password').click();
+  await button('Disable password').click();
+  await page.getByLabel('Current password').fill('second password');
+  await button('Disable password').click();
+  await expect(page.locator('.access-dialog')).toHaveCount(0);
+  await button('OrcaSlicer').click();
+  await button('Password').click();
+  await expect(button('Set password')).toBeVisible();
+  expect(actions).toEqual(['setup', 'change', 'logout', 'login', 'login', 'disable']);
 });

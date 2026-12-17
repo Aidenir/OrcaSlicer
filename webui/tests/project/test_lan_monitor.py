@@ -79,6 +79,7 @@ class LanMonitor(unittest.TestCase):
 
     def launch(self, tmp, flags):
         self.home = tmp
+        (Path(tmp.name) / "web-password").write_text("disabled\n")
         log = Path(tmp.name) / "monitor.log"
         with log.open("wb") as stream:
             proc = subprocess.Popen([SERVER, "--resources", ROOT / "resources", "--listen",

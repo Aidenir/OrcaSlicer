@@ -71,6 +71,7 @@ public:
         std::string                          address = "127.0.0.1";
         uint16_t                             port    = 8080; // 0 picks a free port
         std::optional<std::filesystem::path> static_root;
+        std::optional<std::filesystem::path> auth_file;
         int                                  threads  = 2;
         std::size_t                          max_body = 64u << 20;
         std::chrono::seconds                 timeout{30}; // to read a request, or to write a reply

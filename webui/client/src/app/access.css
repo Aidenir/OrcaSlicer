@@ -1,0 +1,88 @@
+.access-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 16px;
+  background: var(--orca-panel-bg);
+}
+.access-screen section,
+.access-dialog {
+  width: min(100%, 380px);
+  background: var(--orca-window-bg);
+  color: var(--orca-text);
+  border: 1px solid var(--orca-input-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 10%);
+  padding: 24px;
+}
+.access-dialog {
+  padding: 0;
+}
+.access-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.access-dialog .access-form {
+  padding: 20px;
+}
+.access-brand,
+.access-form div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.access-brand {
+  font-size: var(--orca-font-16);
+  font-weight: bold;
+  margin-bottom: 20px;
+}
+.access-form div {
+  justify-content: space-between;
+}
+.access-form,
+.access-form label {
+  display: grid;
+  gap: 14px;
+}
+.access-form label {
+  gap: 6px;
+}
+.access-form h1 {
+  font-size: var(--orca-font-20);
+  margin: 0;
+}
+.access-form p {
+  margin: 0;
+  line-height: 1.5;
+}
+.access-form [role='alert'] {
+  color: var(--orca-error);
+}
+.access-form input,
+.access-form button {
+  min-height: max(40px, var(--orca-target));
+  font: inherit;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+}
+.access-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--orca-separator-strong);
+}
+.access-form button {
+  border: 0;
+  cursor: pointer;
+}
+.access-form .access-submit {
+  background: var(--orca-accent);
+  color: white;
+  font-weight: bold;
+}
+.access-form button:hover {
+  text-decoration: underline;
+}
+.access-form button:disabled {
+  opacity: 0.6;
+}

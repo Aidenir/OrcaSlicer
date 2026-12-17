@@ -32,6 +32,7 @@ class SlicedArchive(unittest.TestCase):
         config.touch(mode=0o600)
         config.write_text(json.dumps(self.storage.config))
         self.directory = Path(tmp.name)
+        (self.directory / "web-password").write_text("disabled\n")
         self.start_server()
 
     def start_server(self):

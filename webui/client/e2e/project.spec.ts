@@ -1,6 +1,6 @@
 import { zipSync, unzipSync, strToU8 } from 'fflate';
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './session';
 
 import { encodeMesh } from '../src/prepare/meshBlob';
 import { fakeConfigs, fakeSettings, KLIPPER_CARD } from './fakeSettings';
@@ -3039,12 +3039,16 @@ test('Elegoo signs in once and serves the same account to ordinary browsers', as
     { serial: 'CC202', name: 'Workshop' },
   ];
   const launcher = '../scripts/elegoo-cloud.mjs';
+  await page
+    .context()
+    .addCookies([{ name: 'orca_session', value: 'test-session', url: baseURL!, httpOnly: true }]);
   const { enableLogin } = await import(launcher);
   await enableLogin(
     page,
     baseURL,
     async (url: URL, options: RequestInit) => {
       expect(url.href).toBe(baseURL + '/api/v1/elegoo/cloud');
+      expect(new Headers(options.headers).get('Cookie')).toBe('orca_session=test-session');
       expect(options.redirect).toBe('error');
       expect(JSON.parse(String(options.body))).toEqual({
         action: 'login',
@@ -3123,6 +3127,7 @@ test('Elegoo signs in once and serves the same account to ordinary browsers', as
 
   const regular = await browser.newPage({ deviceScaleFactor: 2 });
   try {
+    await regular.route('**/api/v1/auth', (route) => route.fulfill({ json: { state: 'authenticated' } }));
     const dialog = await open(regular);
     expect(await regular.evaluate('typeof window.orcaElegooLogin')).toBe('undefined');
     await dialog.getByLabel('Cloud printer').selectOption('CC202');

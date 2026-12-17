@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './session';
 
 test('standalone start page has install icons and an offline retry without caching API responses', async ({
   page,

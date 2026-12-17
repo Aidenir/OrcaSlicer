@@ -115,7 +115,7 @@ int main(int argc, char** argv)
         ("version", "Print the version and exit.")
         ("listen", po::value<std::string>()->default_value("127.0.0.1:8080"),
             "Address and port to listen on. Use 0.0.0.0:8080 to accept other machines; "
-            "the server has no login yet, so do that only on a network you trust.")
+            "complete password setup on a trusted network.")
         ("datadir", po::value<std::string>(), "User data directory: presets, projects, settings. Default: the per-user config directory's OrcaSlicer-web.")
         ("bambu-controls", "Enable physical controls, camera and print submission for managed printers on a trusted network.")
         ("bambu-printers", "Allow trusted web clients to manage read-only Bambu LAN monitors and install the optional network plugin.")
@@ -244,6 +244,7 @@ int main(int argc, char** argv)
             return EXIT_FAILURE;
         }
     }
+    http.auth_file = data / "web-password";
     Web::HttpServer server(http);
     printers.add_routes(server);
     if (args.count("bambu-printers") || args.count("bambu-controls"))

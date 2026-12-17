@@ -122,6 +122,7 @@ if __name__ == "__main__":
         server.socket = context.wrap_socket(server.socket, server_side=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         api = SlicedArchive()
+        (Path(tmp) / "web-password").write_text("disabled\n")
         api.base = "http://127.0.0.1:8123/api/v1/"
         proc = subprocess.Popen([SERVER, "--listen", "127.0.0.1:8123", "--datadir", tmp, "--bambu-controls",
                                  "--resources", ROOT / "resources"], stdout=subprocess.DEVNULL)

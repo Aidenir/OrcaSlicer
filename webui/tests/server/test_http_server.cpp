@@ -251,3 +251,70 @@ TEST_CASE("Another method on a route with parameters answers 405", "[HttpServer]
     CHECK(reply.status == 405);
     CHECK(reply.allow == "GET, HEAD");
 }
+
+TEST_CASE("Password setup, rotation and opt-out protect HTTP and WebSocket access", "[HttpServer]")
+{
+    webui_test::TempDir data;
+    HttpServer::Options options;
+    options.port = 0;
+    options.auth_file = data.path / "web-password";
+    HttpServer server(options);
+    server.route("GET", "/api/v1/private", [](const HttpRequest&) { return HttpResponse::json(200, "{}"); });
+    WebSocketHandler echo;
+    echo.on_message = [](const auto& client, const std::string& text) { client->send(text); };
+    server.websocket("/api/v1/ws", echo);
+    std::string error;
+    REQUIRE(server.start(error));
+    auto auth = [&](const std::string& body, const std::string& cookie = "", const std::string& origin = "") {
+        return fetch(server.port(), http::verb::post, "/api/v1/auth", body, cookie, origin);
+    };
+    auto access = [&](const std::string& cookie = "") {
+        return fetch(server.port(), http::verb::get, "/api/v1/private", "", cookie).status;
+    };
+    CHECK(access() == 401);
+    CHECK_THROWS(webui_test::WsClient(server.port(), "/api/v1/ws"));
+    CHECK(fetch(server.port(), http::verb::get, "/api/v1/auth").body == R"({"state":"setup"})");
+    const std::string setup = R"({"action":"setup","new_password":"first password"})";
+    CHECK(auth(setup, "", "https://other.invalid").status == 403);
+    CHECK(auth(R"({"action":"setup","new_password":"short"})").status == 400);
+    const auto first = auth(setup, "", "https://127.0.0.1");
+    REQUIRE(first.status == 200);
+    CHECK(first.cookie.find("HttpOnly; SameSite=Strict; Secure") != std::string::npos);
+    const auto cookie = first.cookie.substr(0, first.cookie.find(';'));
+    CHECK(access("other=1; " + cookie) == 200);
+    webui_test::WsClient socket(server.port(), "/api/v1/ws", cookie);
+    socket.write("hello");
+    REQUIRE(socket.read() == "hello");
+    CHECK(auth(setup).status == 409);
+    CHECK(auth(R"({"action":"disable","password":"incorrect"})", cookie).status == 401);
+    CHECK(auth(R"({"action":"disable","password":"first password"})").status == 401);
+    const auto change = auth(R"({"action":"change","password":"first password","new_password":"second password"})", cookie);
+    REQUIRE(change.status == 200);
+    CHECK(access(cookie) == 401);
+    socket.write("revoked");
+    CHECK(socket.read().empty());
+    CHECK(socket.error());
+    const auto updated = change.cookie.substr(0, change.cookie.find(';'));
+    CHECK(access(updated) == 200);
+    CHECK(auth(R"({"action":"logout"})", updated).status == 200);
+    CHECK(access(updated) == 401);
+    CHECK(auth(R"({"action":"login","password":"first password"})").status == 401);
+    const auto login = auth(R"({"action":"login","password":"second password"})");
+    REQUIRE(login.status == 200);
+    REQUIRE(auth(R"({"action":"disable","password":"second password"})", login.cookie.substr(0, login.cookie.find(';'))).status == 200);
+    CHECK(access() == 200);
+    server.stop();
+
+    HttpServer restarted(options);
+    REQUIRE(restarted.start(error));
+    CHECK(fetch(restarted.port(), http::verb::get, "/api/v1/auth").body == R"({"state":"disabled"})");
+    CHECK(fetch(restarted.port(), http::verb::post, "/api/v1/auth", setup).status == 200);
+    restarted.stop();
+    HttpServer protected_server(options);
+    REQUIRE(protected_server.start(error));
+    CHECK(fetch(protected_server.port(), http::verb::get, "/api/v1/auth").body == R"({"state":"login"})");
+    protected_server.stop();
+    data.write("web-password", "");
+    HttpServer corrupt(options);
+    CHECK_FALSE(corrupt.start(error));
+}

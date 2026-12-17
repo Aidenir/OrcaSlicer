@@ -315,23 +315,27 @@ jobs:
           cat health.json
           jq -e '.status == "ok" and .config_options > 500' health.json
           curl -fsS http://127.0.0.1:18080/ | grep -q "OrcaSlicer"
-          curl -fsS http://127.0.0.1:18080/api/v1/schema/config | jq -e '.options.layer_height.type == "float"'
-          curl -fsS http://127.0.0.1:18080/api/v1/presets | jq -e '(.printer.presets | length) > 0 and (.filament.selected | length) == 1'
+          cookies="$RUNNER_TEMP/orca-cookies"
+          curl -fsS -c "$cookies" -H 'Content-Type: application/json' \
+            -d '{"action":"setup","new_password":"temporary smoke test"}' http://127.0.0.1:18080/api/v1/auth \
+            | jq -e '.state == "authenticated"'
+          curl -fsS -b "$cookies" http://127.0.0.1:18080/api/v1/schema/config | jq -e '.options.layer_height.type == "float"'
+          curl -fsS -b "$cookies" http://127.0.0.1:18080/api/v1/presets | jq -e '(.printer.presets | length) > 0 and (.filament.selected | length) == 1'
           # Import a model, slice its plate and download the G-code, as the client does.
           api=http://127.0.0.1:18080/api/v1
-          id=$(curl -fsS -X POST "$api/projects" | jq -r .id)
-          curl -fsS -X POST --data-binary @tests/data/20mm_cube.obj "$api/projects/$id/import?filename=20mm_cube.obj" \
+          id=$(curl -fsS -b "$cookies" -X POST "$api/projects" | jq -r .id)
+          curl -fsS -b "$cookies" -X POST --data-binary @tests/data/20mm_cube.obj "$api/projects/$id/import?filename=20mm_cube.obj" \
             | jq -e '(.objects | length) == 1 and .objects[0].instances[0].inside'
-          job=$(curl -fsS -X POST "$api/projects/$id/plates/1/slice" | jq -r .job)
+          job=$(curl -fsS -b "$cookies" -X POST "$api/projects/$id/plates/1/slice" | jq -r .job)
           for i in $(seq 120); do
-            state=$(curl -fsS "$api/jobs/$job" | jq -r .state)
+            state=$(curl -fsS -b "$cookies" "$api/jobs/$job" | jq -r .state)
             [ "$state" != running ] && break
             sleep 1
           done
-          curl -fsS "$api/jobs/$job" | jq .
+          curl -fsS -b "$cookies" "$api/jobs/$job" | jq .
           [ "$state" = done ]
-          curl -fsS "$api/projects/$id/plates/1/gcode" | grep -q '^G1 '
-          curl -fsS "$api/projects/$id/plates/1/toolpaths" | head -c 4 | grep -q OVGC
+          curl -fsS -b "$cookies" "$api/projects/$id/plates/1/gcode" | grep -q '^G1 '
+          curl -fsS -b "$cookies" "$api/projects/$id/plates/1/toolpaths" | head -c 4 | grep -q OVGC
           kill -TERM $pid
           wait $pid
 

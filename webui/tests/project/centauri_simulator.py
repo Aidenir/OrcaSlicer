@@ -5,6 +5,7 @@ address because printer registration rejects loopback addresses.
 """
 
 import tempfile
+from pathlib import Path
 from urllib.error import HTTPError
 import json
 import threading
@@ -122,6 +123,7 @@ def broker():
 
 
 def run(tmp):
+    (Path(tmp) / "web-password").write_text("disabled\n")
     proc = subprocess.Popen(
         [
             "/opt/orca/bin/orca-server",
