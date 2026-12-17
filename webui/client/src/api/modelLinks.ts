@@ -56,6 +56,26 @@ export const supported = (name: string) =>
   !/\.gcode\.3mf$/i.test(name) &&
   MODEL_FILES.split(',').some((ext) => name.toLowerCase().endsWith(ext));
 
+export async function modelData(
+  source: Pick<Source, 'site' | 'id'>,
+  file: ModelFile,
+  session?: string,
+  signal?: AbortSignal,
+) {
+  if (!supported(file.name)) throw new Error('Invalid value');
+  const data =
+    file.local ??
+    (await unwrap(
+      api.POST('/api/v1/model-links', {
+        body: { action: 'download', site: source.site, id: source.id, file: file.id, session },
+        parseAs: 'blob',
+        signal,
+      }),
+    ));
+  if (!(data instanceof Blob) || !data.size || data.size > 64 * 1024 * 1024) throw new Error('Invalid value');
+  return data;
+}
+
 export async function importModels(
   source: Source,
   title: string,
@@ -69,22 +89,8 @@ export async function importModels(
   let total = 0;
   for (const file of files) {
     progress(file.name);
-    if (!supported(file.name)) throw new Error('Invalid value');
-    const data =
-      file.local ??
-      (await unwrap(
-        api.POST('/api/v1/model-links', {
-          body: { action: 'download', site: source.site, id: source.id, file: file.id, session },
-          parseAs: 'blob',
-        }),
-      ));
-    if (
-      !(data instanceof Blob) ||
-      !data.size ||
-      data.size > 64 * 1024 * 1024 ||
-      (total += data.size) > 256 * 1024 * 1024
-    )
-      throw new Error('Invalid value');
+    const data = await modelData(source, file, session);
+    if ((total += data.size) > 256 * 1024 * 1024) throw new Error('Invalid value');
     ready.push(new File([data], file.name));
   }
   const name =

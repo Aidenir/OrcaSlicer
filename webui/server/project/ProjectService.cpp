@@ -794,6 +794,64 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                 {"objects", objects}};
 }
 
+namespace {
+// Both the preview and import readers need a path with the original extension.
+struct ModelUpload
+{
+    bfs::path dir = bfs::path(temporary_dir()) / bfs::unique_path("import-%%%%%%%%%%%%%%%%");
+
+    bfs::path write(const std::string& filename, const std::string& bytes)
+    {
+        bfs::create_directories(dir);
+        const auto path = dir / bfs::path(filename).filename();
+        boost::nowide::ofstream out(path.string(), std::ios::binary);
+        out.write(bytes.data(), std::streamsize(bytes.size()));
+        return out.flush() ? path : bfs::path{};
+    }
+
+    ~ModelUpload()
+    {
+        boost::system::error_code ec;
+        bfs::remove_all(dir, ec);
+    }
+};
+
+HttpResponse preview_model(const HttpRequest& req)
+{
+    static const std::set<std::string> formats{"3mf", "stl", "obj", "step", "stp", "amf", "drc", "ply", "svg"};
+    const auto& format = req.params.at("format");
+    if (!formats.count(format) || req.body.empty())
+        return HttpResponse::error(400, "bad_request", "Expected a supported model.");
+    if (req.body.size() > 64 * 1024 * 1024)
+        return HttpResponse::error(413, "too_large", "Model exceeds the preview limit.");
+    try {
+        ModelUpload upload;
+        const auto path = upload.write("preview." + format, req.body);
+        if (path.empty())
+            return HttpResponse::error(500, "io", "Cannot write the uploaded model.");
+        DynamicPrintConfig file;
+        ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::EnableSilent);
+        auto model = Model::read_from_file(path.string(), &file, &substitutions, LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances);
+        size_t remaining = 1500000;
+        for (const auto* object : model.objects)
+            for (const auto* volume : object->volumes) {
+                const size_t faces = volume->mesh().facets_count();
+                if (faces && object->instances.size() > remaining / faces)
+                    return HttpResponse::error(413, "too_large", "Model exceeds the preview limit.");
+                remaining -= faces * object->instances.size();
+            }
+        const auto mesh = model.mesh();
+        if (!mesh.empty()) {
+            const auto bytes = encode_mesh(mesh.its);
+            return HttpResponse{200, "application/octet-stream", std::string(bytes.begin(), bytes.end()), {}};
+        }
+    } catch (const std::exception&) {
+        // A preview failure should leave the normal import path available.
+    }
+    return HttpResponse::error(422, "invalid_model", "Cannot preview this model.");
+}
+} // namespace
+
 bool ProjectService::import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error,
                                  std::optional<Into> into, int plate)
 {
@@ -808,26 +866,11 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         return false;
     }
 
-    // libslic3r's readers take a path; the upload goes through a temporary file that keeps the name.
-    const bfs::path dir = bfs::path(temporary_dir()) / bfs::unique_path("import-%%%%%%%%");
-    bfs::create_directories(dir);
-    const bfs::path path = dir / bfs::path(filename).filename();
-    struct Cleanup
-    {
-        bfs::path dir;
-        ~Cleanup()
-        {
-            boost::system::error_code ec;
-            bfs::remove_all(dir, ec);
-        }
-    } cleanup{dir};
-    {
-        boost::nowide::ofstream out(path.string(), std::ios::binary);
-        out.write(bytes.data(), std::streamsize(bytes.size()));
-        if (!out.flush()) {
-            error = "Cannot write the upload to " + path.string() + ".";
-            return false;
-        }
+    ModelUpload upload;
+    const auto path = upload.write(filename, bytes);
+    if (path.empty()) {
+        error = "Cannot write the uploaded model.";
+        return false;
     }
 
     // How long each step took, in the log: a slow import says whether reading the file (libslic3r's
@@ -1605,6 +1648,8 @@ void ProjectService::add_routes(HttpServer& server)
     });
 
     // The file is the request's body; ?filename= names it, and its extension its format.
+    server.route("POST", "/api/v1/model-preview/{format}", preview_model);
+
     server.route("POST", "/api/v1/projects/{id}/import", [this, scene_response](const HttpRequest& req) {
         std::string filename, object_param, type_param, plate_param, replace_id;
         for (const std::string& pair : [&] {

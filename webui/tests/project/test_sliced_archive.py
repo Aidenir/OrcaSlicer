@@ -134,6 +134,19 @@ class SlicedArchive(unittest.TestCase):
         self.assertEqual(before, self.api(root))
         self.assertEqual(code, self.api(plate + "/gcode"))
 
+    def test_model_preview(self):
+        before = self.api("projects")
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        mesh = self.api("model-preview/obj", cube)
+        magic, version, vertices, faces = struct.unpack_from("<4sIII", mesh)
+        self.assertEqual((magic, version, faces), (b"OMSH", 1, 12))
+        self.assertEqual(len(mesh), 16 + 12 * (vertices + faces))
+        for fmt, code in [("txt", 400), ("stl", 422)]:
+            with self.assertRaises(HTTPError) as error:
+                self.api("model-preview/" + fmt, b"invalid")
+            self.assertEqual(error.exception.code, code)
+        self.assertEqual(before, self.api("projects"))
+
     def test_mesh_export(self):
         self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
         root = "projects/" + self.api("projects", {})["id"]

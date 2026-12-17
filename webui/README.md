@@ -456,6 +456,12 @@ you want and choose **Import**. The slicer downloads the selection first, then o
 in one new project in Prepare. For MakerWorld, the list contains 3MF print profiles.
 The linked profile is preselected when available. Check the printer and settings before slicing.
 
+Choose **Preview** beside a file to download it and see its shape before importing.
+Local files and ZIP entries preview automatically as you scroll. The slicer server reads
+the file without opening a project. Click a thumbnail to enlarge it, then click again to
+collapse it. A preview over 1.5 million triangles can be unavailable even if the file
+can be imported. The dialog reuses up to 256 MiB of provider downloads.
+
 Expand **Sign in** in the dialog over HTTPS or localhost. MakerWorld accepts Bambu Cloud
 email and password with email or authenticator verification, or an access token.
 Thingiverse and Printables accept provider access tokens. Use only a trusted slicer server.

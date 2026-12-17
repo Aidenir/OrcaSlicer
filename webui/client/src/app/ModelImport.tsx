@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   eventName,
@@ -18,6 +18,8 @@ import { modelArchive } from '../api/modelArchive';
 import { useT } from '../i18n/store';
 import { WindowTitle } from '../ui/WindowTitle';
 import { navigate } from './routes';
+import { ModelPreview } from './ModelPreview';
+import { PreviewQueue } from './previewQueue';
 import './modelImport.css';
 
 export function ImportLinkButton() {
@@ -123,6 +125,10 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
   const { t } = useT();
   const { site, id } = source;
   const [local, setLocal] = useState<ModelFile[]>();
+  const [batch, nextBatch] = useState(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const previews = useMemo(() => new PreviewQueue({ site, id }, session), [site, id, session]);
+  useEffect(() => () => previews.dispose(), [previews]);
   const [checked, choose] = useState<Set<string>>();
   const [error, fail] = useState('');
   const [progress, report] = useState('');
@@ -201,6 +207,7 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
         }
       }
       if (!models.length) throw new Error();
+      nextBatch((value) => value + 1);
       setLocal(models);
       choose(undefined);
     } catch {
@@ -213,7 +220,13 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
     working(true);
     fail('');
     try {
-      await importModels(source, title, selected, session, report);
+      await importModels(
+        source,
+        title,
+        selected.map((file) => ({ ...file, local: previews.cached(file) })),
+        session,
+        report,
+      );
       done();
     } catch (e) {
       fail(e instanceof Error && !(e instanceof ApiError && e.code === 'provider') ? t(e.message) : fallback);
@@ -327,21 +340,35 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
           {available.length < files.length && <small>64 MiB / {t('Model')}</small>}
           <div className="link-files">
             {files.map((file) => (
-              <label key={file.id}>
-                <input
-                  disabled={busy || (!!file.size && file.size > 64 * 1024 * 1024)}
-                  type="checkbox"
-                  checked={selected.includes(file)}
-                  onChange={(e) => {
-                    const next = new Set(selected.map((f) => f.id));
-                    if (e.target.checked) next.add(file.id);
-                    else next.delete(file.id);
-                    choose(next);
-                  }}
-                />
-                <span>{file.name}</span>
-                {file.size !== undefined && <small>{(file.size / 1048576).toFixed(2)} MiB</small>}
-              </label>
+              <div
+                className="link-file"
+                key={(local ? 'local' + batch + '-' : 'remote') + file.id + (session ? 'signed' : '')}
+              >
+                <ModelPreview queue={previews} file={file} disabled={busy || !available.includes(file)} />
+                <label>
+                  <input
+                    disabled={busy || (!!file.size && file.size > 64 * 1024 * 1024)}
+                    type="checkbox"
+                    checked={selected.includes(file)}
+                    onChange={(e) => {
+                      const next = new Set(selected.map((f) => f.id));
+                      if (e.target.checked) next.add(file.id);
+                      else next.delete(file.id);
+                      choose(next);
+                    }}
+                  />
+                  <span>
+                    {file.name}
+                    {file.size !== undefined && (
+                      <small>
+                        {file.size < 1048576
+                          ? Math.ceil(file.size / 1024) + ' KiB'
+                          : (file.size / 1048576).toFixed(2) + ' MiB'}
+                      </small>
+                    )}
+                  </span>
+                </label>
+              </div>
             ))}
           </div>
         </>
@@ -352,22 +379,28 @@ function Picker({ source, session, saveSession, busy, working, done }: Props) {
           {t('Import')} · {progress}
         </p>
       )}
-      <div className="link-row">
-        <label className="dialog-button">
+      <div className="link-actions">
+        <button
+          type="button"
+          className="dialog-button"
+          disabled={busy}
+          onClick={() => fileInput.current?.click()}
+        >
           {t('Choose files')} / ZIP
-          <input
-            hidden
-            disabled={busy}
-            type="file"
-            multiple
-            accept={MODEL_FILES + ',.zip'}
-            onChange={(e) => {
-              const batch = Array.from(e.target.files ?? []);
-              e.target.value = '';
-              if (batch.length) void pick(batch);
-            }}
-          />
-        </label>
+        </button>
+        <input
+          ref={fileInput}
+          hidden
+          disabled={busy}
+          type="file"
+          multiple
+          accept={MODEL_FILES + ',.zip'}
+          onChange={(e) => {
+            const batch = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            if (batch.length) void pick(batch);
+          }}
+        />
         {local && (
           <button
             type="button"

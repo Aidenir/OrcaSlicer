@@ -52,7 +52,11 @@ async function load(hash: string) {
 async function loadMesh(hash: string) {
   const response = await fetch(import.meta.env.BASE_URL + 'api/v1/blobs/' + hash);
   if (!response.ok) throw new Error('HTTP ' + response.status);
-  const mesh = await unpack(await response.arrayBuffer());
+  return meshGeometry(await response.arrayBuffer());
+}
+
+export async function meshGeometry(buffer: ArrayBuffer) {
+  const mesh = await unpack(buffer);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
   g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));

@@ -3987,6 +3987,43 @@ test('model link paste downloads only checked files into one new project', async
   expect(server.imported).toEqual([]);
 });
 
+test('model link preview enlarges independently of selection and reuses the download', async ({ page }) => {
+  await fakeServer(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  let downloads = 0;
+  await page.route('**/api/v1/model-links', (r) => {
+    if (r.request().postDataJSON().action === 'list')
+      return r.fulfill({ json: { title: 'Parts', files: [{ id: '1', name: 'base.stl' }] } });
+    downloads++;
+    return r.fulfill({ body: 'model', contentType: 'application/octet-stream' });
+  });
+  await page.route('**/api/v1/model-preview/stl', (r) => {
+    expect(r.request().postData()).toBe('model');
+    return r.fulfill({ body: Buffer.from(CUBE), contentType: 'application/octet-stream' });
+  });
+  await page.goto('/project');
+  await page.getByRole('button', { name: 'Import from link' }).click();
+  const dialog = page.locator('dialog.model-link');
+  await dialog.getByRole('textbox').fill('https://www.printables.com/model/123-test/files');
+  const box = dialog.getByLabel('base.stl');
+  await box.uncheck();
+  expect(downloads).toBe(0);
+  const preview = dialog.locator('.link-preview');
+  await preview.click();
+  await expect(preview.locator('img')).toBeVisible();
+  await preview.click();
+  await expect(preview).toHaveAttribute('aria-expanded', 'true');
+  await expect(box).not.toBeChecked();
+  await preview.click();
+  await box.check();
+  await page.route('**/api/v1/projects', (r) =>
+    r.request().method() === 'POST' ? r.fulfill({ status: 422, json: { message: 'Stopped' } }) : r.fallback(),
+  );
+  await dialog.getByRole('button', { name: 'Import (1)' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  expect(downloads).toBe(1);
+});
+
 test('model link sign-in verifies a code and scopes the session to MakerWorld', async ({ page }) => {
   await fakeServer(page);
   const calls: Record<string, string>[] = [];

@@ -31,6 +31,26 @@ paths:
           content:
             application/json:
               schema: {type: object, additionalProperties: true}
+  /api/v1/model-preview/{format}:
+    post:
+      operationId: previewModel
+      summary: Read an uploaded model as a mesh without opening a project.
+      parameters:
+        - { name: format, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: OMSH mesh with all instances
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '400': { description: Missing file or unsupported format }
+        '413': { description: Exceeds 64 MiB or 1.5 million triangles }
+        '422': { description: Model cannot be previewed }
   /api/v1/model-links:
     post:
       operationId: modelLinks
