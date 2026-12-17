@@ -49,11 +49,77 @@
         }
       }
     },
+    "server/ported/ColorSpaceConvert.cpp": {
+      "sources": {
+        "src/slic3r/Utils/ColorSpaceConvert.cpp": {
+          "sha256": "6597984cb86c486fa0447798a55fe1c5798963e1bfa60f1e80ccb35c9bcc4520",
+          "regions": [
+            {
+              "from": "double PivotRGB(double n)",
+              "to": "}"
+            },
+            {
+              "from": "double PivotXYZ(double n)",
+              "to": "}"
+            },
+            {
+              "from": "void RGB2XYZ(float R, float G, float B, float* X, float* Y, float* Z)",
+              "to": "}"
+            },
+            {
+              "from": "void XYZ2Lab(float X, float Y, float Z, float* L, float* a, float* b)",
+              "to": "}"
+            },
+            {
+              "from": "void RGB2Lab(float R, float G, float B, float* L, float* a, float* b)",
+              "to": "}"
+            },
+            {
+              "from": "void RGB2HSV(float r, float g, float b, float* h, float* s, float* v)",
+              "to": "}"
+            },
+            {
+              "from": "float DeltaE00(float l1, float a1, float b1, float l2, float a2, float b2)",
+              "to": "}"
+            }
+          ],
+          "commit": "a1a0da0a6c2869ce00a77aadbf5beaf1969e2fdf"
+        }
+      }
+    },
     "server/ported/ConfigManipulation.cpp": {
       "sources": {
         "src/slic3r/GUI/ConfigManipulation.cpp": {
           "sha256": "a4e499a91a439c14cff41e42a8502bb3ea508e469c4646da7fd496acdc446807",
           "commit": "71212cc4212f1dd49167c2f5a6bb8d111db4ad4e"
+        }
+      }
+    },
+    "server/ported/FlushVolumes.cpp": {
+      "sources": {
+        "src/slic3r/GUI/GUI_App.cpp": {
+          "sha256": "e1046db3b1a778ccde5f792e65a48bbf3374eb6215d0fb797bd093c9e691ee36",
+          "regions": [
+            {
+              "from": "bool is_support_filament(int extruder_id",
+              "to": "};"
+            }
+          ],
+          "commit": "a1a0da0a6c2869ce00a77aadbf5beaf1969e2fdf"
+        },
+        "src/slic3r/GUI/Plater.cpp": {
+          "sha256": "dbc444dde3b9b02a414deb0f0a19d6ea5b91b15301a9256d5129ab813998eeee",
+          "regions": [
+            {
+              "from": "std::vector<int> get_min_flush_volumes(",
+              "to": "}"
+            },
+            {
+              "from": "void Sidebar::auto_calc_flushing_volumes_internal(",
+              "to": "}"
+            }
+          ],
+          "commit": "a1a0da0a6c2869ce00a77aadbf5beaf1969e2fdf"
         }
       }
     },

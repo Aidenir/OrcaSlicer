@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CentauriFlush.hpp"
 #include <nlohmann/json.hpp>
 
 #include <atomic>
@@ -173,6 +174,7 @@ private:
 
     EventBus*                             m_events;
     size_t m_filament_slot = 0;
+    CentauriFlush m_flush;
     std::atomic<uint64_t>                 m_generation{0};
     mutable std::recursive_mutex          m_mutex;
     std::unique_ptr<AppConfig>            m_app_config;

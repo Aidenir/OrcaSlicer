@@ -307,6 +307,7 @@ bool PresetService::reload(std::string& error)
     bundle->update_multi_material_filament_presets();
     m_bundle = std::move(bundle);
     m_filament_slot = 0;
+    m_flush.forget();
     if (!m_bundle->filament_presets.empty())
         m_bundle->filaments.select_preset_by_name(m_bundle->filament_presets.front(), false);
     save_selections();
@@ -315,6 +316,8 @@ bool PresetService::reload(std::string& error)
 
 void PresetService::save_selections()
 {
+    // Every change of the selections comes through here.
+    m_flush.refresh(*m_bundle, m_app_config->get("auto_calculate_flush") != "disabled");
     m_bundle->export_selections(*m_app_config);
     try {
         ConfigThread::run([this] { m_app_config->save(); });
@@ -1132,6 +1135,9 @@ void PresetService::restore(const json& data)
     apply(b.project_config, data.at("project"));
     b.update_compatible(PresetSelectCompatibleType::Never);
     b.update_multi_material_filament_presets();
+    // A project saved with the volumes it was created with gets calculated ones.
+    m_flush.forget();
+    m_flush.refresh(b, m_app_config->get("auto_calculate_flush") != "disabled");
 }
 
 void PresetService::track(const std::string& id, const std::string& source, json saved)

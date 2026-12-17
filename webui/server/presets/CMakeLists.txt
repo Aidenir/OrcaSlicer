@@ -8,6 +8,12 @@ add_library(orca_web_presets STATIC
     PresetService.cpp
     PresetService.hpp
     ConfigManipulation.hpp
+    FlushVolumes.hpp
+    CentauriFlush.cpp
+    CentauriFlush.hpp
+    CentauriCarbon2.hpp
+    ../ported/FlushVolumes.cpp
+    ../ported/ColorSpaceConvert.cpp
     ../ported/ConfigManipulation.cpp
     ../ported/PresetName.cpp
     ../ported/PresetUpdater.cpp

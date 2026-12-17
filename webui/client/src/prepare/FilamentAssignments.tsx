@@ -7,6 +7,8 @@ import { presetsChanged, type PresetState } from '../api/presets';
 import { devicesKey } from '../device/state';
 import { useT } from '../i18n/store';
 import type { Slot } from './ams';
+import { canvasTray, rememberPreset, rememberedPreset, touchRow, type Tray } from './canvasMemory';
+import { trayPreset } from './trayPreset';
 
 export function FilamentAssignments({
   filament,
@@ -24,6 +26,8 @@ export function FilamentAssignments({
   const [rows, setRows] = useState(() =>
     original.selected.map((name, i) => ({ name, color: original.colors[i] || '#FFFFFF' })),
   );
+  // The CANVAS tray each row was copied from.
+  const [trays, setTrays] = useState<ReadonlyMap<number, Tray>>(new Map());
   const [device, setDevice] = useState('');
   const [target, setTarget] = useState(initial);
   const devices = useQuery({
@@ -42,6 +46,10 @@ export function FilamentAssignments({
       ),
     onSuccess: (state) => {
       presetsChanged(state);
+      trays.forEach((tray, i) => {
+        const preset = original.presets.find((p) => p.name === rows[i]?.name);
+        if (preset?.material === tray.type) rememberPreset(tray, preset.name);
+      });
       onClose();
     },
   });
@@ -53,13 +61,18 @@ export function FilamentAssignments({
       color: row.color,
     })) ??
     [];
-  function fromTray(s: Slot, i: number) {
-    const options = original.presets.filter((p) => p.material === s.type);
-    const preset =
-      options.find((p) => p.name === rows[i]?.name) ??
-      options.find((p) => p.label === 'Generic ' + s.type) ??
-      options[0];
-    return { name: preset?.name ?? '', color: s.color ?? rows[i]?.color ?? '#FFFFFF' };
+  /** Copies trays into the rows they are paired with. */
+  function copyTrays(copies: [Slot, number][]) {
+    const next = rows.slice();
+    let from = trays;
+    for (const [s, i] of copies) {
+      const tray = canvasTray(printer, s);
+      const preset = trayPreset(original.presets, s.type, rows[i]?.name, tray && rememberedPreset(tray));
+      next[i] = { name: preset?.name ?? '', color: s.color ?? rows[i]?.color ?? '#FFFFFF' };
+      from = touchRow(from, i, tray);
+    }
+    setRows(next);
+    setTrays(from);
   }
   const label = (index: number) => t('Filament %d', index + 1);
   return (
@@ -90,11 +103,7 @@ export function FilamentAssignments({
                 <button
                   key={s.slot}
                   disabled={target >= rows.length && rows.length >= 64}
-                  onClick={() => {
-                    const next = rows.slice();
-                    next[target] = fromTray(s, target);
-                    setRows(next);
-                  }}
+                  onClick={() => copyTrays([[s, target]])}
                 >
                   <span style={{ background: s.color }} /> {printer?.state.canvas ? 'Canvas' : 'AMS'}{' '}
                   {Math.floor(s.slot / 4) + 1} · {(s.slot % 4) + 1} {s.type}{' '}
@@ -119,11 +128,7 @@ export function FilamentAssignments({
               <button
                 className="preset-dialog-button"
                 disabled={!usable.length || usable.length > 64}
-                onClick={() => {
-                  const next = rows.slice();
-                  usable.forEach((s, i) => (next[i] = fromTray(s, i)));
-                  setRows(next);
-                }}
+                onClick={() => copyTrays(usable.map((s, i) => [s, i]))}
               >
                 {t('Sync all')}
               </button>
@@ -149,7 +154,10 @@ export function FilamentAssignments({
             <select
               aria-label={label(i)}
               value={row.name}
-              onChange={(e) => setRows(rows.map((r, j) => (i === j ? { ...row, name: e.target.value } : r)))}
+              onChange={(e) => {
+                setRows(rows.map((r, j) => (i === j ? { ...row, name: e.target.value } : r)));
+                setTrays(touchRow(trays, i));
+              }}
             >
               {!row.name && <option value="">{t('Choose a compatible preset')}</option>}
               {original.presets.map((p) => (

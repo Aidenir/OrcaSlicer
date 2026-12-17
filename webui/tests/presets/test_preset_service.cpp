@@ -14,6 +14,7 @@
 #include "libslic3r/Utils.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <nlohmann/json.hpp>
 
 #include <boost/filesystem/operations.hpp>
@@ -174,6 +175,47 @@ TEST_CASE("The config to slice with is made of the selected presets", "[PresetSe
     const DynamicPrintConfig config = service.full_config();
     CHECK(config.opt_string("printer_settings_id") == state["printer"]["selected"].get<std::string>());
     CHECK(config.opt_string("print_settings_id") == state["print"]["selected"].get<std::string>());
+}
+
+TEST_CASE("Flush volumes are calculated for the Centauri Carbon 2 only", "[PresetService]")
+{
+    DataDir             dir;
+    Web::PresetService service;
+    load(service);
+    std::string error;
+    auto must = [&](bool ok) {
+        INFO(error);
+        REQUIRE(ok);
+    };
+    must(service.set_filament_count(2, "#000000", error));
+    must(service.set_filament_count(3, "#F8F8F8", error)); // an off-white
+    auto matrix     = [&] { return service.full_config().option<ConfigOptionFloats>("flush_volumes_matrix")->values; };
+    auto multiplier = [&] { return service.full_config().option<ConfigOptionFloats>("flush_multiplier")->get_at(0); };
+    const auto black_to_white = 1 * 3 + 2, white_to_black = 2 * 3 + 1;
+
+    // Other printers keep what a project is created with.
+    CHECK_THAT(multiplier(), Catch::Matchers::WithinAbs(0.3, 1e-6));
+    CHECK_THAT(matrix()[black_to_white], Catch::Matchers::WithinAbs(280., 1e-6));
+    CHECK_THAT(matrix()[white_to_black], Catch::Matchers::WithinAbs(280., 1e-6));
+
+    // The Centauri Carbon 2 gets ElegooSlicer's multiplier and its fixed volumes for hard changes.
+    must(service.set_installed_variants("Elegoo", "Elegoo Centauri Carbon 2", {"0.4"}, error));
+    must(service.set_filament_count(2, "", error));
+    must(service.set_filament_count(3, "#F8F8F8", error));
+    must(service.set_filament_count(4, "#000000", error));
+    REQUIRE(matrix().size() == 16);
+    CHECK_THAT(multiplier(), Catch::Matchers::WithinAbs(1.0, 1e-6));
+    const double black_to_white_of_4 = matrix()[3 * 4 + 2];
+    CHECK_THAT(black_to_white_of_4, Catch::Matchers::WithinAbs(900., 1e-6));
+    CHECK(matrix()[2 * 4 + 3] < 900.);
+
+    Web::PresetService restarted;
+    load(restarted);
+    CHECK(restarted.full_config().option<ConfigOptionFloats>("flush_volumes_matrix")->values == matrix());
+
+    must(service.select("printer", "MyKlipper 0.4 nozzle", 0, error));
+    CHECK_THAT(multiplier(), Catch::Matchers::WithinAbs(0.3, 1e-6));
+    CHECK_THAT(matrix()[3 * 4 + 2], Catch::Matchers::WithinAbs(280., 1e-6));
 }
 
 TEST_CASE("The printer card shows the printer's model, picture and variants", "[PresetService]")
