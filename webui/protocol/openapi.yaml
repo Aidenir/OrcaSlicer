@@ -90,6 +90,7 @@ paths:
                         id: {type: string}
                         name: {type: string}
                         size: {type: integer}
+                        preview: {type: string, format: uri, description: Public file or profile thumbnail}
                   state: {type: string, enum: [connected, email, totp]}
                   session: {type: string}
             application/octet-stream:

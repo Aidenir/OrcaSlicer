@@ -111,6 +111,10 @@ dialog.model-link {
   padding: 0;
   min-width: 0;
 }
+.link-files .link-source-help {
+  grid-column: 1 / -1;
+  white-space: normal;
+}
 .link-file small {
   display: block;
   margin-top: 4px;

@@ -282,12 +282,25 @@ HttpResponse models(
 {
     std::string title, url, access;
     json files = json::array();
-    auto add   = [&](const std::string& file, std::string name, const json& size) {
+    // Listings expose public thumbnails even when obtaining a model requires sign-in.
+    // Send only provider CDN paths, never signed URLs or arbitrary user-supplied hosts.
+    auto image = [](const json& entry, const char* field, const std::string& prefix) -> std::string {
+        if (!entry.contains(field) || !entry[field].is_string())
+            return {};
+        const auto& value = entry[field].get_ref<const std::string&>();
+        if (value.size() > 2048 || value.rfind(prefix, 0) != 0 || value.find_first_of("?#\\\r\n") != std::string::npos ||
+            value.find("..") != std::string::npos)
+            return {};
+        return value;
+    };
+    auto add = [&](const std::string& file, std::string name, const json& size, const std::string& preview) {
         if (!digits(file) || name.empty() || name.size() > 512 || name.find_first_of("/\\\r\n") != std::string::npos)
             return false;
         json item{{"id", file}, {"name", name}};
         if (size.is_number_unsigned())
             item["size"] = size;
+        if (!preview.empty())
+            item["preview"] = preview;
         files.push_back(item);
         return file == selected;
     };
@@ -295,10 +308,13 @@ HttpResponse models(
         auto graphql = [&](const std::string& query, const json& variables) {
             return json::parse(fetch(printables, token, {{"query", query}, {"variables", variables}}, false)).at("data").get<json>();
         };
-        auto model = graphql("query Model($id: ID!) { print(id:$id) { name stls { id name fileSize } } }", {{"id", id}}).at("print");
+        auto model = graphql("query Model($id: ID!) { print(id:$id) { name stls { id name fileSize filePreviewPath } } }", {{"id", id}}).at("print");
         title      = model.at("name");
         for (const auto& entry : model.at("stls")) {
-            if (add(identifier(entry, "id"), entry.at("name"), entry.at("fileSize"))) {
+            auto preview = image(entry, "filePreviewPath", "media/prints/");
+            if (!preview.empty())
+                preview = "https://media.printables.com/" + preview;
+            if (add(identifier(entry, "id"), entry.at("name"), entry.at("fileSize"), preview)) {
                 auto link = graphql("mutation File($id:ID!,$print:ID!){getDownloadLink(id:$id, printId:$print, "
                                     "fileType:stl,source:model_detail){ok output{link}}}",
                                     {{"id", selected}, {"print", id}});
@@ -313,7 +329,14 @@ HttpResponse models(
             const auto instance = identifier(entry, "id");
             std::string name    = entry.value("title", "");
             std::replace_if(name.begin(), name.end(), [](char c) { return c == '/' || c == '\\'; }, '-');
-            if (add(instance, name + " (" + instance + ").3mf", nullptr)) {
+            const std::string cdn = "https://makerworld.bblmw.com/makerworld/";
+            std::string preview;
+            const json::json_pointer thumbnail("/extention/modelInfo/plates/0/thumbnail");
+            if (entry.contains(thumbnail))
+                preview = image(entry.at(thumbnail), "url", cdn);
+            if (preview.empty())
+                preview = image(entry, "cover", cdn);
+            if (add(instance, name + " (" + instance + ").3mf", nullptr, preview)) {
                 const auto profile = identifier(entry, "profileId");
                 const auto mid     = model.at("modelId").get<std::string>();
                 if (!digits(profile) || mid.empty() ||
@@ -331,7 +354,8 @@ HttpResponse models(
             throw Denied{};
         title = "Thingiverse " + id;
         for (const auto& entry : list) {
-            if (add(identifier(entry, "id"), entry.at("name"), entry.value("size", json(nullptr)))) {
+            const auto preview = image(entry, "thumbnail", "https://cdn.thingiverse.com/");
+            if (add(identifier(entry, "id"), entry.at("name"), entry.value("size", json(nullptr)), preview)) {
                 url = entry.value("download_url", "");
                 if (url.empty())
                     url = entry.value("public_url", "");

@@ -3987,6 +3987,40 @@ test('model link paste downloads only checked files into one new project', async
   expect(server.imported).toEqual([]);
 });
 
+test('model link shows public plate images without downloading protected profiles', async ({ page }) => {
+  await fakeServer(page);
+  const actions: string[] = [];
+  const files = ['4373116', '4380864'].map((id) => ({
+    id,
+    name: id + '.3mf',
+    preview: 'https://makerworld.bblmw.com/makerworld/' + id + '.png',
+  }));
+  await page.route('**/api/v1/model-links', (r) => {
+    actions.push(r.request().postDataJSON().action);
+    return r.fulfill({ json: { files } });
+  });
+  await page.route('https://makerworld.bblmw.com/**', (r) => {
+    expect(r.request().headers().referer).toBeUndefined();
+    return r.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+X2NDWQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    });
+  });
+  await page.goto('/project');
+  await page.getByRole('button', { name: 'Import from link' }).click();
+  const dialog = page.locator('dialog.model-link');
+  await dialog.getByRole('textbox').fill('https://makerworld.com/en/models/3794082-train#profileId-4373116');
+  await expect(dialog.locator('.link-preview img')).toHaveCount(2);
+  await dialog.locator('.link-preview').last().click();
+  await expect(dialog.locator('.link-preview').last()).toHaveAttribute('aria-expanded', 'true');
+  await expect(dialog.getByLabel('4373116.3mf')).toBeChecked();
+  await expect(dialog.getByLabel('4380864.3mf')).not.toBeChecked();
+  expect(actions).toEqual(['list']);
+});
+
 test('model link preview enlarges independently of selection and reuses the download', async ({ page }) => {
   await fakeServer(page);
   await page.setViewportSize({ width: 390, height: 844 });
