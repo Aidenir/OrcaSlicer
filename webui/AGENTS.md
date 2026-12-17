@@ -27,6 +27,19 @@ test and check a change.
 - `.github/workflows/webui-deps.yml` publishes the prebuilt Linux dependencies as the pre-release
   `webui-deps-linux-<hash>`, once per version of `deps/`.
 
+## Delivering a Web UI change
+
+- After local verification, commit the work, push to `origin/webui/main` and confirm the remote
+  revision. For changes to the running application, redeploy all live instances of this Web UI.
+  Check the existing deployment and its launch settings, including the `orca-web` container when present.
+- Build the Release server and production client from the pushed revision. Smoke-test the candidate
+  with isolated data. Preserve the previous image, network, ports, flags, volumes and credentials.
+- Check for running jobs and unsaved projects before restarting. Back up persistent data and
+  record open workspaces and sliced plates. Keep printer controls idle during verification.
+- Check health, the served client and the changed behavior through each live endpoint. Verify
+  saved workspaces and restore any lost slice previews when possible. Leave first-run password
+  setup to the owner. Roll back a failed deployment and report what happened.
+
 ## Server (C++)
 
 ```bash

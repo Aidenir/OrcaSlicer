@@ -2,6 +2,18 @@
 
 OrcaSlicer — open-source C++17 3D slicer. wxWidgets GUI, CMake build system.
 
+## Finishing work
+
+After implementing a change, build and test it locally, review the diff, then commit and push
+the completed work to its tracking branch. Include only files belonging to the task. Reconcile
+remote changes before pushing and keep unrelated local edits intact.
+
+Redeploy every live instance of the affected application from the pushed revision. Preserve
+configuration and persistent data, keep a rollback option and verify the running version and
+changed behavior. Follow [webui/AGENTS.md](webui/AGENTS.md) for the Web UI. Report the commit,
+push and deployment results, including any blockers. Follow explicit user instructions to skip
+or defer any of these steps.
+
 ## Build Commands
 
 Build the Release configuration unless asked otherwise.
