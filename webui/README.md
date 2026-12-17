@@ -70,6 +70,12 @@ HttpOnly, SameSite=Strict and marked Secure over HTTPS.
 
 ### With Docker
 
+From the repository root, run `docker compose -f webui/docker/compose.yaml up -d --build`.
+Open <http://localhost:8080> and set your password. Set `ORCA_PORT` to choose another
+local port. To use a prebuilt image, set `ORCA_IMAGE` and replace `--build` with
+`--no-build`. Compose keeps projects, settings and credentials in the project's
+`data` volume across restarts. Keep this volume when replacing the container.
+
 To build the image from this source tree, from the repository's root:
 
 ```bash

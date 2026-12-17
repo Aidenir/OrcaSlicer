@@ -1,0 +1,15 @@
+services:
+  orca:
+    image: ${ORCA_IMAGE:-orca-web:local}
+    build:
+      context: ../..
+      dockerfile: webui/docker/Dockerfile.build
+    ports:
+      - "127.0.0.1:${ORCA_PORT:-8080}:8080"
+    volumes:
+      - data:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  data:

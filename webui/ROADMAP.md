@@ -240,7 +240,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | **M1-3** | ✅ Done. All ten 2.6.0-dev CLI comparisons match executable G-code, time and filament. Packaging differences remain under M5-5. | Slicing service: per-plate `Print` (FFF), background job on TBB with cancel, progress → WS, `validate()` warnings, G-code export incl. `GCodeProcessor` post-processing. Port the export/post-process steps of `BackgroundSlicingProcess` (bucket B). | **Golden test**: server G-code == CLI G-code for 10 fixture projects. |
 | **M1-4** | ✅ Done. Job list refresh preserves concurrent progress events. | WebSocket event bus + job registry (progress, cancel, errors). | Client can watch and cancel a slice. |
 | **M1-5** | ✅ Done | Client: minimal shell — top bar, sidebar with three preset combos, file drop, "Slice plate", progress bar, download G-code. | End-to-end Playwright test. |
-| **M1-6** | 🟡 Partial. Docker image and run instructions available. Add a Compose example. | Docker image (multi-stage) + `docker compose` example with a volume for the datadir. | `docker run` → working UI on `:8080`. |
+| **M1-6** | ✅ Done. [Compose](docker/compose.yaml) builds the multi-stage image, binds to localhost and persists /data in a named volume. | Docker image (multi-stage) + `docker compose` example with a volume for the datadir. | `docker run` → working UI on `:8080`. |
 
 ### M2 — Prepare view parity (depends on M1)
 
