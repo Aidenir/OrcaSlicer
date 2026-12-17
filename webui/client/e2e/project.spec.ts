@@ -2964,9 +2964,17 @@ test('desktop geometry tools expose assembly and height map controls', async ({ 
   await expect(panel.getByRole('button', { name: 'Apply' })).toBeEnabled();
   await expect(panel.getByText('Preview ready')).toBeVisible();
   expect(server.ops).toHaveLength(0);
+  await panel.getByRole('button', { name: 'Add layer' }).click();
+  await panel
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'second.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await panel.getByLabel('Depth (mm)').fill('0.4');
+  await panel.getByLabel('Texture layer').selectOption('0');
+  await expect(panel.getByLabel('Depth (mm)')).toHaveValue('1');
   await page.screenshot({ path: 'test-results/texture.png' });
   await panel.getByRole('button', { name: 'Apply' }).click();
   await expect.poll(() => server.ops.at(-1)?.action).toBe('displace');
+  expect(server.ops.at(-1)?.textures).toMatchObject([{ depth: 1 }, { depth: 0.4 }]);
 });
 
 test('Centauri Canvas and storage use the selected printer', async ({ page }) => {

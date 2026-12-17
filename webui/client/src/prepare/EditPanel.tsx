@@ -115,14 +115,31 @@ function Workspace({
   const [target, setTarget] = useState(4);
   const [side, setSide] = useState<-1 | 0 | 1>(1);
   const [gap, setGap] = useState(0);
-  const [rotation, setRotation] = useState(0);
   const [resolution, setResolution] = useState(0.5);
-  const [texture, setTexture] = useState<{
-    width: number;
-    height: number;
-    pixels: number[];
-    preview: string;
-  }>();
+  type Raster = { width: number; height: number; pixels: number[]; preview: string };
+  const emptyLayer = {
+    image: undefined as Raster | undefined,
+    depth: 1,
+    size: 6,
+    rotation: 0,
+    invert: false,
+    visible: true,
+  };
+  const [stack, setStack] = useState([emptyLayer]);
+  const [activeLayer, selectLayer] = useState(0);
+  const layer = stack[activeLayer]!;
+  const texture = layer.image;
+  const updateLayer = (patch: Partial<typeof layer>) =>
+    setStack((old) => old.map((v, i) => (i === activeLayer ? { ...v, ...patch } : v)));
+  const textures = useMemo(
+    () =>
+      stack.flatMap(({ image, visible, ...settings }) =>
+        visible && image
+          ? [{ width: image.width, height: image.height, pixels: image.pixels, ...settings }]
+          : [],
+      ),
+    [stack],
+  );
   const [reading, setReading] = useState(false);
   const [other, setOther] = useState(volume === 0 ? 1 : 0);
   const options = model.volumes
@@ -262,7 +279,7 @@ function Workspace({
   const [previewStatus, setPreviewStatus] = useState('');
   useEffect(() => {
     if (tool !== 'Texture' || !scene || !project) return;
-    if (!texture || !live) {
+    if (!textures.length || !live) {
       scene.texture();
       return;
     }
@@ -282,13 +299,7 @@ function Workspace({
               object: index,
               volume,
               revision,
-              width: texture.width,
-              height: texture.height,
-              pixels: texture.pixels,
-              size,
-              depth: relief,
-              rotation,
-              invert: engrave,
+              textures,
               resolution,
             }),
           },
@@ -310,21 +321,7 @@ function Workspace({
       clearTimeout(timer);
       abort.abort();
     };
-  }, [
-    tool,
-    scene,
-    project,
-    texture,
-    live,
-    index,
-    volume,
-    revision,
-    size,
-    relief,
-    rotation,
-    engrave,
-    resolution,
-  ]);
+  }, [tool, scene, project, textures, live, index, volume, revision, resolution]);
   const field = (
     label: string,
     value: number,
@@ -696,22 +693,48 @@ function Workspace({
       break;
     }
     case 'Texture':
-      valid = !!texture && !reading;
-      edit = {
-        ...base,
-        action: 'displace',
-        width: texture?.width,
-        height: texture?.height,
-        pixels: texture?.pixels,
-        size,
-        depth: relief,
-        rotation,
-        invert: engrave,
-        resolution,
-      };
+      valid = textures.length > 0 && !reading && stack.every((v) => !v.visible || v.image);
+      edit = { ...base, action: 'displace', textures, resolution };
       panel = (
         <>
-          <p>{t('Apply a repeating height map to the entire part. Brighter pixels raise the surface.')}</p>
+          <p>
+            {t('Visible height maps add together over the entire part. Brighter pixels raise the surface.')}
+          </p>
+          <label>
+            {t('Texture layer')}
+            <select
+              disabled={reading}
+              value={activeLayer}
+              onChange={(e) => selectLayer(Number(e.target.value))}
+            >
+              {stack.map((v, i) => (
+                <option key={i} value={i}>
+                  {t('Layer %d', i + 1)}
+                  {v.visible ? '' : ' — ' + t('Hidden')}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!reading &&
+            stack.length < 8 &&
+            reset('Add layer', () => {
+              selectLayer(stack.length);
+              setStack([...stack, emptyLayer]);
+            })}
+          {!reading &&
+            stack.length > 1 &&
+            reset('Remove layer', () => {
+              setStack(stack.filter((_, i) => i !== activeLayer));
+              selectLayer(Math.max(0, activeLayer - 1));
+            })}
+          <label>
+            {t('Visible')}
+            <input
+              type="checkbox"
+              checked={layer.visible}
+              onChange={(e) => updateLayer({ visible: e.target.checked })}
+            />
+          </label>
           <label>
             {t('Height map')}
             <input
@@ -722,7 +745,7 @@ function Workspace({
                 const file = event.target.files?.[0];
                 if (!file) return;
                 setReading(true);
-                setTexture(undefined);
+                event.target.value = '';
                 setFailure('');
                 try {
                   const image = await createImageBitmap(file);
@@ -745,7 +768,7 @@ function Workspace({
                       rgba.data[i] = rgba.data[i + 1] = rgba.data[i + 2] = value;
                     }
                     context.putImageData(rgba, 0, 0);
-                    setTexture({ width, height, pixels, preview: canvas.toDataURL() });
+                    updateLayer({ image: { width, height, pixels, preview: canvas.toDataURL() } });
                   } finally {
                     image.close();
                   }
@@ -760,23 +783,27 @@ function Workspace({
           {texture && (
             <img
               src={texture.preview}
-              style={{ maxHeight: 100, maxWidth: '100%', filter: engrave ? 'invert(1)' : undefined }}
+              style={{ maxHeight: 100, maxWidth: '100%', filter: layer.invert ? 'invert(1)' : undefined }}
               alt={t('Height map')}
             />
           )}
-          {field('Depth (mm)', relief, setRelief, 0.01, 5, 0.01)}
-          {field('Tile size (mm)', size, setSize, 0.5, 500)}
-          {field('Rotation (°)', rotation, setRotation, -360, 360, 1)}
+          {field('Depth (mm)', layer.depth, (depth) => updateLayer({ depth }), 0.01, 5, 0.01)}
+          {field('Tile size (mm)', layer.size, (size) => updateLayer({ size }), 0.5, 500)}
+          {field('Rotation (°)', layer.rotation, (rotation) => updateLayer({ rotation }), -360, 360, 1)}
           {field('Refinement (mm)', resolution, setResolution, 0.1, 5)}
           <label>
             {t('Invert')}
-            <input type="checkbox" checked={engrave} onChange={(e) => setEngrave(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={layer.invert}
+              onChange={(e) => updateLayer({ invert: e.target.checked })}
+            />
           </label>
           <label>
             {t('Live preview')}
             <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
           </label>
-          {texture && live && previewStatus && <p role="status">{t(previewStatus)}</p>}
+          {textures.length > 0 && live && previewStatus && <p role="status">{t(previewStatus)}</p>}
           <p>{t('Apply bakes the texture into the mesh. Undo restores the original part.')}</p>
         </>
       );

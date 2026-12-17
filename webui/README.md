@@ -419,7 +419,9 @@ browser tab. **File → Import ZIP Archive** accepts up to 100 meshes and 256 MB
 data. **Help → Troubleshoot Center** shows diagnostics.
 
 Use Y for Assembly to align two parts of one object by their bounding boxes.
-Texture displacement applies one height map to a whole part and bakes the result into
+Texture displacement adds up to eight height maps across a part. Select **Add layer**,
+load an image and set its depth, size, rotation and inversion. Switch layers to edit,
+hide or remove them before applying. **Apply** bakes the visible layers into
 its mesh. Undo restores the previous geometry.
 
 ### Edit plates in Preview

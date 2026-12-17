@@ -211,7 +211,16 @@ class SlicedArchive(unittest.TestCase):
             self.api(project + "/ops", dict(texture, width=600))
         preview = self.api(project + "/texture-preview", dict(texture, revision=scene["revision"]))
         self.assertEqual(self.api(project)["revision"], scene["revision"])
-        baked = self.api(project + "/ops", texture)
+        stack = dict(op, action="displace", resolution=1, textures=[texture, dict(texture, rotation=90, depth=.1)])
+        for invalid in [[], [texture] * 9, [texture, dict(texture, pixels=[])]]:
+            with self.assertRaises(HTTPError):
+                self.api(project + "/ops", dict(stack, textures=invalid))
+        layered = self.api(project + "/texture-preview", dict(stack, revision=scene["revision"]))
+        self.assertNotEqual(layered, preview)
+        self.assertNotEqual(layered, self.api(project + "/texture-preview",
+                            dict(stack, textures=stack["textures"][1:], revision=scene["revision"])))
+        preview = layered
+        baked = self.api(project + "/ops", stack)
         self.assertEqual(preview, self.api("blobs/" + baked["objects"][0]["volumes"][0]["mesh"]))
         with self.assertRaises(HTTPError):
             self.api(project + "/texture-preview", dict(texture, revision=scene["revision"]))

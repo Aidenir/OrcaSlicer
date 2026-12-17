@@ -333,7 +333,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | **M8-6** | ✅ Done | Brim ears, variable layer height, support/seam previews | libslic3r |
 | **M8-7** | ✅ Done. Flow, pressure advance, temperature and retraction. | Calibration menus (flow, PA, temp towers…) | port of `CalibUtils` generation (bucket B) |
 | **M8-8** | ✅ Done. Align bounding boxes or mate two picked contacts with opposing face normals and an optional gap. | Assembly | AdvancedEdit |
-| **M8-9** | 🟡 Partial. Live displacement preview matches the applied mesh. Undo and slicing verified. Independent layer editing remains. | Texture displacement | TextureDisplacement |
+| **M8-9** | ✅ Done. Edit up to eight independent additive height maps before baking. Verified layer switching in Chromium, preview and applied mesh equivalence, undo and slicing in Release. | Texture displacement | TextureDisplacement |
 
 ### Desktop parity review
 

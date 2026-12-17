@@ -174,12 +174,9 @@ void replace_mesh(ModelObject& obj, ModelVolume& part, TriangleMesh mesh)
     obj.ensure_on_bed();
 }
 
-// Use the desktop displacement pipeline with one triplanar layer. The browser
-// supplies a bounded grayscale raster, never a path for the server to open.
-void displace(ModelObject& obj, ModelVolume& part, const json& args)
+// The browser supplies a bounded grayscale raster, never a path for the server to open.
+TextureDisplacementLayer texture_layer(const json& args, int slot)
 {
-    require(!part.emboss_shape && part.texture_displacement_layers.empty() && !part.has_texture_uv(),
-            "Choose a plain part without existing texture layers or UVs.");
     const auto& pixels = args.at("pixels");
     const int width = index_of(args.at("width"), 513);
     const int height = index_of(args.at("height"), 513);
@@ -194,12 +191,29 @@ void displace(ModelObject& obj, ModelVolume& part, const json& args)
     require(png && bytes, "Cannot encode the texture.");
     const auto* data = static_cast<unsigned char*>(png.get());
     TextureDisplacementLayer layer;
-    layer.slot = 0;
+    layer.slot = slot;
     layer.image_data = std::make_shared<std::vector<unsigned char>>(data, data + bytes);
     layer.depth_mm = float(number(args.at("depth"), 0.01, 5));
     layer.tiling_scale = float(number(args.at("size"), 0.5, 500));
     layer.rotation_deg = float(number(args.at("rotation"), -360, 360));
     layer.invert = args.value("invert", false);
+    return layer;
+}
+
+void displace(ModelObject& obj, ModelVolume& part, const json& args)
+{
+    require(!part.emboss_shape && part.texture_displacement_layers.empty() && !part.has_texture_uv(),
+            "Choose a plain part without existing texture layers or UVs.");
+    std::vector<TextureDisplacementLayer> layers;
+    if (args.contains("textures")) {
+        const auto& stack = args.at("textures");
+        require(stack.is_array() && !stack.empty() && stack.size() <= TEXTURE_DISPLACEMENT_MAX_LAYERS,
+                "Choose one to eight texture layers.");
+        for (const auto& entry : stack)
+            layers.push_back(texture_layer(entry, int(layers.size())));
+    } else {
+        layers.push_back(texture_layer(args, 0));
+    }
     const auto& mesh = part.mesh();
     const Transform3d world = obj.instances.front()->get_matrix() * part.get_matrix();
     const auto span = mesh.transformed_bounding_box(world).size().eval();
@@ -209,10 +223,12 @@ void displace(ModelObject& obj, ModelVolume& part, const json& args)
         selector.set_facet(int(f), EnforcerBlockerType::ENFORCER);
     TextureDisplacementFacetsData facets{};
     facets[0] = selector.serialize();
+    for (size_t i = 1; i < layers.size(); ++i)
+        facets[i] = facets[0];
     TextureDisplacementOptions options;
     options.v2_max_triangles_k = 300;
     options.v2_refine_mm = float(std::max(span.maxCoeff() / 160., number(args.at("resolution"), 0.1, 5)));
-    auto baked = build_texture_displacement(mesh.its, {layer}, facets, options, {}, nullptr, world);
+    auto baked = build_texture_displacement(mesh.its, layers, facets, options, {}, nullptr, world);
     replace_mesh(obj, part, TriangleMesh(std::move(baked)));
 }
 
