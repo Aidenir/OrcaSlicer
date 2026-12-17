@@ -2614,6 +2614,59 @@ test('Centauri Carbon 2 starts directly with the reviewed Canvas assignments', a
     ]);
 });
 
+for (const [bed_type, build] of [
+  ['textured_plate', 'A'],
+  ['hot_plate', 'B'],
+] as const) {
+  test(`Centauri Carbon 2 send window preselects build plate ${build} for a ${bed_type} slice`, async ({
+    page,
+  }) => {
+    const server = await fakeServer(page);
+    server.project.objects.push(object('cube.stl', 125, 125, 0));
+    server.finishSlice();
+    const model_id = 'elegoo-elegoo-centauri-carbon-2';
+    const plan = {
+      plate: 0,
+      printer: 'Elegoo Centauri Carbon 2 0.4 nozzle',
+      model_id,
+      revision: 1,
+      items: [
+        {
+          plate: 0,
+          name: 'cube.gcode',
+          time: 120,
+          bed_type,
+          slice_id: 'first',
+          materials: [{ filament: 0, type: 'PLA', color: '#118855' }],
+          nozzle_diameters: [0.4],
+        },
+      ],
+    };
+    const device = {
+      id: 'cc2',
+      name: 'Workshop',
+      model_id,
+      revision: 1,
+      simulated: false,
+      transport: 'centauri',
+      can_submit: true,
+      state: {
+        connection: 'online',
+        gcode_state: 'IDLE',
+        canvas: [{ unit: 0, tray: 1, type: 'PLA', color: '#118855', loaded: true }],
+      },
+    };
+    await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [device] }));
+    await page.route('**/api/v1/projects/1/print-plan', (r) => r.fulfill({ json: plan }));
+    await page.goto('/');
+    const group = page.getByRole('group', { name: 'Print plate' });
+    await group.getByRole('button', { name: 'Options' }).click();
+    await page.getByRole('menuitemradio', { name: 'Print plate', exact: true }).click();
+    await group.getByRole('button', { name: 'Print plate', exact: true }).click();
+    await expect(page.getByRole('dialog').getByLabel('Build plate')).toHaveValue(build);
+  });
+}
+
 test('translated tabs fit beside print actions and adapt to mobile widths', async ({ page }) => {
   await fakeServer(page);
   await page.addInitScript(() => localStorage.setItem('orca.language', 'de'));
