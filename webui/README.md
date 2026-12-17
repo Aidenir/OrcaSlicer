@@ -901,3 +901,28 @@ for example `[{"name":"Workshop","origin":"http://printer.home.arpa:8081"}]`.
 Use a distinct hostname for each proxy, separate from Orca. Supply an origin
 without a path, trailing slash or credentials. This public file must contain no
 secrets. Reload **Device** and select an entry under **Printer interfaces**.
+
+### Python plugin pages
+
+On Unix, run the optional worker with Python 3.12 and explicitly named, trusted
+files. For example, from the repository root in a private runtime directory setup,
+
+```bash
+socket_dir=$(mktemp -d)
+echo "$socket_dir/pages.sock"
+python3 -I webui/plugins/pages.py "$socket_dir/pages.sock" webui/plugins/filament_length.py
+```
+
+Pass the printed absolute path to `orca-server --pages-socket PATH` under the same
+account. For containers, share just the private socket directory. Use **OrcaSlicer →
+Plugin pages** to open the calculator. Omit the flag to disable access. Restart the
+worker with a fresh socket directory after changing the plugin list.
+
+Only self-contained Pages plugins with a PEP 723 manifest, one package and unique
+page names are supported. Each page supplies `get_ui()` and handles messages with
+`on_message(data)` and synchronous `self.post_message(value)`. HTML runs in an
+opaque iframe with inline resources and the `window.orca` message bridge.
+The worker shares plugin state across users. It runs Python with its account's
+permissions and has no desktop audit hook or host API. Run under a restricted
+account with no printer secrets. Never load untrusted files. Browser users cannot
+supply paths or upload code.

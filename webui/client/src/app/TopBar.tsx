@@ -1,3 +1,4 @@
+import { PluginPages } from './PluginPages';
 import { PasswordDialog } from './Access';
 import { Diagnostics } from './Diagnostics';
 import { usePrepareSelection } from '../prepare/selection';
@@ -50,6 +51,7 @@ function AppMenu() {
   const selected = usePrepareSelection((s) => s.objects);
   const [presets, setPresets] = useState<'import' | 'export'>();
 
+  const [pages, setPages] = useState(false);
   const [password, setPassword] = useState(false);
   const [diagnostics, setDiagnostics] = useState(false);
   const open = useRef<HTMLInputElement>(null);
@@ -104,6 +106,7 @@ function AppMenu() {
       {presets && (
         <PresetArchiveDialog exporting={presets === 'export'} onClose={() => setPresets(undefined)} />
       )}
+      {pages && <PluginPages close={() => setPages(false)} />}
       {password && <PasswordDialog onClose={() => setPassword(false)} />}
       {diagnostics && <Diagnostics onClose={() => setDiagnostics(false)} />}
       <input
@@ -215,6 +218,10 @@ function AppMenu() {
                 checked: current === tab,
                 onSelect: () => navigate(tab),
               })),
+            },
+            {
+              label: t('Plugin pages'),
+              onSelect: () => setPages(true),
             },
             {
               label: t('Password'),

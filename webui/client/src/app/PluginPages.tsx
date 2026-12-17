@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api, unwrap } from '../api/client';
+import { useT } from '../i18n/store';
+import { WindowTitle } from '../ui/WindowTitle';
+
+const bridge = `<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<style>body {color-scheme:light dark; font: 16px system-ui; color:CanvasText; background:Canvas}</style>
+<script>
+const handlers = [];
+window.orca = {
+  onMessage: fn => handlers.push(fn),
+  postMessage: data => parent.postMessage({data}, '*')
+};
+addEventListener('message', event => {
+  if (event.source === parent) handlers.forEach(fn => fn(event.data));
+});
+</script>`;
+
+function Page({ name, html }: { name: string; html: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [failed, fail] = useState(false);
+  const { t } = useT();
+  useEffect(() => {
+    const source = frame.current!.contentWindow;
+    const controller = new AbortController();
+    const listener = async (event: MessageEvent) => {
+      if (
+        !source ||
+        event.source !== source ||
+        event.origin !== 'null' ||
+        !event.data ||
+        !Object.hasOwn(event.data, 'data')
+      )
+        return;
+      try {
+        const messages = await unwrap(
+          api.POST('/api/v1/pages', { body: { name, data: event.data.data }, signal: controller.signal }),
+        );
+        if (!controller.signal.aborted) {
+          fail(false);
+          for (const data of messages) source.postMessage(data, '*');
+        }
+      } catch {
+        if (!controller.signal.aborted) fail(true);
+      }
+    };
+    window.addEventListener('message', listener);
+    return () => {
+      controller.abort();
+      window.removeEventListener('message', listener);
+    };
+  }, [name]);
+  return (
+    <>
+      {failed && <p role="alert">{t('Plugin message failed.')}</p>}
+      <iframe
+        ref={frame}
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        title={name}
+        srcDoc={bridge + html}
+        style={{ flex: 1, border: 0, width: '100%' }}
+      />
+    </>
+  );
+}
+
+export function PluginPages({ close }: { close: () => void }) {
+  const { t } = useT();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  const [index, select] = useState(0);
+  const query = useQuery({
+    queryKey: ['plugin-pages'],
+    queryFn: () => unwrap(api.GET('/api/v1/pages')),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const title = t('Plugin pages');
+  const page = query.data?.[index];
+  return (
+    <dialog ref={dialog} className="printer-dialog" onClose={close} aria-label={title}>
+      <WindowTitle title={title} onClose={close} />
+      {query.isPending ? (
+        <p>{t('Loading')}…</p>
+      ) : query.isError ? (
+        <p role="alert">{t('Page worker unavailable.')}</p>
+      ) : page ? (
+        <>
+          <select
+            aria-label={t('Page')}
+            value={index}
+            onChange={(event) => select(Number(event.target.value))}
+          >
+            {query.data.map((p, i) => (
+              <option key={p.name} value={i}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <Page key={page.name} {...page} />
+        </>
+      ) : (
+        <p>{t('No plugin pages are installed on this server.')}</p>
+      )}
+    </dialog>
+  );
+}

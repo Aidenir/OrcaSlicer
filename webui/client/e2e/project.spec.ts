@@ -3646,3 +3646,28 @@ test('printer interfaces open only on distinct proxy hosts', async ({ page }) =>
   await page.keyboard.press('Escape');
   await expect(page.locator('.printer-window')).toHaveCount(0);
 });
+
+test('plugin pages exchange JSON in an opaque sandbox', async ({ page }) => {
+  await fakeServer(page);
+  await page.route('**/api/v1/pages', (r) => {
+    if (r.request().method() === 'POST') {
+      expect(r.request().postDataJSON()).toEqual({ name: 'Demo', data: { n: 2 } });
+      return r.fulfill({ json: [4] });
+    }
+    return r.fulfill({
+      json: [
+        {
+          name: 'Demo',
+          html: '<button onclick="orca.postMessage({n:2})">Double</button><output></output><script>orca.onMessage(v=>document.querySelector("output").textContent=v)</script>',
+        },
+      ],
+    });
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Plugin pages' }).click();
+  const frame = page.frameLocator('iframe[title=Demo]');
+  await frame.getByText('Double').click();
+  await expect(frame.locator('output')).toHaveText('4');
+  expect(await frame.locator('body').evaluate(() => window.origin)).toBe('null');
+});

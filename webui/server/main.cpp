@@ -22,6 +22,7 @@
 #include "slicing/SliceService.hpp"
 #include "services/ElegooCloud.hpp"
 #include "services/HealthService.hpp"
+#include "services/Pages.hpp"
 #include "services/SchemaService.hpp"
 
 #include "libslic3r/Utils.hpp"
@@ -117,6 +118,7 @@ int main(int argc, char** argv)
             "Address and port to listen on. Use 0.0.0.0:8080 to accept other machines; "
             "complete password setup on a trusted network.")
         ("datadir", po::value<std::string>(), "User data directory: presets, projects, settings. Default: the per-user config directory's OrcaSlicer-web.")
+        ("pages-socket", po::value<std::string>()->default_value(""), "Private Unix socket of a trusted Python Pages worker.")
         ("bambu-controls", "Enable physical controls, camera and print submission for managed printers on a trusted network.")
         ("bambu-printers", "Allow trusted web clients to manage read-only Bambu LAN monitors and install the optional network plugin.")
         ("bambu-monitor", po::value<std::string>(), "Read-only LAN status from a private Bambu configuration file.")
@@ -247,6 +249,7 @@ int main(int argc, char** argv)
     http.auth_file = data / "web-password";
     Web::HttpServer server(http);
     printers.add_routes(server);
+    Web::register_pages(server, args["pages-socket"].as<std::string>());
     if (args.count("bambu-printers") || args.count("bambu-controls"))
         Web::register_elegoo_cloud(server, jobs, data, {}, args.count("bambu-controls") ? Web::elegoo_live(slicing, presets) : Web::ElegooLive{});
     if (args.count("bambu-controls"))

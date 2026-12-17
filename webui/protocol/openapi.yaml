@@ -9,6 +9,42 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/pages:
+    get:
+      operationId: listPages
+      responses:
+        "200":
+          description: Operator-installed Python pages, empty when disabled
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [name, html]
+                  properties:
+                    name: {type: string}
+                    html: {type: string}
+    post:
+      operationId: messagePage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, data]
+              properties:
+                name: {type: string}
+                data: {}
+      responses:
+        "200":
+          description: JSON messages from the page handler
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {}
   /api/v1/auth:
     get:
       operationId: getAccess
