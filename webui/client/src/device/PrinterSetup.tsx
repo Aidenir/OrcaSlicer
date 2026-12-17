@@ -22,6 +22,7 @@ export function PrinterSetup({
   const { t } = useT();
   const picker = useRef<HTMLDetailsElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [editing, setEditing] = useState<{ id: string; name?: string }>();
   const [open, setOpen] = useState(false);
   const [transport, setTransport] = useState<'direct' | 'plugin' | 'centauri' | 'moonraker' | 'cloud'>(
     'direct',
@@ -103,8 +104,9 @@ export function PrinterSetup({
       const { id } = await unwrap(
         api.POST('/api/v1/bambu/printers', {
           body: physical
-            ? { physical }
+            ? { physical, replace: editing?.id }
             : {
+                replace: editing?.id,
                 name: value('name'),
                 model_id: value('model'),
                 ip: value('ip'),
@@ -127,6 +129,8 @@ export function PrinterSetup({
         setError(
           t('Could not reach the printer. Check the IP address and access code, and that LAN mode is on.'),
         );
+      else if (editing && e instanceof ApiError && e.code === 'invalid_printer')
+        setError(t('Use the same address, port and protocol to update this printer.'));
       else if (e instanceof ApiError && e.code === 'duplicate_printer')
         setError(t('This printer is already saved.'));
       else if (e instanceof ApiError && e.code === 'install_failed')
@@ -201,6 +205,21 @@ export function PrinterSetup({
               {t('Close cloud connection')}
             </button>
           )}
+          {enabled && device?.transport === 'moonraker' && (
+            <button
+              disabled={busy}
+              onClick={() => {
+                if (picker.current) picker.current.open = false;
+                setEditing({ id: device.id, name: device.name });
+                setTransport('moonraker');
+                setError('');
+                setOpen(true);
+                dialog.current?.showModal();
+              }}
+            >
+              {t('Edit')} · {device.name ?? 'Moonraker'}
+            </button>
+          )}
           {enabled && device?.transport && !isCloud(device.id) && (
             <button disabled={busy} onClick={() => void remove(device.id)}>
               {t('Remove printer')}
@@ -234,13 +253,14 @@ export function PrinterSetup({
           if (busy) event.preventDefault();
         }}
         onClose={() => {
+          setEditing(undefined);
           setOpen(false);
           setManual(false);
           setTransport('direct');
           setError('');
         }}
       >
-        <WindowTitle title={t('Add printer')} busy={busy} id="printer-setup-title" />
+        <WindowTitle title={editing ? t('Edit') : t('Add printer')} busy={busy} id="printer-setup-title" />
         {open && (
           <form
             onSubmit={(event) => {
@@ -251,7 +271,7 @@ export function PrinterSetup({
             <label>
               {t('Connection method')}
               <select
-                disabled={busy}
+                disabled={busy || !!editing}
                 value={transport}
                 onChange={(event) => {
                   setTransport(event.target.value as typeof transport);
@@ -432,7 +452,7 @@ export function PrinterSetup({
                 </div>
                 <label>
                   {t('Printer name (optional)')}
-                  <input name="name" maxLength={80} />
+                  <input name="name" defaultValue={editing?.name} maxLength={80} />
                 </label>
                 {!moon && !centauri && (
                   <label>

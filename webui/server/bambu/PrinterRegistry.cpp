@@ -229,6 +229,13 @@ void PrinterRegistry::add_routes(HttpServer& server)
         if (req.content_type != "application/json" || req.body.size() > 2048)
             return invalid;
         auto config = json::parse(req.body, nullptr, false);
+        std::string replace;
+        if (config.is_object() && config.contains("replace")) {
+            if (!config["replace"].is_string() || config["replace"] == "")
+                return invalid;
+            replace = config["replace"].get<std::string>();
+            config.erase("replace");
+        }
         if (config.is_object() && config.size() == 1 && config.contains("physical") && config["physical"].is_string()) {
             try {
                 config = physical_presets().at(config["physical"].get<std::string>());
@@ -244,6 +251,8 @@ void PrinterRegistry::add_routes(HttpServer& server)
         const bool centauri = config["transport"] == "centauri";
         const auto token = config["access_code"].get<std::string>();
         const bool moon = config["transport"] == "moonraker";
+        if (!replace.empty() && !moon)
+            return invalid;
         if (!private_address(config["ip"]) || (!moon && (token.empty() || token.size() > 64 || (!centauri && token.size() != 8))))
             return invalid;
         if (moon) {
@@ -295,18 +304,27 @@ void PrinterRegistry::add_routes(HttpServer& server)
         std::lock_guard<std::mutex> lock(m_mutex);
         if (config["transport"] == "plugin" && !plugin_installed(m_root.parent_path()))
             return HttpResponse::error(409, "plugin_required", "Install the Bambu network plugin first.");
+        // Never retarget queued work to a different Moonraker endpoint.
+        auto existing = m_entries.find(replace);
+        if (!replace.empty() && (existing == m_entries.end() || existing->second.serial != serial))
+            return invalid;
         for (const auto& [id, entry] : m_entries)
-            if (entry.serial == serial)
+            if (entry.serial == serial && id != replace)
                 return HttpResponse::error(409, "duplicate_printer", "This printer is already saved.");
-        if (m_entries.size() >= 32)
+        if (replace.empty() && m_entries.size() >= 32)
             return HttpResponse::error(409, "printer_limit", "Printer limit reached.");
-        auto id = boost::filesystem::unique_path("printer-%%%%%%%%%%%%%%%%").string();
+        auto id = replace.empty() ? boost::filesystem::unique_path("printer-%%%%%%%%%%%%%%%%").string() : replace;
         auto dir = m_root / id;
         std::error_code ec;
-        if (!fs::create_directory(dir, ec))
+        if (replace.empty() && !fs::create_directory(dir, ec))
             return HttpResponse::error(500, "save_failed", "Cannot create printer folder.");
+        const auto temp = dir / "printer.tmp";
         try {
-            const auto temp = dir / "printer.tmp";
+            if (!replace.empty()) {
+                auto old = json::parse(std::ifstream(dir / "printer.json"));
+                if (old.at("transport") != "moonraker" || old.value("https", false) != config.value("https", false))
+                    return invalid;
+            }
             std::ofstream out(temp);
             out.exceptions(std::ios::failbit | std::ios::badbit);
 #ifndef _WIN32
@@ -315,11 +333,23 @@ void PrinterRegistry::add_routes(HttpServer& server)
             config["ca_file"] = m_ca.u8string();
             out << config.dump();
             out.close();
-            fs::rename(temp, dir / "printer.json");
-            start(id, config);
+            if (replace.empty()) {
+                fs::rename(temp, dir / "printer.json");
+                start(id, config);
+            } else {
+                // Moonraker reads credentials once at construction. Keep the old
+                // monitor and file until the new configuration is usable.
+                auto& entry = existing->second;
+                auto monitor = std::make_unique<LanMonitor>(temp, *entry.printer, "moonraker");
+                fs::rename(temp, dir / "printer.json");
+                entry.monitor = std::move(monitor);
+            }
             return HttpResponse::json(201, json{{"id", id}}.dump());
         } catch (const std::exception&) {
-            fs::remove_all(dir, ec);
+            if (replace.empty())
+                fs::remove_all(dir, ec);
+            else
+                fs::remove(temp, ec);
             return HttpResponse::error(500, "save_failed", "Cannot save printer.");
         }
     });

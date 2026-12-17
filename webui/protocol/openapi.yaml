@@ -632,6 +632,7 @@ paths:
                   required: [physical]
                   properties:
                     physical: {type: string}
+                    replace: {type: string, description: Saved Moonraker ID at the same endpoint}
                 - type: object
                   required: [name, model_id, ip, serial, access_code, transport]
                   properties:
@@ -642,6 +643,7 @@ paths:
                     port: {type: integer, minimum: 1, maximum: 65535}
                     access_code: { type: string, writeOnly: true, format: password }
                     transport: { type: string, enum: [direct, plugin, centauri, moonraker] }
+                    replace: {type: string, description: Saved Moonraker ID at the same endpoint}
       responses:
         "201":
           description: Monitor started

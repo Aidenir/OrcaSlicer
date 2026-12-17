@@ -371,7 +371,9 @@ URL including the port. For HTTPS with a private CA, place the PEM alongside
 the JSON and set `printhost_cafile` to just the filename. The certificate must
 cover the IP address. Keep these files private. Under **Physical printer presets**,
 choose the connection to test and save. Only the server reads the API key.
-Remove and reconnect to pick up changes to the source file.
+In the printer picker choose **Edit** beside a Moonraker printer, then select the updated
+profile or re-enter the HTTP settings and key. The server tests the replacement before
+saving it. To change the address, port or protocol, add a separate connection.
 
 In **Device**, choose **+** and **Klipper / Moonraker**. Select a discovered printer or use
 **Find printers** to repeat the Bonjour search. The server must receive mDNS multicast

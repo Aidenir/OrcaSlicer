@@ -3715,6 +3715,39 @@ test('desktop Moonraker connection submits only the trusted preset name', async 
   await expect(page.getByRole('dialog', { name: 'Add printer' })).toHaveCount(0);
 });
 
+test('editing a Moonraker connection retains its ID and uses the selected preset', async ({ page }) => {
+  await fakeServer(page);
+  await page.route('**/api/v1/bambu/setup', (r) => r.fulfill({ json: { enabled: true } }));
+  await page.route('**/api/v1/bambu/devices', (r) =>
+    r.fulfill({
+      json: [
+        {
+          id: 'saved',
+          name: 'Lab',
+          transport: 'moonraker',
+          model_id: 'moonraker',
+          revision: 1,
+          simulated: false,
+          state: { connection: 'online', gcode_state: 'IDLE' },
+        },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/printers/physical', (r) =>
+    r.fulfill({ json: [{ name: 'Bench', ip: '192.168.3.8', port: 7126, https: true }] }),
+  );
+  await page.route('**/api/v1/bambu/printers', (r) => {
+    expect(r.request().postDataJSON()).toEqual({ physical: 'Bench', replace: 'saved' });
+    return r.fulfill({ status: 201, json: { id: 'saved' } });
+  });
+  await page.goto('/device');
+  await page.locator('summary').filter({ hasText: 'Lab' }).click();
+  await page.getByRole('button', { name: 'Edit · Lab' }).click();
+  await expect(page.getByLabel('Connection method')).toBeDisabled();
+  await page.getByRole('button', { name: /Connect.*Bench.*https/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit' })).toHaveCount(0);
+});
+
 test('installed scripts require a deliberate run and show the result as text', async ({ page }) => {
   await fakeServer(page);
   let runs = 0;

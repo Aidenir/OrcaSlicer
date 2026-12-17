@@ -247,6 +247,13 @@ void BambuService::load_replay(const std::filesystem::path& file)
 void BambuService::configure_lan(const std::string& model, const std::string& name, const std::string& catalog)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    // A validated key change at the same endpoint replaces the Moonraker
+    // monitor without resetting revisions or detaching its controls.
+    if (m_transport == "moonraker" && model == "moonraker" && !m_device.is_null()) {
+        m_device["name"] = name;
+        m_device["revision"] = m_device.at("revision").get<size_t>() + 1;
+        return;
+    }
     if (((m_transport == "centauri" && model == centauri_model) || (m_transport == "moonraker" && model == "moonraker")) && m_device.is_null()) {
         m_device = {{"id", m_id}, {"simulated", false}, {"model_id", model}, {"name", name}, {"transport", m_transport},
                     {"state", {{"connection", "connecting"}}}, {"revision", 0}};
