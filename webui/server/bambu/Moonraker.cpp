@@ -26,6 +26,8 @@ struct Client {
     std::string ip;
     int port;
     std::string key;
+    bool https;
+    std::string ca;
 
     json request(const std::string& endpoint, bool post = false, const std::string& path = {},
                  const std::string& name = {}, JobContext* job = nullptr) const
@@ -36,7 +38,9 @@ struct Client {
                 throw std::runtime_error("Cannot configure Moonraker connection.");
         };
         std::string output;
-        const auto url = "http://" + ip + ":" + std::to_string(port) + endpoint;
+        const auto url = (https ? "https://" : "http://") + ip + ":" + std::to_string(port) + endpoint;
+        if (https && !ca.empty())
+            set(CURLOPT_CAINFO, ca.c_str());
         set(CURLOPT_PROXY, "");
         set(CURLOPT_URL, url.c_str());
         set(CURLOPT_CONNECTTIMEOUT_MS, 1800L);
@@ -83,16 +87,16 @@ struct UploadClient : BambuLanConfig {
     using BambuLanConfig::BambuLanConfig;
     void upload(const std::string& path, const std::string& name, JobContext& ctx)
     {
-        auto result = Client{m_address, m_port, m_code}.request("/server/files/upload", true, path, name, &ctx);
+        auto result = Client{m_address, m_port, m_code, m_https, m_moon_ca}.request("/server/files/upload", true, path, name, &ctx);
         if (result.at("item").at("path") != name || result.at("item").at("root") != "gcodes")
             throw std::runtime_error("Unexpected Moonraker upload destination.");
     }
 };
 }
 
-void moonraker_identify(const std::string& ip, int port, const std::string& key)
+void moonraker_identify(const std::string& ip, int port, const std::string& key, bool https, const std::string& ca)
 {
-    Client{ip, port, key}.request("/printer/info").at("state").get<std::string>();
+    Client{ip, port, key, https, ca}.request("/printer/info").at("state").get<std::string>();
 }
 
 void moonraker_upload(const std::filesystem::path& file, const std::string& path, const std::string& name, JobContext& ctx)
@@ -103,7 +107,7 @@ void moonraker_upload(const std::filesystem::path& file, const std::string& path
 bool LanMonitor::moonraker_session()
 {
     using namespace std::chrono;
-    Client client{m_address, m_port, m_code};
+    Client client{m_address, m_port, m_code, m_https, m_moon_ca};
     auto next = steady_clock::now();
     while (!m_stop) {
         if (auto request = control.take()) {

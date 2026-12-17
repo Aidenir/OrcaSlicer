@@ -313,7 +313,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 
 | WP | Status | Task |
 |---|---|---|
-| **M7-1** | 🟡 Partial. Saved Moonraker IP, port, optional API key and connection check in the LAN registry. Desktop physical preset reuse remains. | Physical printer configs: reuse `PhysicalPrinter` presets (host type, URL, API key, CA file) from the datadir; CRUD + "test connection". |
+| **M7-1** | 🟡 Partial. Import Moonraker desktop PhysicalPrinter profiles by name with private IPv4 HTTP or HTTPS, API key and optional CA. Verified HTTPS, private key handling and removal in simulation. Edit saved connections by removing and reconnecting. | Physical printer configs: reuse `PhysicalPrinter` presets (host type, URL, API key, CA file) from the datadir; CRUD + "test connection". |
 | **M7-2** | 🟡 Partial. Moonraker HTTP multipart upload and separate start verified against a simulator. Other hosts remain. | PrintHost ports (bucket B): OctoPrint, Moonraker/Klipper, PrusaLink/PrusaConnect, Duet, Repetier, others as needed. Upload + start print, using `slic3r/Utils/Http.cpp` directly. |
 | **M7-3** | ✅ Done. Moonraker setup searches via desktop Bonjour. Verified with synthetic multicast responses and Chromium. Requires multicast reachability from the server. | Discovery via Bonjour/mDNS (`Bonjour.cpp`, zero-touch). |
 | **M7-4** | 🟡 Partial. Device embeds configured proxy origins. Verified HAProxy routing and isolated Chromium frames with a stand-in. Real printer UIs and their WebSocket streams remain unverified. | Device tab for these printers: embed the printer's own web UI (Mainsail/Fluidd/OctoPrint) as desktop does, through a server-side reverse proxy. |

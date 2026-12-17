@@ -3696,3 +3696,21 @@ test('updating the installed plugin requires separate consent', async ({ page })
   await expect(page.getByText(/Plug-in updated/)).toBeVisible();
   expect(calls).toBe(1);
 });
+
+test('desktop Moonraker connection submits only the trusted preset name', async ({ page }) => {
+  await fakeServer(page);
+  await page.route('**/api/v1/bambu/setup', (r) => r.fulfill({ json: { enabled: true } }));
+  await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/v1/printers/physical', (r) =>
+    r.fulfill({ json: [{ name: 'Bench', ip: '192.168.3.8', port: 7126, https: true }] }),
+  );
+  await page.route('**/api/v1/bambu/printers', (r) => {
+    expect(r.request().postDataJSON()).toEqual({ physical: 'Bench' });
+    return r.fulfill({ status: 201, json: { id: 'saved' } });
+  });
+  await page.goto('/device');
+  await page.getByRole('button', { name: 'Add printer' }).click();
+  await page.getByLabel('Connection method').selectOption('moonraker');
+  await page.getByRole('button', { name: /Connect.*Bench.*https/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Add printer' })).toHaveCount(0);
+});

@@ -52,6 +52,13 @@ export function PrinterSetup({
   const [manual, setManual] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const presets = useQuery({
+    queryKey: ['physical-printers'],
+    queryFn: () => unwrap(api.GET('/api/v1/printers/physical')),
+    enabled: open && moon,
+    retry: false,
+    gcTime: 0,
+  });
   const bonjour = useQuery({
     queryKey: ['moonraker-discover'],
     queryFn: ({ signal }) => unwrap(api.POST('/api/v1/printers/discover', { body: {}, signal })),
@@ -81,7 +88,7 @@ export function PrinterSetup({
   const enabled = setup.data?.enabled;
   const install = plugin && !setup.data?.installed;
 
-  async function add(form: HTMLFormElement) {
+  async function add(form: HTMLFormElement, physical?: string) {
     if (transport === 'cloud') return;
     setBusy(true);
     setError('');
@@ -95,15 +102,17 @@ export function PrinterSetup({
       const value = (key: string) => String(fields.get(key) ?? '').trim();
       const { id } = await unwrap(
         api.POST('/api/v1/bambu/printers', {
-          body: {
-            name: value('name'),
-            model_id: value('model'),
-            ip: value('ip'),
-            serial: value('serial'),
-            access_code: value('code'),
-            ...(moon ? { port: Number(value('port')) } : {}),
-            transport,
-          },
+          body: physical
+            ? { physical }
+            : {
+                name: value('name'),
+                model_id: value('model'),
+                ip: value('ip'),
+                serial: value('serial'),
+                access_code: value('code'),
+                ...(moon ? { port: Number(value('port')) } : {}),
+                transport,
+              },
         }),
       );
       dialog.current?.close();
@@ -278,6 +287,23 @@ export function PrinterSetup({
                 )}
                 {moon && (
                   <>
+                    {presets.isError && <p role="alert">{t('Cannot load physical printer presets.')}</p>}
+                    {!!presets.data?.length && (
+                      <section>
+                        <strong>{t('Physical printer presets')}</strong>
+                        {presets.data.map((p) => (
+                          <button
+                            type="button"
+                            className="dialog-button"
+                            key={p.name}
+                            disabled={busy}
+                            onClick={(e) => void add(e.currentTarget.form!, p.name)}
+                          >
+                            {t('Connect')} · {p.name} · {p.https ? 'https' : 'http'}://{p.ip}:{p.port}
+                          </button>
+                        ))}
+                      </section>
+                    )}
                     <div className="control-row">
                       <button
                         type="button"
@@ -309,7 +335,7 @@ export function PrinterSetup({
                         <small>{t('No printers discovered. Enter an IP address manually.')}</small>
                       )}
                     </div>
-                    <p>{t('Use a trusted LAN. Moonraker connects over unencrypted HTTP.')}</p>
+                    <p>{t('Use a trusted LAN. Manual setup uses unencrypted HTTP.')}</p>
                     <label>
                       {t('Port')}
                       <input name="port" type="number" min={1} max={65535} defaultValue={7125} required />

@@ -262,6 +262,26 @@ class LanMonitor(unittest.TestCase):
         self.assertEqual(command("extrude")["print"]["extruder_index"], 1)
         self.assertEqual(command("nozzle", 210)["print"]["extruder_index"], 1)
 
+    def test_desktop_moonraker_preset(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder = Path(tmp.name) / "physical_printer"
+        folder.mkdir()
+        (folder / "machine.pem").write_text("test-only")
+        preset = dict(host_type="moonraker", print_host="https://192.168.3.8:7126/",
+                      printhost_apikey="privatekey", printhost_cafile="machine.pem")
+        (folder / "Bench.json").write_text(json.dumps(preset))
+        (folder / "Public.json").write_text(json.dumps(dict(preset, print_host="https://203.0.113.8/")))
+        self.launch(tmp, ["--bambu-printers"])
+        with urlopen(self.base.removesuffix("bambu/") + "printers/physical") as response:
+            self.assertEqual(json.load(response), [dict(name="Bench", ip="192.168.3.8", port=7126, https=True)])
+        for body in [dict(physical="Bench", ip="192.168.3.50"), dict(physical="Public"), dict(physical="../other")]:
+            request = Request(self.base + "printers", data=json.dumps(body).encode(),
+                              headers={"Content-Type": "application/json"})
+            with self.assertRaises(HTTPError) as error:
+                urlopen(request)
+            self.assertEqual(error.exception.code, 400)
+
     def test_moonraker_status_and_controls(self):
         requests = []
 

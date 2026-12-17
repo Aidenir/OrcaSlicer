@@ -19,6 +19,8 @@ public:
 protected:
     std::string m_model, m_name, m_serial, m_address, m_code, m_ca;
     int m_port, m_mqtt_port;
+    bool m_https = false;
+    std::string m_moon_ca;
 };
 
 class BambuStorage : public BambuLanConfig

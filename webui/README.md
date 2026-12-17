@@ -365,6 +365,14 @@ notifications including spaghetti alerts still require hardware verification.
 
 ### Connect Klipper through Moonraker
 
+To reuse a desktop profile, place its physical printer JSON in
+`<datadir>/physical_printer/` with host type `moonraker` and a private IPv4
+URL including the port. For HTTPS with a private CA, place the PEM alongside
+the JSON and set `printhost_cafile` to just the filename. The certificate must
+cover the IP address. Keep these files private. Under **Physical printer presets**,
+choose the connection to test and save. Only the server reads the API key.
+Remove and reconnect to pick up changes to the source file.
+
 In **Device**, choose **+** and **Klipper / Moonraker**. Select a discovered printer or use
 **Find printers** to repeat the Bonjour search. The server must receive mDNS multicast
 from the LAN. If a Docker bridge or network boundary blocks it, enter the private IPv4 address and

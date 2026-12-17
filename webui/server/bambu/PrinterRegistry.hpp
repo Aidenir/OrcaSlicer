@@ -35,6 +35,7 @@ private:
         std::shared_ptr<Camera> camera;
         std::chrono::steady_clock::time_point next_start{};
     };
+    nlohmann::json physical_presets() const;
     void start(const std::string& id, const nlohmann::json& config);
     BambuService& m_service;
     std::filesystem::path m_root, m_ca;

@@ -35,6 +35,10 @@ BambuLanConfig::BambuLanConfig(const std::filesystem::path& file)
         (m_code.empty() && m_model != "moonraker") || m_code.find_first_of("\r\n\0", 0, 3) != std::string::npos)
         throw std::invalid_argument("Invalid storage configuration.");
     m_port = port.get<int>();
+    if (m_model == "moonraker") {
+        m_https = config.value("https", false);
+        m_moon_ca = config.value("moon_ca", "");
+    }
     const auto mqtt_port = config.value("mqtt_port", nlohmann::json(8883));
     if (!mqtt_port.is_number_integer() || mqtt_port < 1 || mqtt_port > 65535)
         throw std::invalid_argument("Invalid MQTT port.");

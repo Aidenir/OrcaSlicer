@@ -468,6 +468,24 @@ paths:
                 required: [job]
                 properties:
                   job: { type: string }
+  /api/v1/printers/physical:
+    get:
+      operationId: physicalPrinters
+      responses:
+        "200":
+          description: Compatible operator-installed Moonraker presets without credentials
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [name, ip, port, https]
+                  properties:
+                    name: {type: string}
+                    ip: {type: string}
+                    port: {type: integer}
+                    https: {type: boolean}
   /api/v1/printers/discover:
     post:
       operationId: findMoonraker
@@ -607,16 +625,22 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [name, model_id, ip, serial, access_code, transport]
-              properties:
-                name: { type: string }
-                model_id: { type: string }
-                ip: { type: string }
-                serial: { type: string }
-                port: {type: integer, minimum: 1, maximum: 65535}
-                access_code: { type: string, writeOnly: true, format: password }
-                transport: { type: string, enum: [direct, plugin, centauri, moonraker] }
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [physical]
+                  properties:
+                    physical: {type: string}
+                - type: object
+                  required: [name, model_id, ip, serial, access_code, transport]
+                  properties:
+                    name: { type: string }
+                    model_id: { type: string }
+                    ip: { type: string }
+                    serial: { type: string }
+                    port: {type: integer, minimum: 1, maximum: 65535}
+                    access_code: { type: string, writeOnly: true, format: password }
+                    transport: { type: string, enum: [direct, plugin, centauri, moonraker] }
       responses:
         "201":
           description: Monitor started

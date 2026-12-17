@@ -211,12 +211,31 @@ void PrinterRegistry::add_routes(HttpServer& server)
             return HttpResponse::error(502, "install_failed", "Unable to install the Bambu network plugin.");
         }
     });
+    server.route("GET", "/api/v1/printers/physical", [this](const HttpRequest&) {
+        auto list = json::array();
+        try {
+            const auto presets = physical_presets();
+            for (const auto& item : presets)
+                if (private_address(item.at("ip")))
+                    list.push_back({{"name", item.at("name")}, {"ip", item.at("ip")},
+                                    {"port", item.at("port")}, {"https", item.at("https")}});
+        } catch (const std::exception&) {
+            return HttpResponse::error(422, "preset", "Check physical printer presets.");
+        }
+        return HttpResponse::json(200, list.dump());
+    });
     server.route("POST", "/api/v1/bambu/printers", [this](const HttpRequest& req) {
         const auto invalid = HttpResponse::error(400, "invalid_printer", "Check the printer details.");
         if (req.content_type != "application/json" || req.body.size() > 2048)
             return invalid;
         auto config = json::parse(req.body, nullptr, false);
-        if (!config.is_object() || (config.size() != 6 &&
+        if (config.is_object() && config.size() == 1 && config.contains("physical") && config["physical"].is_string()) {
+            try {
+                config = physical_presets().at(config["physical"].get<std::string>());
+            } catch (const std::exception&) {
+                return invalid;
+            }
+        } else if (!config.is_object() || (config.size() != 6 &&
             !(config.size() == 7 && config.contains("port") && config.value("transport", json()) == "moonraker")))
             return invalid;
         for (auto key : {"name", "ip", "model_id", "serial", "access_code", "transport"})
@@ -234,7 +253,7 @@ void PrinterRegistry::add_routes(HttpServer& server)
                 return invalid;
             auto ip = config["ip"].get<std::string>();
             try {
-                moonraker_identify(ip, port.get<int>(), token);
+                moonraker_identify(ip, port.get<int>(), token, config.value("https", false), config.value("moon_ca", ""));
             } catch (const std::exception&) {
                 return HttpResponse::error(422, "connection_failed", "Check the Moonraker address, port and API key.");
             }
