@@ -591,6 +591,7 @@ paths:
               required: [consent]
               properties:
                 consent: { type: boolean }
+                update: { type: boolean, default: false }
       responses:
         "200":
           description: Installed on the server

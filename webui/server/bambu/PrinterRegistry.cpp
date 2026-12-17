@@ -197,12 +197,14 @@ void PrinterRegistry::add_routes(HttpServer& server)
         catch (...) { return HttpResponse::error(503,"discovery","LAN discovery unavailable. Enter the printer IP address."); }
     });
     server.route("POST", "/api/v1/bambu/install", [this](const HttpRequest& req) {
-        if (!plugin_supported || req.content_type != "application/json" || req.body.size() > 128 ||
-            json::parse(req.body, nullptr, false) != json{{"consent", true}})
+        const auto body = req.body.size() <= 128 ? json::parse(req.body, nullptr, false) : json();
+        const bool update = body == json{{"consent", true}, {"update", true}};
+        if (!plugin_supported || req.content_type != "application/json" ||
+            (!update && body != json{{"consent", true}}))
             return HttpResponse::error(400, "consent_required", "Confirm plugin installation first.");
         std::lock_guard<std::mutex> lock(m_mutex);
         try {
-            if (!plugin_installed(m_root.parent_path()))
+            if (update || !plugin_installed(m_root.parent_path()))
                 install_plugin(m_root.parent_path());
             return HttpResponse::json(200, "true");
         } catch (const std::exception&) {

@@ -160,6 +160,9 @@ download. Use a private, persistent data volume. Access codes are stored in plai
    requests a download from Bambu Lab. The server installs the networking library under
    `plugins/` in its data directory and runs a separate worker per plugin printer. It does
    not install camera libraries. An installed plugin can be reused by additional printers.
+   Choose **Update plug-in** under the same connection method and confirm to fetch
+   the latest compatible release. The worker picks it up on restart. The server
+   keeps the installed file if downloading or unpacking fails.
 4. Open the printer picker to switch printers. **Remove printer** in that menu stops that connection and
    deletes its saved configuration. Remove and add the printer again to change its access code.
    Saved printers resume when the server restarts with the flag enabled.

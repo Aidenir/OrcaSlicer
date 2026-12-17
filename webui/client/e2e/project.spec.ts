@@ -3671,3 +3671,28 @@ test('plugin pages exchange JSON in an opaque sandbox', async ({ page }) => {
   await expect(frame.locator('output')).toHaveText('4');
   expect(await frame.locator('body').evaluate(() => window.origin)).toBe('null');
 });
+
+test('updating the installed plugin requires separate consent', async ({ page }) => {
+  await fakeServer(page);
+  await page.route('**/api/v1/bambu/setup', (r) =>
+    r.fulfill({ json: { enabled: true, plugin: true, installed: true } }),
+  );
+  await page.route('**/api/v1/bambu/devices', (r) => r.fulfill({ json: [] }));
+  let calls = 0;
+  await page.route('**/api/v1/bambu/install', (r) => {
+    expect(r.request().postDataJSON()).toEqual({ consent: true, update: true });
+    calls++;
+    return r.fulfill({ json: true });
+  });
+  await page.goto('/device');
+  await page.getByRole('button', { name: 'Add printer' }).click();
+  await page.getByLabel('Connection method').selectOption('plugin');
+  const button = page.getByRole('button', { name: 'Update plug-in' });
+  page.once('dialog', (d) => d.dismiss());
+  await button.click();
+  expect(calls).toBe(0);
+  page.once('dialog', (d) => d.accept());
+  await button.click();
+  await expect(page.getByText(/Plug-in updated/)).toBeVisible();
+  expect(calls).toBe(1);
+});

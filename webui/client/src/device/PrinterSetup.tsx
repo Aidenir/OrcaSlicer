@@ -30,6 +30,25 @@ export function PrinterSetup({
   const plugin = transport === 'plugin';
   const moon = transport === 'moonraker';
   const centauri = transport === 'centauri';
+  const [updated, setUpdated] = useState(false);
+  async function updatePlugin() {
+    if (
+      !window.confirm(
+        t('Download and install the latest compatible Bambu Network Plug-in under the Bambu Lab terms?'),
+      )
+    )
+      return;
+    setBusy(true);
+    setError('');
+    try {
+      await unwrap(api.POST('/api/v1/bambu/install', { body: { consent: true, update: true } }));
+      setUpdated(true);
+    } catch {
+      setError(t('Plugin update failed.'));
+    } finally {
+      setBusy(false);
+    }
+  }
   const [manual, setManual] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -322,7 +341,19 @@ export function PrinterSetup({
                   </section>
                 )}
                 {plugin && !install && (
-                  <small>{t('The Bambu Network Plug-in is installed on this server.')}</small>
+                  <section>
+                    <small>
+                      {updated
+                        ? t('Plug-in updated. Existing workers use the update on restart.')
+                        : t('The Bambu Network Plug-in is installed on this server.')}
+                    </small>
+                    <a href="https://bambulab.com/en/policies/terms" rel="noreferrer" target="_blank">
+                      {t('Bambu Lab terms of use')}
+                    </a>
+                    <button type="button" disabled={busy || updated} onClick={() => void updatePlugin()}>
+                      {t('Update plug-in')}
+                    </button>
+                  </section>
                 )}
                 {!moon && !centauri && (
                   <div className="control-row">
