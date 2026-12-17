@@ -172,3 +172,26 @@ test('first use, sign-out, sign-in and password settings on desktop and phone', 
   await expect(button('Set password')).toBeVisible();
   expect(actions).toEqual(['setup', 'change', 'logout', 'login', 'login', 'disable']);
 });
+
+test('all bundled languages load with labelled keyboard-accessible first-run controls', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.route('**/api/v1/auth', (r) => r.fulfill({ json: { state: 'setup' } }));
+  const index = await page.request.get('/locales/index.json');
+  const { languages } = (await index.json()) as { languages: { code: string }[] };
+  expect(languages.length).toBeGreaterThan(1);
+  await page.goto('/');
+  for (const [i, { code }] of languages.entries()) {
+    await page.emulateMedia({ colorScheme: i % 2 ? 'light' : 'dark' });
+    await page.evaluate((lang) => localStorage.setItem('orca.language', lang), code);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', code.replaceAll('_', '-'));
+    const inputs = page.locator('input[type=password]');
+    await expect(inputs).toHaveCount(2);
+    for (const input of await inputs.all()) await expect(input).toHaveAccessibleName(/\S/);
+    await inputs.first().focus();
+    await page.keyboard.press('Tab');
+    await expect(inputs.last()).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('button[type=submit]')).toBeFocused();
+  }
+});
