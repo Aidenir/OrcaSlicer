@@ -175,6 +175,7 @@ test('first use, sign-out, sign-in and password settings on desktop and phone', 
 
 test('all bundled languages load with labelled keyboard-accessible first-run controls', async ({ page }) => {
   test.setTimeout(120000);
+  await page.setViewportSize({ width: 320, height: 640 });
   await page.route('**/api/v1/auth', (r) => r.fulfill({ json: { state: 'setup' } }));
   const index = await page.request.get('/locales/index.json');
   const { languages } = (await index.json()) as { languages: { code: string }[] };
@@ -187,6 +188,13 @@ test('all bundled languages load with labelled keyboard-accessible first-run con
     await expect(page.locator('html')).toHaveAttribute('lang', code.replaceAll('_', '-'));
     const inputs = page.locator('input[type=password]');
     await expect(inputs).toHaveCount(2);
+    const title = page.getByRole('heading', { level: 1 });
+    if (code !== 'en') await expect(title).not.toHaveText('Set password');
+    await expect(page.locator('button[type=submit]')).toHaveAccessibleName(await title.innerText());
+    expect(
+      await page.locator('.access-form').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      code,
+    ).toBe(true);
     for (const input of await inputs.all()) await expect(input).toHaveAccessibleName(/\S/);
     await inputs.first().focus();
     await page.keyboard.press('Tab');

@@ -229,6 +229,19 @@ def count_messages(pot_text, name):
     return sum(1 for e in parse_po(pot_text, name) if e["msgid"] != "")
 
 
+def add_web_messages(catalog, messages):
+    """Fill gaps without overriding desktop translations or plural forms."""
+    for key, text in messages.items():
+        if (not isinstance(text, str) or not text.strip()
+                or re.findall(r"%[sd]", key) != re.findall(r"%[sd]", text)
+                or any(token not in text for token in re.findall(r"--[a-z-]+|orca-server|webui/client", key))
+                or key.count("\n") != text.count("\n")
+                or key.endswith(" ") != text.endswith(" ")
+                or key.startswith(" ") != text.startswith(" ")):
+            raise PoError(f"{catalog['language']}: invalid web translation for {key!r}")
+        catalog["messages"].setdefault(key, text)
+
+
 def main(argv=None):
     root = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -251,12 +264,29 @@ def main(argv=None):
             if po.name != f"OrcaSlicer_{language}.po":
                 raise PoError(f"{po}: file name does not match its directory")
             catalog = convert(po.read_text(encoding="utf-8"), language, str(po))
+            desktop_count = len(catalog["messages"])
+            web = root / "webui" / "translations" / f"{language}.json"
+            if args.i18n == root / "localization" / "i18n" and web.exists():
+                supplement = json.loads(web.read_text(encoding="utf-8"))
+                messages = supplement["messages"]
+                if supplement.get("# Needs human review"):
+                    # Keep the original warning available for decisions about
+                    # machinery, deletion, credentials and third-party code.
+                    catalog["showSource"] = [
+                        key for key in messages if key not in catalog["messages"]
+                        and (key.endswith("?") or key.startswith((
+                            "I agree", "I verified", "Anyone who", "Orca will download",
+                            "Only print", "Permanently delete", "Check the printer,",
+                            "Use a trusted", "Enable LAN", "Verify the nozzle",
+                            "Transfer this slice", "Heat nozzle", "This will upload")))
+                    ]
+                add_web_messages(catalog, messages)
             (args.output / f"{language}.json").write_text(
                 json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             index.append({
                 "code": language,
                 "name": NATIVE_NAMES.get(language, language),
-                "translated": len(catalog["messages"]),
+                "translated": desktop_count,
                 "total": total,
             })
     except PoError as e:

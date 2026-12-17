@@ -49,6 +49,7 @@ for (const { code } of read('index').languages) {
     }
   }
   console.log(code, found, '/', messages.size);
+  if (process.argv.includes('--strict') && found !== messages.size) process.exitCode = 1;
 }
 console.log('Absent from all target languages', missing.size);
 if (process.argv.includes('--missing')) console.log([...missing].sort().join('\n'));

@@ -7,6 +7,7 @@ export interface Catalog {
   language: string;
   nplurals: number;
   plural: string;
+  showSource?: string[];
   messages: Record<string, string | string[]>;
 }
 
@@ -27,6 +28,7 @@ export interface Translator {
 }
 
 export function createTranslator(catalog: Catalog | null): Translator {
+  const showSource = new Set(catalog?.showSource);
   const messages = catalog?.messages ?? {};
   const rule = catalog ? compilePlural(catalog.plural) : (n: number) => (n === 1 ? 0 : 1);
 
@@ -37,7 +39,12 @@ export function createTranslator(catalog: Catalog | null): Translator {
 
   return {
     language: catalog?.language ?? 'en',
-    t: (msgid, ...args) => format(lookup(msgid, msgid), ...args),
+    t: (msgid, ...args) => {
+      const text = format(lookup(msgid, msgid), ...args);
+      if (!showSource.has(msgid)) return text;
+      const source = format(msgid, ...args);
+      return text === source ? text : text + '\n\n' + source;
+    },
     tc: (context, msgid, ...args) => format(lookup(context + CONTEXT_SEPARATOR + msgid, msgid), ...args),
     tn: (singular, plural, n, ...args) => {
       const forms = messages[singular];

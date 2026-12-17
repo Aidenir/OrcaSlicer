@@ -37,6 +37,7 @@
 }
 .access-form div {
   justify-content: space-between;
+  flex-wrap: wrap;
 }
 .access-form,
 .access-form label {
@@ -67,7 +68,6 @@
 }
 .access-form input {
   width: 100%;
-  min-width: 0;
   padding: 0 10px;
   border: 1px solid var(--orca-separator-strong);
 }
@@ -85,4 +85,12 @@
 }
 .access-form button:disabled {
   opacity: 0.6;
+}
+
+.access-form,
+.access-form label,
+.access-form input,
+.access-form button {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

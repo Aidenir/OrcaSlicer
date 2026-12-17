@@ -110,6 +110,14 @@ msgstr[1] "y"
 
 
 class RealCatalogsTest(unittest.TestCase):
+    def test_web_messages(self):
+        data = {"language": "sv", "messages": {"Open": "Öppna"}}
+        po2json.add_web_messages(data, {"Open": "Fel", "Layer %d": "Lager %d"})
+        self.assertEqual(data["messages"], {"Open": "Öppna", "Layer %d": "Lager %d"})
+        for bad in ["", "%d %s", "%s", "%s %d ", "%s\n%d"]:
+            with self.assertRaises(po2json.PoError):
+                po2json.add_web_messages(data, {"%s %d": bad})
+
     def test_every_catalog_converts(self):
         with tempfile.TemporaryDirectory() as out:
             self.assertEqual(po2json.main(["--output", out]), 0)
@@ -121,6 +129,10 @@ class RealCatalogsTest(unittest.TestCase):
             de = json.loads((Path(out) / "de.json").read_text(encoding="utf-8"))
             self.assertEqual(de["messages"]["Prepare"], "Vorbereiten")
             self.assertEqual(de["nplurals"], 2)
+            for code in set(codes) - {"en"}:
+                messages = json.loads((Path(out) / f"{code}.json").read_text(encoding="utf-8"))["messages"]
+                for key in ["Set password", "Run script", "Upload only", "Start print"]:
+                    self.assertNotEqual(messages[key], key)
 
     def test_selected_languages_and_missing_language(self):
         with tempfile.TemporaryDirectory() as out:

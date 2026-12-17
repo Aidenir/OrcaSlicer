@@ -24,6 +24,16 @@ describe('createTranslator', () => {
     expect(t('%1% is too close to others', 'Cube')).toBe('Cube je příliš blízko ostatním');
   });
 
+  it('fills both versions of a confirmation awaiting review', () => {
+    const key = 'Delete %s?';
+    const translator = createTranslator({
+      ...czech,
+      showSource: [key],
+      messages: { [key]: 'Smazat %s?' },
+    });
+    expect(translator.t(key, 'Cube')).toBe('Smazat Cube?\n\nDelete Cube?');
+  });
+
   it('keeps contexts apart', () => {
     expect(tc('Device status', 'Prepare')).toBe('Připravuje se');
     expect(tc('Unknown', 'Prepare')).toBe('Prepare');

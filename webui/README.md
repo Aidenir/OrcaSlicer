@@ -423,6 +423,10 @@ under `bed-assets` in its data directory.
 
 ### Desktop menus and shortcuts
 
+The language menu includes English and 22 translated catalogs. Web-specific
+translations are machine-generated and awaiting review. Check the original
+English shown alongside sensitive confirmations before acting.
+
 The Orca logo opens File, Edit, View, Language and Help. In Prepare use Ctrl/Cmd+I to import models
 and Ctrl/Cmd+A to select all. A arranges, Q orients, V toggles printable and D toggles auto drop.
 Select a part and press C to cut, L to paint supports, P for seams, H for fuzzy skin, N for
