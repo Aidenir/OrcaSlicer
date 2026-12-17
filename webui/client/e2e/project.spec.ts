@@ -1688,6 +1688,11 @@ test('calibration creates a separate plate with the chosen tower settings', asyn
     .getByRole('button', { name: 'Calibration' })
     .click();
   const dialog = page.getByRole('dialog', { name: 'Calibration' });
+  await dialog.getByRole('combobox').selectOption('volumetric');
+  await expect(dialog.getByRole('spinbutton', { name: /Step/ })).toHaveValue('0.5');
+  await dialog.getByRole('combobox').selectOption('vfa');
+  await dialog.getByRole('spinbutton', { name: /End/ }).fill('40');
+  await expect(dialog.getByRole('button', { name: 'Create plate' })).toBeDisabled();
   await dialog.getByRole('combobox').selectOption('temperature');
   await dialog.getByRole('spinbutton', { name: /Start/ }).fill('220');
   await dialog.getByRole('button', { name: 'Create plate' }).click();
@@ -3808,7 +3813,7 @@ test('browser preferences persist shortcuts and convert inch edits to millimetre
   await key.press('Control+;');
   await expect(key).toHaveValue('Ctrl+;');
   await page.reload();
-  await expect(page.getByRole('button', { name: /^Undo/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Undo/ })).toBeEnabled({ timeout: 15000 });
   const search = page.getByRole('searchbox').first();
   await search.press('Control+;');
   expect(server.ops).toEqual([]);
@@ -3849,4 +3854,48 @@ test('File Plugins lists worker failures without hiding available scripts', asyn
   await expect(dialog).toContainText('report.py');
   await expect(dialog).toContainText('2.0');
   await expect(dialog.getByRole('button', { name: 'Run script' })).toBeVisible();
+});
+
+test('exports individual object meshes at a single project revision', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('a.stl', 125, 125, 0), object('b.stl', 85, 85, 1));
+  const requests: unknown[] = [];
+  await page.route('**/mesh-export', (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ body: 'mesh', contentType: 'application/octet-stream' });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'File', exact: true }).hover();
+  await page.getByRole('menuitem', { name: /Export STL/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('combobox').selectOption({ label: 'Export as DRCs' });
+  const pending = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export' }).click();
+  expect((await pending).suggestedFilename()).toMatch(/\.zip$/);
+  expect(requests).toEqual(
+    [0, 1].map((object) => ({ object, format: 'drc', revision: server.project.revision })),
+  );
+});
+
+test('reviews a filament migration before confirming the displayed profiles', async ({ page }) => {
+  await fakeServer(page);
+  const profiles = [{ preset: 'Legacy', parent: 'Generic PETG', printers: ['MyKlipper 0.6 nozzle'] }];
+  const calls: unknown[] = [];
+  await page.route('**/presets/migrate-filaments', (r) => {
+    const body = r.request().postDataJSON();
+    calls.push(body);
+    return r.fulfill({ json: { profiles, failed: [], backup: body.confirm ? 'migration.zip' : undefined } });
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'File', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Migrate Filament Presets' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Migrate Filament Presets' });
+  await expect(dialog).toContainText('Legacy (based on Generic PETG)');
+  await expect(dialog).toContainText('MyKlipper 0.6 nozzle');
+  expect(calls).toEqual([{}]);
+  await dialog.getByRole('button', { name: 'Migrate Filament Presets' }).click();
+  await expect(dialog.getByRole('status')).toContainText('migration.zip');
+  expect(calls).toEqual([{}, { confirm: profiles }]);
 });

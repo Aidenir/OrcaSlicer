@@ -434,6 +434,31 @@ compensation and filament ramming. **Compare presets** can show two saved preset
 Choose current edits on the right to transfer checked values from the left.
 Save the edited preset separately to keep the result.
 
+**File → Migrate Filament Presets** previews printer compatibility lost when
+system profiles changed. Review the preset names, parents and printers, then
+confirm to back up the user folder and apply the changes. The ZIP remains in
+the server data directory. Explicit compatibility lists are left alone.
+
+### Inspect G-code
+
+**File → Open G-code** opens a separate viewer. Choose plain G-code or select
+a plate from a sliced 3MF containing `Metadata/plate_N.gcode`. The file and the
+total uncompressed G-code must each fit in 64 MiB. The browser sends the selected
+G-code to the server for temporary analysis. It uses the current printer bed as
+a visual reference. The viewer shows layer and move sliders and estimated time.
+It cannot start a print or replace a project's slice.
+
+### Geometry exports
+
+Choose **File → Export STL / DRC / 3MF** to download combined geometry, a ZIP
+with one STL or DRC per object, or a generic 3MF with separate objects. The files
+include transformed model parts. They omit modifiers, negative volumes, painting,
+plate settings and preset data. For editable projects, use **Save Project**.
+
+For a current, fully loaded slice, **Preview → Export toolpaths as OBJ** saves
+visible extrusion geometry up to the move slider. Hidden roles and travel moves
+are excluded. Large ranges can take time and memory to convert in the browser.
+
 ### Desktop menus and shortcuts
 
 **OrcaSlicer → Preferences** controls language, appearance and display units for
@@ -873,7 +898,10 @@ one undo step. Escape or clicking the active tool again cancels the pending edit
   layer height limits. Clear the rows and apply to return to the preset.
 
 **Calibration** in the plate toolbar creates a separate plate on a flat-bed printer. Flow
-rate has two passes. Pressure advance, temperature and retraction towers use filament 1.
+rate has two passes. Pressure advance, temperature, retraction, maximum volumetric
+speed and vertical fine artifact (VFA) towers use filament 1. Set the volumetric
+ramp in mm³/s or the VFA ramp in mm/s. VFA uses the original tower dimensions
+and the preset layer height. The calibration guide opens in a separate tab.
 Keep a tower alone on its plate. Temperature steps are 5 °C and must stay within the
 filament's range. Slice the new plate and inspect the preview before printing.
 

@@ -702,3 +702,31 @@ html:not([data-theme='dark']) .gcode-window {
   border: 1px solid var(--orca-input-border);
   border-radius: 4px;
 }
+
+dialog.gcode-reader[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(94vw, 72rem);
+  height: 88dvh;
+  max-width: 96vw;
+}
+.gcode-reader > section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 0.8rem;
+}
+.gcode-reader :is(input, select) {
+  max-width: 100%;
+}
+.gcode-reader label {
+  display: grid;
+  flex: 1;
+}
+.gcode-view {
+  position: relative;
+  flex: 1;
+  min-height: 180px;
+}

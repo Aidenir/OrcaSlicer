@@ -612,6 +612,50 @@ static HttpResponse read_preview(const SliceService::Result& result, uint64_t st
 
 void SliceService::add_routes(HttpServer& server)
 {
+    // Standalone inspection never registers a slice, print job or downloadable printer file.
+    server.route("POST", "/api/v1/inspect-gcode", [this](const HttpRequest& req) {
+        if (req.body.empty() || req.body.size() > 64 * 1024 * 1024 || req.body.find('\0') != std::string::npos)
+            return HttpResponse::error(400, "bad_gcode", "Expected text G-code up to 64 MiB.");
+        // The desktop parser changes the process-wide vendor flag when reading embedded presets.
+        std::unique_lock lock(m_slice_mutex);
+        const auto path = bfs::path(temporary_dir()) / bfs::unique_path("inspect-%%%%%%%%%%%%%%%%.gcode");
+        struct Cleanup
+        {
+            bfs::path path;
+            bool vendor;
+            ~Cleanup()
+            {
+                GCodeProcessor::s_IsBBLPrinter = vendor;
+                boost::system::error_code ec;
+                bfs::remove(path, ec);
+            }
+        } cleanup{path, GCodeProcessor::s_IsBBLPrinter};
+        try {
+            boost::nowide::ofstream file(path.string(), std::ios::binary);
+            file.write(req.body.data(), req.body.size());
+            file.close();
+            if (!file)
+                return HttpResponse::error(500, "write_failed", "Cannot prepare G-code.");
+            GCodeProcessor processor;
+            processor.init_filament_maps_and_nozzle_type_when_import_only_gcode();
+            processor.process_file(path.string());
+            const auto& result = processor.get_result();
+            if (std::none_of(result.moves.begin(), result.moves.end(), [](const auto& move) {
+                    return move.type == EMoveType::Extrude;
+                }))
+                return HttpResponse::error(422, "bad_gcode", "No extrusion moves found.");
+            auto colors = result.extruder_colors;
+            if (colors.empty())
+                colors.emplace_back("#21a5a8");
+            const auto data = export_toolpaths(result, colors);
+            return HttpResponse{200, "application/octet-stream",
+                                std::string(reinterpret_cast<const char*>(data.data()), data.size()),
+                                {{"Cache-Control", "no-store"}}};
+        } catch (const std::exception&) {
+            return HttpResponse::error(422, "bad_gcode", "Cannot read G-code.");
+        }
+    });
+
     server.route("POST", "/api/v1/projects/{id}/print-plan", [this](const HttpRequest& req) {
         try {
             const auto body = json::parse(req.body);

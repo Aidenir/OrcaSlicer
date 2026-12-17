@@ -1403,6 +1403,31 @@ void PresetService::add_routes(HttpServer& server)
         }
     });
 
+    route("POST", "/api/v1/presets/migrate-filaments", [this](const HttpRequest& req) {
+        const auto body = json::parse(req.body, nullptr, false);
+        if (!body.is_object())
+            return HttpResponse::error(400, "bad_request", "Expected a migration request.");
+        const auto legacy = m_bundle->legacy_user_filament_presets();
+        json preview = json::array();
+        for (const auto& preset : legacy)
+            preview.push_back({{"preset", preset.preset}, {"parent", preset.parent}, {"printers", preset.printers}});
+        json result{{"profiles", preview}, {"failed", json::array()}};
+        if (!body.contains("confirm") || legacy.empty())
+            return HttpResponse::json(200, result.dump());
+        // Only migrate server-discovered files and exactly the compatibility changes reviewed.
+        if (body["confirm"] != preview)
+            return HttpResponse::error(409, "stale", "Filament profiles changed. Review them again.");
+        const auto migration = m_bundle->migrate_legacy_user_filament_presets(legacy);
+        if (migration.backup.empty() || !migration.locked)
+            return HttpResponse::error(409, "migration_failed", "Cannot back up or lock the user presets.");
+        result["backup"] = boost::filesystem::path(migration.backup).filename().string();
+        result["failed"] = migration.failed;
+        m_bundle->update_compatible(PresetSelectCompatibleType::Never);
+        ++m_generation;
+        changed();
+        return HttpResponse::json(200, result.dump());
+    });
+
     route("GET", "/api/v1/presets/bundle", [this](const HttpRequest&) {
         try {
             return HttpResponse{200, "application/zip", export_bundle(), {{"Content-Disposition", "attachment; filename=orca-presets.zip"}}};

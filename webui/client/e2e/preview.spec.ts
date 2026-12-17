@@ -1,3 +1,4 @@
+import { zipSync, strToU8 } from 'fflate';
 import { expect, test } from './session';
 
 import {
@@ -820,4 +821,51 @@ test('adds a built-in filament without changing the selected slot', async ({ pag
   await expect(combo).toContainText('PLA');
   await combo.click();
   await expect(page.getByRole('option', { name: 'Generic PETG' })).toBeVisible();
+});
+
+test('exports a visible toolpath range as OBJ', async ({ page }) => {
+  await fakePreviewServer(page);
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export toolpaths as OBJ' }).click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe('plate-1.obj');
+  expect(await file.failure()).toBeNull();
+});
+
+test('inspects standalone G-code and selects a sliced 3MF plate without slicing', async ({ page }) => {
+  const server = await fakePreviewServer(page, { objects: false, sliced: false });
+  const sent: string[] = [];
+  await page.route('**/inspect-gcode', (route) => {
+    sent.push(route.request().postData()!);
+    return route.fulfill({ body: CUBE_TOOLPATHS, contentType: 'application/octet-stream' });
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'OrcaSlicer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'File', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Open G-code' }).click();
+  const dialog = page.getByRole('dialog', { name: 'G-code' });
+  const file = dialog.locator('input[type=file]');
+  await file.setInputFiles({
+    name: 'one.gcode',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('G1 X1'),
+  });
+  await expect(dialog.getByRole('img')).toHaveAttribute('data-vertices', '31367');
+  const layers = dialog.getByRole('slider', { name: /Layer/ });
+  await expect(layers).toHaveValue('99');
+  await layers.press('ArrowLeft');
+  await expect(layers).toHaveValue('98');
+  const archive = zipSync({
+    'Metadata/plate_1.gcode': strToU8('G1 X2'),
+    'Metadata/plate_2.gcode': strToU8('G1 X3'),
+  });
+  await file.setInputFiles({ name: 'demo.3mf', mimeType: 'model/3mf', buffer: Buffer.from(archive) });
+  await dialog.getByRole('combobox').selectOption('Metadata/plate_2.gcode');
+  await expect.poll(() => sent).toEqual(['G1 X1', 'G1 X2', 'G1 X3']);
+  expect(server.state.sliceRequests).toBe(0);
+  await file.setInputFiles({ name: 'broken.3mf', mimeType: 'model/3mf', buffer: Buffer.from('bad') });
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  expect(sent).toHaveLength(3);
 });

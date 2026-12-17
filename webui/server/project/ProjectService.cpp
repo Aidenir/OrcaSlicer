@@ -15,6 +15,9 @@
 #include "libslic3r/BoundingBox.hpp"
 #include "libslic3r/Config.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
+#include "libslic3r/Format/3mf.hpp"
+#include "libslic3r/Format/DRC.hpp"
+#include "libslic3r/Format/STL.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/ParameterUtils.hpp"
 #include "libslic3r/Point.hpp"
@@ -1495,6 +1498,58 @@ void ProjectService::add_routes(HttpServer& server)
             return HttpResponse::error(409, "stale", "Plate changed.");
         project->images[plate] = {m_presets.generation(project->id), req.body};
         return HttpResponse::json(200, "{}");
+    });
+
+    server.route("POST", "/api/v1/projects/{id}/mesh-export", [this](const HttpRequest& req) {
+        const auto project = find(req.params.at("id"));
+        if (!project)
+            return HttpResponse::error(404, "not_found", "No project.");
+        const auto body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("format") || !body["format"].is_string() ||
+            !body.contains("revision") || !body["revision"].is_number_unsigned() ||
+            (body.contains("object") && !body["object"].is_number_unsigned()))
+            return HttpResponse::error(400, "bad_request", "Expected a mesh format and revision.");
+        const auto format = body["format"].get<std::string>();
+        if (format != "stl" && format != "drc" && format != "3mf")
+            return HttpResponse::error(400, "bad_request", "Unknown mesh format.");
+
+        // Bake instance transforms into independent geometry. Never copy project configuration,
+        // filament assignments, private source filenames or modifier meshes to generic 3MF.
+        Model geometry;
+        {
+            std::lock_guard lock(project->mutex);
+            if (body["revision"] != project->revision)
+                return HttpResponse::error(409, "stale", "Project changed.");
+            for (size_t i = 0; i < project->model.objects.size(); ++i) {
+                if (body.contains("object") && body["object"] != i)
+                    continue;
+                auto mesh = project->model.objects[i]->mesh();
+                if (!mesh.empty())
+                    geometry.add_object(("Object " + std::to_string(i + 1)).c_str(), "", std::move(mesh))->add_instance();
+            }
+        }
+        if (geometry.objects.empty())
+            return HttpResponse::error(422, "empty_project", "Nothing to export.");
+        const auto dir = bfs::path(temporary_dir()) / bfs::unique_path("mesh-%%%%%%%%%%%%%%%%");
+        bfs::create_directories(dir);
+        struct Cleanup
+        {
+            bfs::path dir;
+            ~Cleanup() { boost::system::error_code ec; bfs::remove_all(dir, ec); }
+        } cleanup{dir};
+        const auto filename = "model." + format;
+        const auto path = (dir / filename).string();
+        const bool ok = format == "stl" ? store_stl(path.c_str(), &geometry, true) :
+                        format == "drc" ? store_drc(path.c_str(), &geometry, DRC_BITS_DEFAULT) :
+                                          store_3mf(path.c_str(), &geometry, nullptr, false);
+        if (!ok)
+            return HttpResponse::error(500, "save_failed", "Cannot export geometry.");
+        boost::nowide::ifstream file(path, std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        if (bytes.empty() || file.bad())
+            return HttpResponse::error(500, "save_failed", "Cannot read geometry.");
+        return HttpResponse{200, "application/octet-stream", std::move(bytes),
+                            {{"Content-Disposition", "attachment; filename=" + filename}, {"Cache-Control", "no-store"}}};
     });
 
     server.route("GET", "/api/v1/projects/{id}/project.3mf", [this](const HttpRequest& req) {

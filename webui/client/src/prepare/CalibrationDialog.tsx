@@ -8,6 +8,8 @@ const options: Record<Kind, { title: string; start: number; end: number; step: n
   fine: { title: 'Flow rate · Pass 2', start: -9, end: 0, step: 1, unit: '%' },
   pressure: { title: 'Pressure advance tower', start: 0, end: 0.1, step: 0.002, unit: '' },
   temperature: { title: 'Temperature tower', start: 230, end: 190, step: 5, unit: '°C' },
+  vfa: { title: 'VFA test', start: 40, end: 200, step: 10, unit: 'mm/s' },
+  volumetric: { title: 'Max volumetric speed test', start: 5, end: 20, step: 0.5, unit: 'mm³/s' },
   retraction: { title: 'Retraction tower', start: 0, end: 2, step: 0.1, unit: 'mm' },
 };
 export function CalibrationDialog({
@@ -29,6 +31,13 @@ export function CalibrationDialog({
   const [kind, setKind] = useState<Kind>('flow');
   const [range, setRange] = useState(options.flow);
   const flow = kind === 'flow' || kind === 'fine';
+  const speed = kind === 'vfa' || kind === 'volumetric';
+  const invalid =
+    speed &&
+    (range.start <= (kind === 'vfa' ? 10 : 0) ||
+      range.step <= 0 ||
+      range.end < range.start + range.step ||
+      range.end > (kind === 'vfa' ? 1000 : 200));
   return (
     <dialog className="clone-dialog calibration" aria-label={t('Calibration')} ref={ref} onClose={close}>
       <form
@@ -79,10 +88,18 @@ export function CalibrationDialog({
             ))
           )}
           <p>{t('Creates a new plate for filament 1. Slice it to preview the test.')}</p>
+          <a
+            target="_blank"
+            rel="noopener noreferrer"
+            href="https://www.orcaslicer.com/wiki/calibration_guide"
+          >
+            {t('Calibration Guide')} ↗
+          </a>
+          {invalid && <p role="alert">{t('Invalid value')}</p>}
           {error && <p role="alert">{error}</p>}
         </section>
         <footer className="dialog-buttons">
-          <button className="dialog-button dialog-button-ok" disabled={busy}>
+          <button className="dialog-button dialog-button-ok" disabled={busy || invalid}>
             {t('Create plate')}
           </button>
           <button type="button" className="dialog-button" onClick={close}>

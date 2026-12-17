@@ -9,6 +9,49 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/presets/migrate-filaments:
+    post:
+      operationId: migrateFilamentPresets
+      summary: Preview lost printer compatibility or apply the exact preview after backup.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm: {type: array, items: {$ref: "#/components/schemas/LegacyFilament"}}
+      responses:
+        "200":
+          description: Affected profiles and any migration failures
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profiles, failed]
+                properties:
+                  profiles: {type: array, items: {$ref: "#/components/schemas/LegacyFilament"}}
+                  backup: {type: string}
+                  failed: {type: array, items: {type: string}}
+        "409":
+          description: Preview changed or user presets could not be backed up or locked.
+  /api/v1/inspect-gcode:
+    post:
+      operationId: inspectGcode
+      summary: Parse text G-code into a temporary viewer stream without creating a project or a job.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: OVGC toolpath stream
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "422":
+          description: No usable extrusion moves
   /api/v1/pages:
     get:
       operationId: listPages
@@ -1546,6 +1589,31 @@ paths:
           description: Closed.
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/mesh-export:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: exportGeometry
+      summary: Export transformed model geometry without project settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, format]
+              properties:
+                revision: {type: integer, minimum: 0}
+                format: {type: string, enum: [stl, drc, 3mf]}
+                object: {type: integer, minimum: 0, description: Zero-based object index. Omit for all objects.}
+      responses:
+        "200":
+          description: Mesh data
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "409":
+          description: Project changed
   /api/v1/projects/{id}/project.3mf:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -2292,6 +2360,13 @@ components:
           schema:
             $ref: "#/components/schemas/UnsavedChanges"
   schemas:
+    LegacyFilament:
+      type: object
+      required: [preset, parent, printers]
+      properties:
+        preset: {type: string}
+        parent: {type: string}
+        printers: {type: array, items: {type: string}}
     Access:
       type: object
       required: [state]
@@ -3229,7 +3304,7 @@ components:
       required: [op, kind]
       properties:
         op: { type: string, enum: [plate.calibrate] }
-        kind: { type: string, enum: [flow, fine, pressure, temperature, retraction] }
+        kind: { type: string, enum: [flow, fine, pressure, temperature, retraction, volumetric, vfa] }
         start: { type: number }
         end: { type: number }
         step: { type: number }

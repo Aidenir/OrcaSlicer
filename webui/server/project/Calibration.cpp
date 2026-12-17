@@ -1,5 +1,8 @@
 #include "Calibration.hpp"
 #include "PlateLayout.hpp"
+#include "libslic3r/Flow.hpp"
+#include <algorithm>
+#include <cmath>
 #include "libslic3r/Model.hpp"
 #include "libslic3r/Format/DRC.hpp"
 #include "libslic3r/TriangleMeshSlicer.hpp"
@@ -41,10 +44,14 @@ void flow(Model& samples, bool fine)
 
 void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
 {
+    const bool volume = p.mode == CalibMode::Calib_Vol_speed_Tower;
+    const bool vfa    = p.mode == CalibMode::Calib_VFA_Tower;
     bool temp = p.mode == CalibMode::Calib_Temp_Tower;
     bool pa   = p.mode == CalibMode::Calib_PA_Tower;
     check(check_calib_params(p, config) == CalibParamsError::None && p.step > 0 && p.start >= 0 &&
-              p.end <= (temp ? 500 :
+              p.end <= (volume ? 200 :
+                        vfa ? 1000 :
+                        temp ? 500 :
                         pa   ? 2 :
                                10),
           "Invalid calibration range.");
@@ -55,14 +62,18 @@ void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
         check(lo && hi && p.start <= hi->get_at(0) && p.end >= lo->get_at(0), "Temperature outside filament range.");
     }
     const auto path = resources_dir() + "/calib/" +
-                      (temp ? "temperature_tower/temperature_tower.drc" :
+                      (volume ? "volumetric_speed/SpeedTestStructure.drc" :
+                       vfa ? "vfa/vfa.drc" :
+                       temp ? "temperature_tower/temperature_tower.drc" :
                        pa   ? "pressure_advance/tower_with_seam.drc" :
                               "retraction/retraction_tower.drc");
     TriangleMesh mesh;
     check(load_drc(path.c_str(), &mesh) && !mesh.empty(), "Missing calibration tower.");
     auto box      = mesh.bounding_box();
     double bottom = temp ? (500 - p.start) * 2 + EPSILON : 0;
-    double top    = temp ? (500 - p.end) * 2 + 10 - EPSILON :
+    double top    = volume ? (p.end - p.start + 1) / p.step :
+                    vfa ? vfa_base_block_height * ((p.end - p.start) / p.step + 1) - EPSILON :
+                    temp ? (500 - p.end) * 2 + 10 - EPSILON :
                     pa   ? std::ceil((p.end - p.start) / p.step) + 1 :
                            1.4 + (p.end - p.start) / p.step - EPSILON;
     check(top <= box.size().z() + 0.01 && top > bottom, "Too many steps for this tower.");
@@ -77,7 +88,14 @@ void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
         mesh = TriangleMesh(std::move(upper));
     }
     check(!mesh.empty(), "Empty calibration tower.");
-    auto* obj = samples.add_object(temp ? "Temperature tower" : pa ? "Pressure advance tower" : "Retraction tower", "", std::move(mesh));
+    auto* obj = samples.add_object(volume ? "Max volumetric speed" : vfa ? "VFA" :
+                                    temp ? "Temperature tower" : pa ? "Pressure advance tower" : "Retraction tower", "", std::move(mesh));
+    if (volume) {
+        const double scale = (plate_layout(config, 1).width() - 10) / box.size().x();
+        check(scale > 0, "Insufficient space for calibration brim.");
+        if (scale < 1)
+            obj->scale(scale, 1, 1);
+    }
     obj->center_around_origin();
     obj->add_instance();
     obj->ensure_on_bed();
@@ -87,6 +105,10 @@ void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
     c.set_key_value("brim_type", new ConfigOptionEnum<BrimType>(pa ? btEar : btOuterOnly));
     c.set_key_value("brim_width", new ConfigOptionFloat(pa ? 6 : 5));
     c.set_key_value("brim_object_gap", new ConfigOptionFloat(0));
+    if (volume || vfa) {
+        c.set_key_value("brim_type", new ConfigOptionEnum<BrimType>(volume ? btOuterAndInner : btOuterOnly));
+        c.set_key_value("brim_width", new ConfigOptionFloat(volume ? 5 : 3));
+    }
     if (pa) {
         c.set_key_value("wall_loops", new ConfigOptionInt(2));
         c.set_key_value("seam_position", new ConfigOptionEnum<SeamPosition>(spRear));
@@ -108,8 +130,11 @@ void generate_calibration(const Calibrate& op, Model& model, int& plates, Towers
     if (kind == "flow" || kind == "fine")
         flow(samples, kind == "fine");
     else {
-        check(kind == "temperature" || kind == "pressure" || kind == "retraction", "Unknown calibration.");
-        params.mode                = kind == "temperature" ? CalibMode::Calib_Temp_Tower :
+        check(kind == "temperature" || kind == "pressure" || kind == "retraction" ||
+                  kind == "volumetric" || kind == "vfa", "Unknown calibration.");
+        params.mode                = kind == "volumetric" ? CalibMode::Calib_Vol_speed_Tower :
+                                     kind == "vfa" ? CalibMode::Calib_VFA_Tower :
+                                     kind == "temperature" ? CalibMode::Calib_Temp_Tower :
                                      kind == "pressure"    ? CalibMode::Calib_PA_Tower :
                                                              CalibMode::Calib_Retraction_tower;
         params.start               = a.at("start").get<double>();
@@ -133,12 +158,47 @@ void generate_calibration(const Calibrate& op, Model& model, int& plates, Towers
     }
 }
 
-void configure_calibration(const Calib_Params& p, DynamicPrintConfig& config)
+void configure_calibration(Calib_Params& p, DynamicPrintConfig& config)
 {
     if (p.mode == CalibMode::Calib_None)
         return;
     config.set_key_value("enable_wrapping_detection", new ConfigOptionBool(false));
     config.set_key_value("max_volumetric_extrusion_rate_slope", new ConfigOptionFloat(0));
+    const bool volume = p.mode == CalibMode::Calib_Vol_speed_Tower;
+    if (volume || p.mode == CalibMode::Calib_VFA_Tower) {
+        // Keep the project presets untouched. These overrides apply to this tower only.
+        config.set_key_value("spiral_mode", new ConfigOptionBool(true));
+        config.set_key_value("timelapse_type", new ConfigOptionEnum<TimelapseType>(tlTraditional));
+        config.set_key_value("wall_loops", new ConfigOptionInt(1));
+        config.set_key_value("alternate_extra_wall", new ConfigOptionBool(false));
+        config.set_key_value("top_shell_layers", new ConfigOptionInt(0));
+        config.set_key_value("bottom_shell_layers", new ConfigOptionInt(volume ? 0 : 1));
+        config.set_key_value("sparse_infill_density", new ConfigOptionPercent(0));
+        config.set_key_value("precise_z_height", new ConfigOptionBool(false));
+        config.set_key_value("detect_thin_wall", new ConfigOptionBool(false));
+        config.set_key_value("resonance_avoidance", new ConfigOptionBool(false));
+        config.set_key_value("enable_overhang_speed", new ConfigOptionBoolsNullable(1, false));
+        config.set_key_value("slow_down_layer_time", new ConfigOptionFloats{0.});
+        p.nozzle_based_resize = false;
+    }
+    if (volume) {
+        // Plater::calib_max_vol_speed converts the requested flow to a speed ramp.
+        const double nozzle = config.option<ConfigOptionFloats>("nozzle_diameter")->get_at(0);
+        const double width = nozzle * 1.75, height = nozzle * 0.8;
+        const double ratio = config.option<ConfigOptionFloatsNullable>("filament_flow_ratio")->get_at(0);
+        const double area = Flow(width, height, nozzle).mm3_per_mm() * ratio;
+        check(std::isfinite(area) && area > 0, "Invalid filament flow ratio.");
+        p.start /= area;
+        p.end /= area;
+        p.step /= area;
+        config.set_key_value("layer_height", new ConfigOptionFloat(height));
+        config.set_key_value("outer_wall_line_width", new ConfigOptionFloatOrPercent(width, false));
+        config.set_key_value("spiral_starting_flow_ratio", new ConfigOptionFloat(1));
+        for (auto& h : config.option<ConfigOptionFloats>("max_layer_height")->values)
+            h = std::max(h, height);
+        auto& limit = config.option<ConfigOptionFloats>("filament_max_volumetric_speed")->values.at(0);
+        limit = std::max(limit, 200.);
+    }
     if (p.mode == CalibMode::Calib_Temp_Tower) {
         const auto* lo = config.option<ConfigOptionInts>("nozzle_temperature_range_low");
         const auto* hi = config.option<ConfigOptionInts>("nozzle_temperature_range_high");

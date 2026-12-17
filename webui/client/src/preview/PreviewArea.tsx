@@ -1,3 +1,4 @@
+import { downloadToolpaths } from './toolpathObj';
 import { usePrepareSelection } from '../prepare/selection';
 import { UndoRedo } from '../app/UndoRedo';
 import { useCompact } from '../app/useCompact';
@@ -159,6 +160,7 @@ export function PreviewArea({
   const job = useSliceJob(id, plate);
   const slice = useSlicePlate();
   const compact = useCompact();
+  const [emptyExport, setEmptyExport] = useState(false);
   const [view, setView] = useState<ToolpathView>();
   // Bumped when the viewer changes, so the legend reads it again.
   const [, setVersion] = useState(0);
@@ -382,6 +384,14 @@ export function PreviewArea({
       </div>
       {toolpaths?.complete && view?.hasToolpaths && sliced && result.data && (
         <div className="preview-right">
+          <button
+            type="button"
+            className="dialog-button"
+            onClick={() => setEmptyExport(!downloadToolpaths(view.viewer, plate))}
+          >
+            {t('Export toolpaths as OBJ')}
+          </button>
+          {emptyExport && <span role="alert">{t('No results found')}</span>}
           <Legend
             view={view}
             result={result.data}

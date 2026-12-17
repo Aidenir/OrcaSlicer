@@ -1,3 +1,6 @@
+import { FilamentMigration } from './FilamentMigration';
+import { InspectGcode } from '../preview/InspectGcode';
+import { MeshExport } from './MeshExport';
 import { Preferences } from './Preferences';
 import { PluginPages } from './PluginPages';
 import { PasswordDialog } from './Access';
@@ -53,6 +56,9 @@ function AppMenu() {
   const selected = usePrepareSelection((s) => s.objects);
   const [presets, setPresets] = useState<'import' | 'export'>();
 
+  const [inspect, setInspect] = useState(false);
+  const [migrate, setMigrate] = useState(false);
+  const [mesh, setMesh] = useState(false);
   const [preferences, setPreferences] = useState(false);
   const [pages, setPages] = useState(false);
   const [password, setPassword] = useState(false);
@@ -109,6 +115,9 @@ function AppMenu() {
       {presets && (
         <PresetArchiveDialog exporting={presets === 'export'} onClose={() => setPresets(undefined)} />
       )}
+      {inspect && <InspectGcode close={() => setInspect(false)} />}
+      {migrate && <FilamentMigration close={() => setMigrate(false)} />}
+      {mesh && project && <MeshExport project={project} close={() => setMesh(false)} />}
       {preferences && <Preferences close={() => setPreferences(false)} />}
       {pages && <PluginPages close={() => setPages(false)} />}
       {password && <PasswordDialog onClose={() => setPassword(false)} />}
@@ -186,6 +195,7 @@ function AppMenu() {
               submenu: [
                 { label: t('Plugins'), onSelect: () => setPages(true) },
                 { label: t('New project'), disabled: busy, onSelect: () => make.mutate() },
+                { label: t('Open') + ' G-code', onSelect: () => setInspect(true) },
                 {
                   label: t('Open Project'),
                   shortcut: keys.open_project,
@@ -204,8 +214,14 @@ function AppMenu() {
                   disabled: busy || !project?.objects.length,
                   onSelect: () => project && file.mutate(project),
                 },
+                {
+                  label: t('Export') + ' STL / DRC / 3MF',
+                  disabled: busy || !project?.objects.length,
+                  onSelect: () => setMesh(true),
+                },
                 { label: t('Import ZIP Archive'), disabled: busy, onSelect: () => zip.current?.click() },
                 { label: t('Import Configs'), disabled: busy, onSelect: () => setPresets('import') },
+                { label: t('Migrate Filament Presets'), onSelect: () => setMigrate(true) },
                 {
                   label: t('Export Preset Bundle'),
                   disabled: busy,

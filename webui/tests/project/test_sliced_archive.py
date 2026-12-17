@@ -81,6 +81,98 @@ class SlicedArchive(unittest.TestCase):
             time.sleep(0.1)
         self.fail("Job timed out " + job)
 
+    def test_migrate_filaments(self):
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        path = "presets/migrate-filaments"
+        parent = "Bambu PA6-CF @BBL P2S"
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("filament/Legacy.json", json.dumps({
+                "name": "Legacy", "filament_settings_id": ["Legacy"], "inherits": parent,
+                "from": "User", "version": "2.4.0.0", "is_custom_defined": "0",
+                "filament_cost": ["25"]}))
+        self.assertEqual(self.api("presets/bundle", data.getvalue())["imported"], 1)
+        preview = self.api(path, {})["profiles"]
+        self.assertEqual(len(preview), 1)
+        self.assertEqual(preview[0]["preset"], "Legacy")
+        self.assertIn("Bambu Lab P2S 0.6 nozzle", preview[0]["printers"])
+        with self.assertRaises(HTTPError) as error:
+            self.api(path, {"confirm": []})
+        self.assertEqual(error.exception.code, 409)
+        result = self.api(path, {"confirm": preview})
+        self.assertEqual(result["failed"], [])
+        with zipfile.ZipFile(self.directory / result["backup"]) as backup:
+            original, = [n for n in backup.namelist() if n.endswith("/Legacy.json")]
+            self.assertNotIn("compatible_printers", json.loads(backup.read(original)))
+        self.assertEqual(self.api(path, {"confirm": preview})["profiles"], [])
+        self.assertEqual(len(list(self.directory.glob("filament_preset_migration_*.zip"))), 1)
+
+    def test_inspect_gcode(self):
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        root = "projects/" + self.api("projects", {})["id"]
+        self.api(root + "/import?filename=test.obj", (ROOT / "tests/data/20mm_cube.obj").read_bytes())
+        plate = root + "/plates/1"
+        self.run_job(plate + "/slice")
+        before = self.api(root)
+        code = self.api(plate + "/gcode")
+        stream = self.api("inspect-gcode", code)
+        self.assertEqual(stream[:4], b"OVGC")
+        self.assertGreater(struct.unpack_from("<I", stream, 12)[0], 1000)
+        for bad in [b"broken", b"\x00", b"G1 X4 Y2\n"]:
+            with self.assertRaises(HTTPError) as error:
+                self.api("inspect-gcode", bad)
+            self.assertIn(error.exception.code, (400, 422))
+        self.assertEqual(before, self.api(root))
+        self.assertEqual(code, self.api(plate + "/gcode"))
+
+    def test_mesh_export(self):
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        root = "projects/" + self.api("projects", {})["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        for i in range(2):
+            self.api(f"{root}/import?filename=part{i}.obj", cube)
+            scene = self.api(root + "/ops", dict(op="instance.transform", object=i, instance=0,
+                                                  position=[100 + i * 50, 100, 10]))
+        for fmt, index, count, width in [("stl", None, 1, 70), ("drc", None, 1, 70),
+                                          ("3mf", None, 2, 70), ("stl", 1, 1, 20), ("drc", 0, 1, 20)]:
+            with self.subTest(format=fmt, index=index):
+                request = dict(format=fmt, revision=scene["revision"])
+                if index is not None:
+                    request["object"] = index
+                data = self.api(root + "/mesh-export", request)
+                other = "projects/" + self.api("projects", {})["id"]
+                loaded = self.api(other + "/import?filename=model." + fmt, data)
+                self.assertEqual(len(loaded["objects"]), count)
+                boxes = [o["instances"][0]["bbox"] for o in loaded["objects"]]
+                self.assertAlmostEqual(max(b["max"][0] for b in boxes) - min(b["min"][0] for b in boxes),
+                                       width, places=2)
+                if fmt == "3mf":
+                    self.assertAlmostEqual(boxes[0]["min"][0], 90, places=2)
+        with self.assertRaises(HTTPError) as error:
+            self.api(root + "/mesh-export", dict(format="stl", revision=scene["revision"]-1))
+        self.assertEqual(error.exception.code, 409)
+
+    def test_speed_towers(self):
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        before = self.api("presets/print/config", project=pid)["values"]
+        for plate, kind, start, end, step in [(2, "volumetric", 5, 8, 0.5), (3, "vfa", 40, 60, 10)]:
+            op = dict(op="plate.calibrate", kind=kind, start=start, end=end, step=step)
+            with self.assertRaises(HTTPError):
+                self.api(root + "/ops", dict(op, step=0))
+            scene = self.api(root + "/ops", op)
+            self.assertEqual(len(scene["plates"]), plate)
+            target = f"{root}/plates/{plate}"
+            self.run_job(target + "/slice")
+            code = self.api(target + "/gcode")
+            feeds = set(re.findall(rb"^G1 .*?F([0-9.]+)", code, re.M))
+            self.assertGreater(len(feeds), 2)
+            if kind == "vfa":
+                for speed in [2400, 3000, 3600]:
+                    self.assertIn(str(speed).encode(), feeds)
+        self.assertEqual(before, self.api("presets/print/config", project=pid)["values"])
+
     def test_project_surface(self):
         self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
         pid = self.api("projects", {})["id"]
