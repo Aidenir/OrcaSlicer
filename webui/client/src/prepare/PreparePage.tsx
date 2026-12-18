@@ -129,6 +129,16 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
           <header className="sidebar-title">
             <Icon name="filament" size={18} />
             <span>{t('Filament')}</span>
+            {count > 1 && (
+              <button
+                className="sidebar-title-button flush-button"
+                type="button"
+                disabled={busy}
+                onClick={() => setFlushing(true)}
+              >
+                {t('Flushing volumes')}
+              </button>
+            )}
             <button
               type="button"
               className="sidebar-title-button"
@@ -142,7 +152,6 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
             <button
               type="button"
               className="sidebar-title-button"
-              style={{ marginLeft: 0 }}
               aria-label={t('Remove last filament')}
               title={
                 lastInUse
@@ -155,16 +164,6 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
               −
             </button>
           </header>
-          {count > 1 && (
-            <button
-              className="sidebar-link flush-link"
-              type="button"
-              disabled={busy}
-              onClick={() => setFlushing(true)}
-            >
-              {t('Flushing volumes')}
-            </button>
-          )}
           {flushing && <FlushingVolumes onClose={() => setFlushing(false)} />}
           {assign !== undefined && state && (
             <FilamentAssignments

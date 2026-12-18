@@ -1,6 +1,12 @@
-.filament-section .flush-link {
-  margin: 4px 8px;
-  min-height: var(--orca-target);
+.filament-section .sidebar-title-button + .sidebar-title-button {
+  margin-left: 0;
+}
+.filament-section .flush-button {
+  width: auto;
+  height: auto;
+  padding: 4px 8px;
+  font-size: var(--orca-font-12);
+  border-color: var(--orca-input-border);
 }
 dialog.flush-dialog[open] {
   height: auto;

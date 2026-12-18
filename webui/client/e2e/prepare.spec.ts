@@ -979,7 +979,11 @@ test('flushing volumes keep directions distinct and preview the multiplier', asy
     });
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Flushing volumes' }).click();
+  const header = page.locator('.filament-section header');
+  const flush = header.getByRole('button', { name: 'Flushing volumes' });
+  await expect(flush).toBeVisible();
+  await page.screenshot({ path: 'test-results/filament-header.png' });
+  await flush.click();
   const dialog = page.getByRole('dialog', { name: 'Flushing volumes' });
   await dialog.getByText('Recalculate').click();
   await dialog.getByLabel('From filament 1 to filament 2').fill('320');
@@ -989,4 +993,11 @@ test('flushing volumes keep directions distinct and preview the multiplier', asy
   await dialog.getByText('Apply', { exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(saved).toEqual({ project: 'a', version: 2, matrix: [0, 320, 370, 0], multipliers: [0.5] });
+
+  await page.setViewportSize({ width: 375, height: 750 });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.locator('.sheet-pages').getByRole('button', { name: 'Filament' }).click();
+  await expect(flush).toBeInViewport();
+  await expect(header.getByRole('button', { name: 'Remove last filament' })).toBeInViewport();
+  await page.screenshot({ path: 'test-results/filament-header-mobile.png' });
 });
