@@ -264,6 +264,31 @@ class SlicedArchive(unittest.TestCase):
                     self.assertIn(str(speed).encode(), feeds)
         self.assertEqual(before, self.api("presets/print/config", project=pid)["values"])
 
+    def test_project_filament_palette(self):
+        source = self.api("projects", {})["id"]
+        target = self.api("projects", {}, project=source)["id"]
+        initial = self.api("presets", project=source)["filament"]
+        colors = ["#FFFFFF", "#FFFFFF", "#2850E0", "#AF7933", "#00AE42"]
+        slots = [dict(name=initial["selected"][0], color=color) for color in colors]
+        self.api("presets/filaments/assign", dict(selected=initial["selected"], colors=initial["colors"],
+                                                slots=slots), "PUT", source)
+        root = "projects/" + source
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        self.api(root + "/import?filename=cube.obj", cube)
+        self.api(root + "/ops", dict(op="object.set_filament", objects=[0], filament=5))
+        archive = self.api(root + "/project.3mf")
+        path = "projects/" + target + "/import?filename=palette.3mf"
+        self.assertEqual(self.api(path, archive)["objects"][0]["filament"], 5)
+        imported = self.api("presets", project=target)["filament"]
+        self.assertEqual(imported["colors"], colors)
+        self.assertEqual(imported["selected"], [slot["name"] for slot in slots])
+        self.assertEqual(self.api("presets/flush", project=target)["slots"], list(range(5)))
+        # Adding more geometry must leave the edited project palette intact.
+        self.api("presets/filaments", {"count": 6, "colour": "#234567"}, "PUT", target)
+        self.api(path, archive)
+        self.assertEqual(self.api("presets", project=target)["filament"]["colors"], colors + ["#234567"])
+        self.assertEqual(self.api("presets", project=source)["filament"]["colors"], colors)
+
     def test_project_surface(self):
         self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
         pid = self.api("projects", {})["id"]

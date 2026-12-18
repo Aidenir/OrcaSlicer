@@ -474,7 +474,11 @@ Paste a Thingiverse, Printables or MakerWorld model page outside an editing fiel
 choose **Import from link** under **File** or on the **Project** page. Check the models
 you want and choose **Import**. The slicer downloads the selection first, then opens it
 in one new project in Prepare. For MakerWorld, the list contains 3MF print profiles.
-The linked profile is preselected when available. Check the printer and settings before slicing.
+The linked profile is preselected when available. Opening a 3MF in an empty project
+keeps the filament colors and slot order, including unused slots. Matching installed
+filament presets are used when compatible. Otherwise the project keeps local filament
+presets. Check the materials and printer before slicing. Adding files to a populated
+project leaves its palette unchanged.
 
 When available, the browser shows the site's public file thumbnail or the first plate
 of each MakerWorld profile automatically. Click it to enlarge it. These images do not

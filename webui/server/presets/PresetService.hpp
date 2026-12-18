@@ -148,7 +148,7 @@ public:
     // Projects share the installed library, but each has its own selected and edited presets.
     void track(const std::string& id, const std::string& source = {}, nlohmann::json saved = nullptr);
     std::vector<std::string> project_surfaces(const std::string& id);
-    void import_surface(const std::string& id, const std::string& surface);
+    void import_project_settings(const std::string& id, const DynamicPrintConfig& source);
     void forget(const std::string& id);
     nlohmann::json workspace(const std::string& id) const;
     uint64_t generation(const std::string& id) const;

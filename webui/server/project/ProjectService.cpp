@@ -853,7 +853,7 @@ HttpResponse preview_model(const HttpRequest& req)
 } // namespace
 
 bool ProjectService::import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error,
-                                 std::optional<Into> into, int plate)
+                                 std::optional<Into> into, int plate, bool restoring)
 {
     const auto project = find(id);
     if (!project) {
@@ -1015,8 +1015,9 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     const auto   publishing    = std::chrono::steady_clock::now();
     changed(*project);
     lock.unlock();
-    if (keep_layout && file_config.has("curr_bed_type"))
-        m_presets.import_surface(id, file_config.opt_serialize("curr_bed_type"));
+    // A restored workspace already has its exact selection and unsaved edits.
+    if (keep_layout && !restoring)
+        m_presets.import_project_settings(id, file_config);
     BOOST_LOG_TRIVIAL(info) << "Imported " << filename << " (" << bytes.size() << " bytes): read " << read_seconds << " s, placed "
                             << place_seconds << " s, meshes " << seconds(publishing) << " s";
     return true;
@@ -1372,7 +1373,7 @@ void ProjectService::restore_file(const std::string& id)
     std::string error;
     if (!meta.at("empty").get<bool>()) {
         std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        if (!import_file(id, "project.3mf", bytes, error))
+        if (!import_file(id, "project.3mf", bytes, error, std::nullopt, 0, true))
             throw std::runtime_error(error);
     }
     p->name = meta.at("name").get<std::string>();

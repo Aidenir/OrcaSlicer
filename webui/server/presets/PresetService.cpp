@@ -163,6 +163,11 @@ json points(const ConfigOptionPoints* option)
     return out;
 }
 
+bool valid_filament_color(const std::string& color)
+{
+    return color.size() == 7 && color.front() == '#' && color.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos;
+}
+
 std::string filament_color(const PresetCollection& filaments, const std::string& name)
 {
     const Preset* preset = filaments.find_preset(name);
@@ -364,17 +369,51 @@ std::vector<std::string> PresetService::project_surfaces(const std::string& id)
     return choices.at("types").get<std::vector<std::string>>();
 }
 
-void PresetService::import_surface(const std::string& id, const std::string& surface)
+void PresetService::import_project_settings(const std::string& id, const DynamicPrintConfig& source)
 {
     std::lock_guard lock(m_mutex);
     if (!m_workspaces.count(id))
         return;
     activate(id);
-    auto& config = m_bundle->project_config;
-    if (surface == config.opt_serialize("curr_bed_type") || !supports_surface(surface_choices(*m_bundle), surface))
+    auto& bundle = *m_bundle;
+    auto& config = bundle.project_config;
+    bool modified = false;
+    if (source.has("curr_bed_type")) {
+        const auto surface = source.opt_serialize("curr_bed_type");
+        if (surface != config.opt_serialize("curr_bed_type") && supports_surface(surface_choices(bundle), surface)) {
+            ConfigSubstitutionContext substitutions(SUBSTITUTION_RULE);
+            config.set_deserialize("curr_bed_type", surface, substitutions);
+            modified = true;
+        }
+    }
+
+    // Part and painted-face assignments are one-based indices. Preserve the order,
+    // including duplicates and unused slots, without installing presets from the file.
+    const auto* palette = source.option<ConfigOptionStrings>("filament_colour");
+    const auto* names = source.option<ConfigOptionStrings>("filament_settings_id");
+    if (palette && !palette->values.empty() && palette->values.size() <= MAXIMUM_EXTRUDER_NUMBER) {
+        const auto count = palette->values.size();
+        if (count != bundle.filament_presets.size())
+            bundle.set_num_filaments(unsigned(count), "");
+        auto& colors = config.option<ConfigOptionStrings>("filament_colour")->values;
+        auto& multi = config.option<ConfigOptionStrings>("filament_multi_colour")->values;
+        for (size_t i = 0; i < count; ++i) {
+            const auto& color = palette->values[i];
+            if (valid_filament_color(color))
+                multi[i] = colors[i] = color;
+            if (names && i < names->values.size() && !names->values[i].empty()) {
+                const auto* preset = bundle.filaments.find_preset(names->values[i]);
+                if (preset && preset->is_visible && preset->is_compatible &&
+                    !(i == m_filament_slot && bundle.filaments.current_is_dirty()))
+                    bundle.set_filament_preset(i, preset->name);
+            }
+        }
+        sync_filament_slot();
+        m_flush.refresh(bundle, m_app_config->get("auto_calculate_flush") != "disabled");
+        modified = true;
+    }
+    if (!modified)
         return;
-    ConfigSubstitutionContext substitutions(SUBSTITUTION_RULE);
-    config.set_deserialize("curr_bed_type", surface, substitutions);
     ++m_generation;
     m_workspaces[id] = {capture(), generation()};
     changed();
@@ -1545,7 +1584,7 @@ void PresetService::add_routes(HttpServer& server)
                     !slot.contains("color") || !slot["color"].is_string())
                     return invalid;
                 const auto color = slot["color"].get<std::string>();
-                if (color.size() != 7 || color.front() != '#' || color.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+                if (!valid_filament_color(color))
                     return invalid;
                 const auto name = slot["name"].get<std::string>();
                 if (i < bundle.filament_presets.size() && name == bundle.filament_presets[i])
