@@ -283,6 +283,10 @@ loaded trays in order. Extra filament slots are retained so existing assignments
 Choose compatible presets for unmatched materials, check the swatches and click **Apply**.
 Assign objects from their context menu or paint individual faces, then slice again.
 
+Use **−** in the Filament header to remove the last filament. If an object, part or painted
+area uses it, choose a replacement for all plates and click **Remove**. **Undo** restores
+the filament and its assignments together. Every project keeps at least one filament.
+
 With multiple filaments, choose **Flushing volumes** in the Filament header in Prepare or Preview. Each row is the old
 filament and each column is the new one. Select the nozzle, edit a transition in mm³
 or choose **Recalculate**, then check the scaled results and choose **Apply**.

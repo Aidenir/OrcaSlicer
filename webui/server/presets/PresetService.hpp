@@ -150,6 +150,7 @@ public:
     void track(const std::string& id, const std::string& source = {}, nlohmann::json saved = nullptr);
     std::vector<std::string> project_surfaces(const std::string& id);
     void import_project_settings(const std::string& id, const DynamicPrintConfig& source, bool complete = false);
+    nlohmann::json remove_last_filament(const std::string& id, int slot, int replacement, nlohmann::json& previous);
     void restore_workspace(const std::string& id, const nlohmann::json& data);
     std::function<void(const std::string&, nlohmann::json)> on_edit;
     void forget(const std::string& id);

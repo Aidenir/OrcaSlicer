@@ -14,6 +14,7 @@
 
 #include "libslic3r/BoundingBox.hpp"
 #include "libslic3r/Config.hpp"
+#include "libslic3r/FilamentMixer.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/Format/3mf.hpp"
 #include "libslic3r/Format/DRC.hpp"
@@ -29,6 +30,8 @@
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/TriangleMesh.hpp"
+#include "libslic3r/TriangleSelector.hpp"
+#include "libslic3r/libslic3r.h"
 #include "libslic3r/Utils.hpp"
 
 #include <boost/algorithm/string/predicate.hpp>
@@ -1997,6 +2000,42 @@ void ProjectService::add_routes(HttpServer& server)
             return HttpResponse::error(422, "op_refused", error);
         const auto bytes = encode_mesh(scratch.objects.front()->volumes.at(body["volume"].get<size_t>())->mesh().its);
         return HttpResponse{200, "application/octet-stream", std::string(bytes.begin(), bytes.end()), {}};
+    });
+
+    server.route("POST", "/api/v1/projects/{id}/remove-filament", [this](const HttpRequest& req) {
+        const auto project = find(req.params.at("id"));
+        if (!project)
+            return HttpResponse::error(404, "not_found", "No project.");
+        const auto body = json::parse(req.body, nullptr, false);
+        if (!body.is_object() || !body.contains("slot") || !body["slot"].is_number_integer() ||
+            !body.contains("replacement") || !body["replacement"].is_number_integer() ||
+            body["slot"] < 2 || body["slot"] > MAXIMUM_EXTRUDER_NUMBER ||
+            body["replacement"] < 1 || body["replacement"] >= body["slot"])
+            return HttpResponse::error(400, "invalid_filament", "Choose a remaining filament.");
+        const int slot = body["slot"].get<int>();
+        const int replacement = body["replacement"].get<int>();
+        std::lock_guard lock(project->mutex);
+        if (!body.contains("revision") || body["revision"] != project->revision)
+            return HttpResponse::error(409, "stale", "The project changed. Try removing the filament again.");
+
+        auto before = project->snapshot("Remove filament");
+        json state;
+        try {
+            state = m_presets.remove_last_filament(project->id, slot, replacement, before.presets);
+        } catch (const std::exception& e) {
+            return HttpResponse::error(422, "invalid_filament", e.what());
+        }
+        const std::map<int, int> slots{{slot - 1, replacement - 1}};
+        // Painting supports fewer slots than the project palette.
+        if (slot <= int(EnforcerBlockerType::ExtruderMax))
+            remap_model_filament_slots(project->model, slots);
+        else
+            remap_model_filament_configs(project->model, slots, true);
+        for (auto& [plate, config] : project->plate_settings)
+            remap_feature_filaments(config, slots);
+        project->push_undo(std::move(before));
+        changed(*project);
+        return HttpResponse::json(200, state.dump());
     });
 
     // One operation on the project's objects (ProjectOps.hpp); the reply is the project after it.

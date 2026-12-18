@@ -290,6 +290,34 @@ class SlicedArchive(unittest.TestCase):
         self.assertEqual(self.api("presets", project=target)["filament"]["colors"], colors + ["#234567"])
         self.assertEqual(self.api("presets", project=source)["filament"]["colors"], colors)
 
+    def test_remove_last_filament(self):
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        self.api(root + "/import?filename=cube.obj", (ROOT / "tests/data/20mm_cube.obj").read_bytes())
+        palette = self.api("presets/filaments", {"count": 3}, "PUT", pid)["filament"]
+        self.api(root + "/ops", dict(op="object.set_filament", objects=[0], filament=3))
+        self.api(root + "/ops", dict(op="volume.set_filament", object=0, volumes=[0], filament=1))
+        scene = self.api(root + "/ops", dict(op="object.edit", object=0, volume=0, action="paint",
+                                              channel="material", faces=[[0, 3], [1, 1]]))
+        remove = dict(slot=3, replacement=2, revision=scene["revision"])
+        for invalid in [dict(remove, replacement=3), dict(remove, slot=4), dict(remove, revision=0)]:
+            with self.assertRaises(HTTPError):
+                self.api(root + "/remove-filament", invalid)
+        self.assertEqual(self.api(root)["revision"], scene["revision"])
+        updated = self.api(root + "/remove-filament", remove)["filament"]
+        self.assertEqual(updated["colors"], palette["colors"][:2])
+
+        def check(project, slot):
+            obj = project["objects"][0]
+            self.assertEqual(obj["filament"], slot)
+            self.assertEqual(obj["volumes"][0]["filament"], 1)
+            self.assertEqual(obj["volumes"][0]["painting"]["material"], [[0, slot], [1, 1]])
+            self.assertEqual(len(self.api("presets", project=pid)["filament"]["selected"]), slot)
+
+        check(self.api(root), 2)
+        check(self.api(root + "/undo", {}), 3)
+        check(self.api(root + "/redo", {}), 2)
+
     def test_project_surface(self):
         self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
         pid = self.api("projects", {})["id"]

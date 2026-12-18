@@ -1797,6 +1797,15 @@ button.filament-swatch {
   cursor: pointer;
   padding: 0;
 }
+dialog.remove-filament[open] {
+  width: min(440px, 95vw);
+  height: fit-content;
+  max-height: 90dvh;
+  overflow: auto;
+}
+dialog.remove-filament label {
+  cursor: pointer;
+}
 dialog.assignments {
   width: min(560px, 95vw);
   max-height: 90dvh;
@@ -1837,7 +1846,7 @@ dialog.assignments {
   border-radius: 4px;
   margin-bottom: 6px;
 }
-.assignment-line input {
+.assignment-line input[type='color'] {
   padding: 0;
   width: 38px;
   height: 30px;

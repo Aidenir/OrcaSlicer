@@ -1,6 +1,6 @@
 import { useI18n } from '../i18n/store';
 import { zipSync } from 'fflate';
-import { PRESETS_KEY, type PresetState } from './presets';
+import { PRESETS_KEY, presetsChanged, type PresetState } from './presets';
 import { uploadThumbnail } from '../scene/thumbnail';
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { create } from 'zustand';
@@ -235,6 +235,17 @@ export function useImportFiles() {
         for (const file of models) project = await importFile(id, file, `&plate=${plate}&settings=geometry`);
       }
       return project;
+    },
+  });
+}
+
+export function useRemoveFilament() {
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; revision: number; slot: number; replacement: number }) =>
+      unwrap(api.POST('/api/v1/projects/{id}/remove-filament', { params: { path: { id } }, body })),
+    onSuccess: (state, { id }) => {
+      if (useCurrentProject.getState().id === id) presetsChanged(state);
+      applyProjectEvent('project.changed', { id });
     },
   });
 }

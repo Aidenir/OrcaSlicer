@@ -10,6 +10,7 @@
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/Config.hpp"
 #include "libslic3r/Point.hpp"
+#include "libslic3r/FilamentMixer.hpp"
 #include "libslic3r/FlushVolCalc.hpp"
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PresetBundle.hpp"
@@ -1108,6 +1109,31 @@ bool PresetService::set_filament_count(size_t count, const std::string& colour, 
     }
     changed();
     return true;
+}
+
+// The project owns the undo step for the palette and the model together.
+json PresetService::remove_last_filament(const std::string& id, int slot, int replacement, json& previous)
+{
+    std::lock_guard lock(m_mutex);
+    activate(id);
+    if (slot < 2 || size_t(slot) != m_bundle->filament_presets.size() || replacement < 1 || replacement >= slot)
+        throw std::invalid_argument("Check the last filament and its replacement.");
+    previous = capture();
+    auto merged = project_config(id);
+    std::string error;
+    if (!set_filament_count(slot - 1, "", error))
+        throw std::invalid_argument(error);
+    // Keep imported per-slot settings for the surviving filaments, including repeated presets.
+    for (auto& [key, value] : m_slot_changes.items()) {
+        auto* values = dynamic_cast<ConfigOptionVectorBase*>(merged.option(key));
+        if (values && values->size() == size_t(slot)) {
+            values->resize(slot - 1);
+            value = merged.opt_serialize(key);
+        }
+    }
+    remap_feature_filaments(m_bundle->prints.get_edited_preset().config, {{slot - 1, replacement - 1}});
+    m_workspaces[id] = {capture(), generation()};
+    return state_locked();
 }
 
 json PresetService::catalog() const

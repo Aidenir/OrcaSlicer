@@ -849,6 +849,12 @@ test('sets and resets plate filament order across layer ranges', async ({ page }
     state.filament.colors = Array<string>(count).fill('#F2754E');
     return route.fulfill({ json: state });
   });
+  await page.route('**/api/v1/projects/1/remove-filament', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ revision: project.revision, slot: 2, replacement: 1 });
+    state.filament.selected.pop();
+    state.filament.colors.pop();
+    return route.fulfill({ json: state });
+  });
   await page.route('**/api/v1/projects', (route) => route.fulfill({ json: { projects: [project] } }));
   await page.route('**/api/v1/projects/1', (route) => route.fulfill({ json: project }));
   await page.route('**/api/v1/projects/1/settings', (route) => {
@@ -898,10 +904,10 @@ test('sets and resets plate filament order across layer ranges', async ({ page }
   await expect(combo(page, 'Filament 2')).toBeHidden();
 });
 
-test('keeps the last filament when a part uses it', async ({ page }) => {
+test('removing an in-use filament requires choosing a replacement and supports cancel', async ({ page }) => {
   const state = await fakeServer(page);
-  state.filament.selected.push('Generic PETG @System');
-  state.filament.colors.push('#123456');
+  state.filament.selected.push('Generic PETG @System', 'Generic PLA @System');
+  state.filament.colors.push('#123456', '#AE96D4');
   const project = {
     id: '1',
     name: 'Test',
@@ -913,16 +919,34 @@ test('keeps the last filament when a part uses it', async ({ page }) => {
         name: 'Cube',
         filament: 1,
         instances: [],
-        volumes: [{ id: 8, name: 'Part', filament: 2, type: 'part' }],
+        volumes: [{ id: 8, name: 'Part', filament: 3, type: 'part' }],
       },
     ],
   };
   await page.route('**/api/v1/projects', (route) => route.fulfill({ json: { projects: [project] } }));
   await page.route('**/api/v1/projects/1', (route) => route.fulfill({ json: project }));
+  let request: unknown;
+  await page.route('**/api/v1/projects/1/remove-filament', (route) => {
+    request = route.request().postDataJSON();
+    state.filament.selected.pop();
+    state.filament.colors.pop();
+    project.objects[0]!.volumes[0]!.filament = 2;
+    return route.fulfill({ json: state });
+  });
   await page.goto('/');
   const remove = page.getByRole('button', { name: 'Remove last filament' });
-  await expect(remove).toHaveAttribute('title', /Reassign objects/);
-  await expect(remove).toBeDisabled();
+  await remove.click();
+  const dialog = page.getByRole('dialog', { name: 'Remove filament 3' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(request).toBeUndefined();
+  await expect(combo(page, 'Filament 3')).toBeVisible();
+  await remove.click();
+  await dialog.getByRole('radio', { name: /Generic PETG/ }).check();
+  await page.screenshot({ path: 'test-results/remove-filament.png' });
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(combo(page, 'Filament 3')).toBeHidden();
+  await expect(combo(page, 'Filament 2')).toBeVisible();
+  expect(request).toEqual({ revision: 1, slot: 3, replacement: 2 });
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {

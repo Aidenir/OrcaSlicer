@@ -7,10 +7,11 @@ import { useEffect, useState, useMemo } from 'react';
 
 import { usePresets, useFilamentCount } from '../api/presets';
 import { useFilamentTrays } from './filamentTrays';
-import { openProject, useProject } from '../api/projects';
+import { openProject, useProject, useRemoveFilament } from '../api/projects';
 import { useT } from '../i18n/store';
 import { PreviewArea } from '../preview/PreviewArea';
 import { Icon } from '../ui/Icon';
+import { RemoveFilament } from './RemoveFilament';
 import { FilamentAssignments } from './FilamentAssignments';
 import { PlateArea } from './PlateArea';
 import { PresetArchiveDialog } from './PresetArchiveDialog';
@@ -67,11 +68,25 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const select = usePresetSwitch('filament', filament);
   const project = useProject();
   const resize = useFilamentCount();
+  const remove = useRemoveFilament();
+  const [confirmation, setConfirmation] = useState<{ id: string; revision: number; slot: number }>();
   const count = state?.filament.selected.length ?? 0;
-  const lastInUse = project.data?.objects.some(
-    (object) => object.filament === count || object.volumes.some((part) => part.filament === count),
-  );
-  const busy = select.isPending || resize.isPending || copy.isPending;
+  function removeLast() {
+    if (!project.data) return;
+    remove.reset();
+    const { id, revision, objects } = project.data;
+    const target = { id, revision, slot: count };
+    const inUse = objects.some(
+      (object) =>
+        object.filament === count ||
+        object.volumes.some(
+          (part) => part.filament === count || part.painting?.material?.some((row) => row[1] === count),
+        ),
+    );
+    if (inUse) setConfirmation(target);
+    else remove.mutate({ ...target, replacement: 1 });
+  }
+  const busy = remove.isPending || select.isPending || resize.isPending || copy.isPending;
   // The filaments as the desktop's menus name them: by their presets' labels (Preset::label()).
   const filamentNames =
     state?.filament.selected.map(
@@ -153,17 +168,36 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
               type="button"
               className="sidebar-title-button"
               aria-label={t('Remove last filament')}
-              title={
-                lastInUse
-                  ? t('Reassign objects and parts using this filament before removing it.')
-                  : t('Remove last filament')
-              }
-              disabled={busy || count <= 1 || !project.data || lastInUse}
-              onClick={() => resize.mutate(count - 1)}
+              title={t('Remove last filament')}
+              disabled={busy || count <= 1 || !project.data}
+              onClick={removeLast}
             >
               −
             </button>
           </header>
+          {confirmation && state && count > 1 && (
+            <RemoveFilament
+              names={filamentNames}
+              colors={state.filament.colors}
+              busy={remove.isPending}
+              error={remove.error}
+              onRemove={(replacement) =>
+                remove.mutate(
+                  { ...confirmation, replacement },
+                  { onSuccess: () => setConfirmation(undefined) },
+                )
+              }
+              onClose={() => {
+                remove.reset();
+                setConfirmation(undefined);
+              }}
+            />
+          )}
+          {!confirmation && remove.error && (
+            <p role="alert" className="sidebar-error">
+              {remove.error.message}
+            </p>
+          )}
           {flushing && <FlushingVolumes onClose={() => setFlushing(false)} />}
           {assign !== undefined && state && (
             <FilamentAssignments

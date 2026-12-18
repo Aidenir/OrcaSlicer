@@ -1110,7 +1110,7 @@ paths:
     put:
       operationId: setFilamentCount
       summary: >
-        Sets how many filaments the project uses, as the sidebar's add and remove filament buttons do
+        Sets how many filaments the project uses without reassigning model references
         (PresetBundle::set_num_filaments). A new slot copies the last one's preset. Publishes
         presets.changed.
       requestBody:
@@ -1842,6 +1842,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/projects/{id}/remove-filament:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: removeLastFilament
+      summary: Remove the last filament and reassign model references in one undo step.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, slot, replacement]
+              properties:
+                revision: {type: integer}
+                slot: {type: integer, minimum: 2, maximum: 64}
+                replacement: {type: integer, minimum: 1, maximum: 63}
+      responses:
+        "200":
+          description: The updated preset state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The project changed.
+        "422":
+          description: The last slot changed or contains unsaved edits.
   /api/v1/projects/{id}/undo:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
