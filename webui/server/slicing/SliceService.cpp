@@ -11,6 +11,12 @@
 #include "presets/PresetService.hpp"
 #include "project/ProjectService.hpp"
 #include "ToolpathExport.hpp"
+#include "ToolpathFormat.hpp"
+#include <boost/filesystem/directory.hpp>
+#include <miniz/miniz.h>
+#include <openssl/evp.h>
+#include <sstream>
+#include <ctime>
 
 #include "libslic3r/Config.hpp"
 #include "libslic3r/CustomGCode.hpp"
@@ -56,6 +62,7 @@ struct SliceService::Result
     std::string                                 thumbnail;
     std::string                                 toolpath_path;
     std::vector<uint64_t>                       chunk_ends;
+    std::string                                 overview;
     json                                        summary;
     std::shared_ptr<ArchiveMetadata>            metadata;
     mutable std::atomic<bool>                   archive_ready{false};
@@ -195,9 +202,301 @@ std::string safe_file_name(std::string name)
 
 } // namespace
 
+// The workspace includes the model, plate overrides and unsaved preset edits.
+// Check the resolved settings too, since installed presets may change independently.
+static json digest(std::istream& in, std::vector<size_t>* lines = nullptr)
+{
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> hash(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+    if (!hash || EVP_DigestInit_ex(hash.get(), EVP_sha256(), nullptr) != 1)
+        throw std::runtime_error("Cannot initialize preview checksum.");
+    char buffer[65536];
+    size_t offset = 0;
+    while (in.read(buffer, sizeof(buffer)) || in.gcount()) {
+        if (EVP_DigestUpdate(hash.get(), buffer, in.gcount()) != 1)
+            throw std::runtime_error("Cannot update preview checksum.");
+        if (lines)
+            for (std::streamsize i = 0; i < in.gcount(); ++i)
+                if (buffer[i] == '\n')
+                    lines->push_back(offset + i + 1);
+        offset += in.gcount();
+    }
+    std::vector<unsigned char> bytes(32);
+    if (!in.eof() || in.bad() || EVP_DigestFinal_ex(hash.get(), bytes.data(), nullptr) != 1)
+        throw std::runtime_error("Cannot verify cached preview.");
+    return bytes;
+}
+
+static json file_digest(const bfs::path& path, std::vector<size_t>* lines = nullptr)
+{
+    boost::nowide::ifstream in(path.string(), std::ios::binary);
+    return digest(in, lines);
+}
+
+static json settings_digest(const DynamicPrintConfig& config)
+{
+    json values;
+    for (const auto& key : config.keys()) {
+        // A printer without AMS slots round-trips [] as [""] through AppConfig.
+        if (key == "extruder_ams_count") {
+            const auto& slots = config.option<ConfigOptionStrings>(key)->values;
+            if (slots.empty() || (slots.size() == 1 && slots.front().empty()))
+                continue;
+        }
+        values[key] = config.opt_serialize(key);
+    }
+    std::istringstream input(values.dump());
+    return digest(input);
+}
+
+static void save_bytes(const bfs::path& path, const std::string& bytes)
+{
+    boost::nowide::ofstream out(path.string(), std::ios::binary);
+    out.write(bytes.data(), bytes.size());
+    out.close();
+    if (!out)
+        throw std::runtime_error("Cannot save cached preview.");
+}
+
+static std::string load_bytes(const bfs::path& path)
+{
+    boost::nowide::ifstream in(path.string(), std::ios::binary);
+    std::string bytes(bfs::file_size(path), '\0');
+    if (!in.read(bytes.data(), bytes.size()))
+        throw std::runtime_error("Incomplete cached preview.");
+    return bytes;
+}
+
+static constexpr uint64_t cache_limit = 2ull << 30;
+
+static std::vector<bfs::path> cache_entries(const bfs::path& root)
+{
+    std::multimap<std::time_t, bfs::path, std::greater<>> newest;
+    if (bfs::is_directory(root))
+        for (const auto& project : bfs::directory_iterator(root))
+            if (bfs::is_directory(project) && !bfs::is_symlink(project))
+                for (const auto& entry : bfs::directory_iterator(project.path()))
+                    if (bfs::is_directory(entry) && !bfs::is_symlink(entry))
+                        newest.emplace(bfs::last_write_time(entry), entry.path());
+    uint64_t remaining = cache_limit;
+    std::vector<bfs::path> kept;
+    for (const auto& [time, dir] : newest) {
+        uint64_t size = 0;
+        for (const auto& file : bfs::directory_iterator(dir))
+            if (bfs::is_regular_file(file))
+                size += bfs::file_size(file);
+        if (size > remaining || dir.extension() == ".tmp")
+            bfs::remove_all(dir);
+        else {
+            remaining -= size;
+            kept.push_back(dir);
+        }
+    }
+    return kept;
+}
+
+static void cache_slice(ProjectService& projects, PresetService& presets, const std::string& project, int plate,
+                        const SliceService::Result& result, Model& model,
+                        const DynamicPrintConfig& overrides, Calib_Params calibration, JobContext& ctx)
+{
+    if (projects.storage_directory().empty() || !projects.checkpoint(project))
+        return;
+    const bfs::path base(projects.storage_directory());
+    const auto root = base / "slices";
+    const auto dir = root / project / std::to_string(plate);
+    const auto tmp = root / project / (std::to_string(plate) + ".tmp");
+    std::string printer;
+    auto config = presets.project_config(project, &printer);
+    json manifest{{"format", 1}, {"summary", result.summary}, {"workspace", file_digest(base / (project + ".workspace"))},
+                  {"settings", settings_digest(presets.project_config(project))}};
+    if (projects.revision(project) != result.revision || presets.generation(project) != result.preset_generation ||
+        bfs::file_size(result.gcode_path) + result.chunk_ends.back() > cache_limit)
+        return;
+
+    config.apply(overrides);
+    configure_calibration(calibration, config);
+    complete_config(config);
+    bfs::remove_all(tmp);
+    bfs::create_directories(tmp);
+    try {
+        bfs::copy_file(result.gcode_path, tmp / "plate.gcode");
+        bfs::copy_file(result.toolpath_path, tmp / "plate.ovgc");
+        save_bytes(tmp / "thumbnail", result.thumbnail);
+        save_bytes(tmp / "overview", result.overview);
+        write_sliced_archive((tmp / "plate.3mf").string(), result.gcode_path, plate, *result.metadata, model, config,
+                             overrides, printer, ctx, false);
+        for (const auto& file : bfs::directory_iterator(tmp))
+            manifest["files"][file.path().filename().string()] = file_digest(file.path());
+        save_bytes(tmp / "manifest", manifest.dump());
+        save_bytes(tmp / "checksum", file_digest(tmp / "manifest").dump());
+        ctx.throw_if_cancelled();
+        bfs::remove_all(dir);
+        bfs::rename(tmp, dir);
+        cache_entries(root);
+    } catch (...) {
+        boost::system::error_code ec;
+        bfs::remove_all(tmp, ec);
+        throw;
+    }
+}
+
+static std::shared_ptr<SliceService::Result> restore_slice(ProjectService& projects, PresetService& presets,
+                                                          const bfs::path& dir, const std::string& project, int plate)
+{
+    if (file_digest(dir / "manifest").dump() != load_bytes(dir / "checksum"))
+        return {};
+    const auto manifest = json::parse(load_bytes(dir / "manifest"));
+    auto result = std::make_shared<SliceService::Result>();
+    const json& summary = manifest.at("summary");
+    if (manifest.at("format") != 1 || summary.at("project") != project || summary.at("plate") != plate ||
+        projects.revision(project) != summary.at("revision").get<uint64_t>() ||
+        manifest.at("workspace") != file_digest(bfs::path(projects.storage_directory()) / (project + ".workspace")) ||
+        manifest.at("settings") != settings_digest(presets.project_config(project)))
+        return {};
+    for (const std::string file : {"plate.gcode", "plate.ovgc", "plate.3mf", "thumbnail", "overview"})
+        if (file_digest(dir / file, file == "plate.gcode" ? &result->lines_ends : nullptr) != manifest.at("files").at(file))
+            return {};
+    if (result->lines_ends.size() != summary.at("gcode_lines"))
+        return {};
+    result->summary = summary;
+    summary.at("revision").get_to(result->revision);
+    summary.at("toolpath_ends").get_to(result->chunk_ends);
+    summary.at("gcode_name").get_to(result->gcode_name);
+    result->model_revision = projects.model_revision(project).value();
+    result->custom_gcodes = projects.custom_gcodes(project, plate).value();
+    result->preset_generation = presets.generation(project);
+    result->thumbnail = load_bytes(dir / "thumbnail");
+    result->overview = load_bytes(dir / "overview");
+    const auto temp = bfs::path(temporary_dir()) / "slices";
+    bfs::create_directories(temp);
+    result->gcode_path = (temp / bfs::unique_path("plate-%%%%%%%%%%%%%%%%.gcode")).string();
+    result->toolpath_path = result->gcode_path + ".ovgc";
+    bfs::copy_file(dir / "plate.gcode", result->gcode_path);
+    bfs::copy_file(dir / "plate.ovgc", result->toolpath_path);
+    bfs::copy_file(dir / "plate.3mf", result->gcode_path + ".3mf");
+    result->archive_ready = true;
+    return result;
+}
+
+// Each range references the original OVGC file. Keep the preceding vertex so
+// even a layer larger than a page retains its segment across the boundary.
+static void index_preview(SliceService::Result& result, const libvgcode::GCodeInputData& data)
+{
+    static_assert(TOOLPATH_FORMAT_VERSION == 1);
+    constexpr size_t capacity = 64000;
+    const auto& vertices = data.vertices;
+    if (vertices.size() <= capacity)
+        return;
+
+    libvgcode::GCodeInputData sample;
+    sample.tools_colors = data.tools_colors;
+    sample.color_print_colors = data.color_print_colors;
+    const size_t stride = (vertices.size() + 11999) / 12000;
+    for (size_t i = 1; i < vertices.size(); ++i) {
+        auto a = vertices[i - 1], b = vertices[i];
+        if (b.type != libvgcode::EMoveType::Extrude || a.type != b.type || a.position == b.position)
+            continue;
+        a.layer_id = b.layer_id = 0;
+        sample.vertices.push_back(a);
+        sample.vertices.push_back(b);
+        b.type = libvgcode::EMoveType::Noop; // never connect unrelated extrusions
+        sample.vertices.push_back(b);
+        i += stride - 1;
+    }
+    if (sample.vertices.empty())
+        return;
+    auto bytes = write_toolpaths(sample);
+    result.overview.assign(bytes.begin(), bytes.end());
+    result.summary["preview_overview_size"] = bytes.size();
+    const auto header = 32ull + 4 * (data.tools_colors.size() + data.color_print_colors.size() +
+                                    (data.layers_closed.size() + 3) / 4);
+    result.summary["preview_header_size"] = header;
+    auto& pages = result.summary["preview_pages"];
+    for (size_t start = 0; start < vertices.size();) {
+        size_t end = std::min(vertices.size(), start + capacity);
+        if (end < vertices.size()) {
+            size_t boundary = end;
+            while (boundary > start && vertices[boundary - 1].layer_id == vertices[end].layer_id)
+                --boundary;
+            if (boundary > start)
+                end = boundary;
+        }
+        const size_t begin = start ? start - 1 : 0;
+        pages.push_back({{"first", vertices[start].layer_id}, {"last", vertices[end - 1].layer_id},
+                         {"begin", begin}, {"size", header + (end - begin) * 76}});
+        start = end;
+    }
+}
+
+static HttpResponse preview_response(std::string bytes, bool compress)
+{
+    HttpResponse response{200, "application/octet-stream", {}, {{"Cache-Control", "no-store"}}};
+    if (compress) {
+        mz_ulong size = mz_compressBound(bytes.size());
+        std::string packed(size, '\0');
+        if (mz_compress2(reinterpret_cast<unsigned char*>(packed.data()), &size,
+                         reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(), 1) == MZ_OK && size < bytes.size()) {
+            packed.resize(size);
+            bytes.swap(packed);
+            response.headers.emplace_back("Content-Encoding", "deflate");
+        }
+    }
+    response.body = std::move(bytes);
+    return response;
+}
+
+static HttpResponse preview_page(const SliceService::Result& result, const json& page, bool compress)
+{
+    const size_t header = result.summary.at("preview_header_size");
+    const size_t begin = page.at("begin");
+    const uint32_t first = page.at("first");
+    std::string bytes(page.at("size").get<size_t>(), '\0');
+    boost::nowide::ifstream in(result.toolpath_path, std::ios::binary);
+    if (!in.read(bytes.data(), header) || !in.seekg(header + 76ull * begin).read(bytes.data() + header, bytes.size() - header))
+        return HttpResponse::error(500, "io_error", "Cannot read the preview.");
+    auto get = [&](size_t at) {
+        uint32_t value = 0;
+        for (unsigned i = 0; i < 4; ++i)
+            value |= uint32_t(uint8_t(bytes[at + i])) << (8 * i);
+        return value;
+    };
+    auto put = [&](size_t at, uint32_t value) {
+        for (unsigned i = 0; i < 4; ++i)
+            bytes[at + i] = char(value >> (8 * i));
+    };
+    put(12, (bytes.size() - header) / 76);
+    const size_t flags = 32 + 4ull * (get(16) + get(20));
+    const size_t count = get(24);
+    for (size_t i = 0; i < count; ++i)
+        bytes[flags + i] = i + first < count ? bytes[flags + i + first] : 0;
+    for (size_t pos = header + 68; pos < bytes.size(); pos += 76)
+        put(pos, std::max(first, get(pos)) - first);
+    return preview_response(std::move(bytes), compress);
+}
+
 SliceService::SliceService(ProjectService& projects, PresetService& presets, JobRegistry& jobs, std::string print_queue)
     : m_projects(projects), m_presets(presets), m_jobs(jobs), m_print_queue(std::move(print_queue))
-{}
+{
+    if (projects.storage_directory().empty())
+        return;
+    try {
+        for (const auto& dir : cache_entries(bfs::path(projects.storage_directory()) / "slices")) {
+            try {
+                const auto project = dir.parent_path().filename().string();
+                const int plate = std::stoi(dir.filename().string());
+                if (auto restored = restore_slice(projects, presets, dir, project, plate)) {
+                    m_results[{project, plate}] = restored;
+                    continue;
+                }
+            } catch (const std::exception& e) {
+                BOOST_LOG_TRIVIAL(warning) << "Cannot restore preview: " << e.what();
+            }
+            boost::system::error_code ec;
+            bfs::remove_all(dir, ec);
+        }
+    } catch (const std::exception& e) {
+        BOOST_LOG_TRIVIAL(warning) << "Cannot scan preview cache: " << e.what();
+    }
+}
 
 SliceService::~SliceService()
 {
@@ -349,7 +648,10 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         result->toolpath_path = result->gcode_path + ".ovgc";
         {
             boost::nowide::ofstream out(result->toolpath_path, std::ios::binary);
-            result->chunk_ends = stream_toolpaths(out, toolpaths_of(processed, config.option<ConfigOptionStrings>("filament_colour")->values));
+            auto paths = toolpaths_of(processed, config.option<ConfigOptionStrings>("filament_colour")->values);
+            // The encoder consumes its input. Build the page index before handing it over.
+            index_preview(*result, paths);
+            result->chunk_ends = stream_toolpaths(out, std::move(paths));
             out.close();
             if (!out)
                 throw std::runtime_error("Cannot save the preview.");
@@ -360,7 +662,7 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         const std::vector<float> zs    = layer_heights(processed);
         boost::system::error_code ec;
         const auto gcode_size = bfs::file_size(result->gcode_path, ec);
-        result->summary = {
+        result->summary.update(json{
             {"project", project},
             {"plate", plate},
             {"revision", revision},
@@ -390,7 +692,14 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
              {{"pause_gcode", config.opt_string("machine_pause_gcode")},
               {"template_gcode", config.opt_string("template_custom_gcode")},
               {"by_object", print->config().print_sequence.value == PrintSequence::ByObject}}},
-        };
+        });
+        try {
+            cache_slice(m_projects, m_presets, project, plate, *result, model, overrides, calibration, ctx);
+        } catch (const JobCancelled&) {
+            throw;
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(warning) << "Cannot cache preview: " << e.what();
+        }
         {
             std::lock_guard lock(m_mutex);
             m_results[{project, plate}] = result;
@@ -611,13 +920,13 @@ std::string SliceService::queue_print(const std::string& project, const json& pl
     });
 }
 
-static HttpResponse read_preview(const SliceService::Result& result, uint64_t start, uint64_t end)
+static HttpResponse read_preview(const SliceService::Result& result, uint64_t start, uint64_t end, bool compress = false)
 {
     boost::nowide::ifstream in(result.toolpath_path, std::ios::binary);
     std::string bytes(end - start, '\0');
     if (!in.seekg(start).read(bytes.data(), bytes.size()))
         return HttpResponse::error(500, "io_error", "Cannot read the preview.");
-    return HttpResponse{200, "application/octet-stream", std::move(bytes), {{"Cache-Control", "no-store"}}};
+    return preview_response(std::move(bytes), compress);
 }
 
 void SliceService::add_routes(HttpServer& server)
@@ -828,6 +1137,25 @@ void SliceService::add_routes(HttpServer& server)
                      return HttpResponse::json(200, lines->dump());
                  }));
 
+    server.route("GET", "/api/v1/projects/{id}/plates/{plate}/preview/{slice}/{section}",
+                 plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
+                     const auto source = find(project, plate);
+                     if (!source || source->summary["slice_id"] != req.params.at("slice"))
+                         return HttpResponse::error(409, "slice_changed", "The plate has been sliced again.");
+                     const auto& section = req.params.at("section");
+                     const bool compress = req.query == "deflate=1";
+                     if (section == "overview" && !source->overview.empty())
+                         return preview_response(source->overview, compress);
+                     if (!section.empty() && section.size() <= 9 && section.find_first_not_of("0123456789") == std::string::npos &&
+                         source->summary.contains("preview_pages")) {
+                         const auto& pages = source->summary.at("preview_pages");
+                         const size_t index = std::stoul(section);
+                         if (index < pages.size())
+                             return preview_page(*source, pages.at(index), compress);
+                     }
+                     return HttpResponse::error(404, "not_found", "No such preview section.");
+                 }));
+
     server.route("GET", "/api/v1/projects/{id}/plates/{plate}/toolpaths/{slice}/{chunk}",
                  plate_request_route([this](const HttpRequest& req, const std::string& project, int plate) {
                      const auto result = find(project, plate);
@@ -839,7 +1167,7 @@ void SliceService::add_routes(HttpServer& server)
                      const size_t i = std::stoul(text);
                      if (i >= result->chunk_ends.size())
                          return HttpResponse::error(404, "not_found", "No such preview chunk.");
-                     return read_preview(*result, i ? result->chunk_ends[i - 1] : 0, result->chunk_ends[i]);
+                     return read_preview(*result, i ? result->chunk_ends[i - 1] : 0, result->chunk_ends[i], req.query == "deflate=1");
                  }));
 
     server.route("GET", "/api/v1/projects/{id}/plates/{plate}/toolpaths", plate_route([this](const std::string& project, int plate) {

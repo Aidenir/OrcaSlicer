@@ -15,16 +15,34 @@ interface ToolpathCanvasProps {
   /** The plate's toolpaths (binary.md), or undefined while it has none. */
   toolpaths: Uint8Array | undefined;
   complete: boolean;
+  onFailure?(): void;
   /** The view, once it is ready and each time new toolpaths are loaded into it. */
   onView(view: ToolpathView | undefined): void;
 }
 
 /** The Preview tab's canvas (toolpathView.ts). */
-export function ToolpathCanvas({ bed, plates, current, toolpaths, complete, onView }: ToolpathCanvasProps) {
+export function ToolpathCanvas({
+  bed,
+  plates,
+  current,
+  toolpaths,
+  complete,
+  onView,
+  onFailure,
+}: ToolpathCanvasProps) {
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<ToolpathView>();
   const [error, setError] = useState<string>();
   const [vertices, setVertices] = useState(0);
+  useEffect(() => {
+    const element = host.current!;
+    const lost = () => onFailure?.();
+    element.addEventListener('webglcontextlost', lost, true);
+    return () => element.removeEventListener('webglcontextlost', lost, true);
+  }, [onFailure]);
+  useEffect(() => {
+    if (error && toolpaths) onFailure?.();
+  }, [error, toolpaths, onFailure]);
   const dark = useDarkMode();
   const { t } = useT();
 

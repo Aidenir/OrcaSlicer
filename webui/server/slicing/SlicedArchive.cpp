@@ -181,7 +181,7 @@ std::string review_thumbnail(const Model& model, const DynamicPrintConfig& confi
 
 void write_sliced_archive(const std::string& path, const std::string& gcode, int plate, const ArchiveMetadata& metadata,
                           Model& model, DynamicPrintConfig& config, const DynamicPrintConfig& overrides,
-                          const std::string& printer, JobContext& ctx)
+                          const std::string& printer, JobContext& ctx, bool report_progress)
 {
     // The writer indexes thumbnails by position and rewrites gcode_file to the path inside the zip.
     std::vector<PlateData> plates(plate + 1);
@@ -218,7 +218,7 @@ void write_sliced_archive(const std::string& path, const std::string& gcode, int
         if (catalog.contains("filaments") && catalog.at("filaments").contains(info.filament_id))
             info.filament_id = catalog.at("filaments").at(info.filament_id).value("bambu_id", info.filament_id);
     }
-    ctx.progress(15, "Rendering plate thumbnail");
+    if (report_progress) ctx.progress(15, "Rendering plate thumbnail");
     if (!data.plate_thumbnail.is_valid())
         render_plate(data.plate_thumbnail, model, config, ctx, 512);
     StoreParams params;
@@ -246,7 +246,7 @@ void write_sliced_archive(const std::string& path, const std::string& gcode, int
         params.thumbnail_data.push_back(&plates[i].plate_thumbnail);
     }
     params.proFn = [&](int, int, int, bool& cancel) { cancel = ctx.cancelled(); };
-    ctx.progress(50, "Writing sliced 3MF");
+    if (report_progress) ctx.progress(50, "Writing sliced 3MF");
     const bool saved = store_bbs_3mf(params);
     ctx.throw_if_cancelled();
     if (!saved)

@@ -15,7 +15,7 @@ import {
   useSlicePlate,
   useSliceResult,
 } from '../api/projects';
-import { useToolpaths } from '../api/toolpathStream';
+import { MAX_PREVIEW_BYTES, useToolpaths, type PreviewSection } from '../api/toolpathStream';
 import { useT } from '../i18n/store';
 import { PlateList } from '../prepare/PlateList';
 import { useSliceJob } from '../prepare/slicing';
@@ -48,6 +48,7 @@ import {
 import { GcodeWindow, ToolPosition } from './SequentialView';
 import { LayerSlider, MoveSlider, OneLayerButton } from './Sliders';
 import { ToolpathCanvas } from './ToolpathCanvas';
+import { resetVGCode } from './vgcodeModule';
 import { ViewType } from './toolpaths';
 import type { ToolpathView } from './toolpathView';
 import './preview.css';
@@ -199,12 +200,29 @@ export function PreviewArea({
   const filled = (index: number) =>
     objects.some((o) => o.instances.some((i) => i.plate === index && i.printable));
   const sliced = result.data?.state === 'done' && !result.data.stale;
-  const shellObjects = shells && sliced ? project.data?.objects : undefined;
+  const token = result.data?.slice_id;
+  const pages = sliced ? result.data?.preview_pages : undefined;
+  const total = result.data?.toolpaths_size ?? 0;
+  const [choice, setChoice] = useState<{ token: string | undefined; section: PreviewSection }>();
+  const [retries, setRetries] = useState(0);
+  const allowFull = total <= MAX_PREVIEW_BYTES;
+  const lightweight =
+    !allowFull || ((compact || matchMedia('(pointer: coarse)').matches) && total > 12 * 1024 * 1024);
+  const initial = lightweight && pages?.length ? 'overview' : 'full';
+  const section = token && choice?.token === token ? choice.section : initial;
+  const full = section === 'full';
+  const overview = section === 'overview';
+  const recover = useCallback(() => {
+    if (!pages?.length || overview) return;
+    resetVGCode();
+    setChoice({ token, section: 'overview' });
+    setRetries((n) => n + 1);
+  }, [pages, token, overview]);
+  const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined, section, recover);
+  const shellObjects = shells && sliced && full ? project.data?.objects : undefined;
   useEffect(() => {
     view?.setShells(shellObjects ?? [], plate, colors, () => setShellError(shellKey));
   }, [view, shellObjects, plate, colors, shellKey]);
-
-  const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined);
 
   // The plate's layer codes on the slider's layers, as the desktop's IMSlider keeps them.
   const storedCodes = plates.find((p) => p.index === plate)?.custom_gcodes;
@@ -229,6 +247,7 @@ export function PreviewArea({
   // Codes the slider cannot show (above the print, a filament change the plate cannot have, any on a
   // plate printed by object) are dropped from the plate, as the desktop does once it shows the slice.
   const dropped =
+    full &&
     toolpaths?.complete &&
     sliced &&
     sliders !== undefined &&
@@ -303,7 +322,7 @@ export function PreviewArea({
 
   // The desktop's preview keys: up and down for the layers, left, right, Home and End for the moves.
   useEffect(() => {
-    if (!sliders) return;
+    if (!sliders || overview) return;
     const keys: Record<string, Parameters<typeof stepSliders>[0]> = {
       ArrowUp: 'up',
       ArrowDown: 'down',
@@ -329,7 +348,7 @@ export function PreviewArea({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sliders, moveSliders, setGcodeWindow]);
+  }, [sliders, moveSliders, setGcodeWindow, overview]);
   // A plate's thumbnail selects it, and slices it when it has no current slice, as the desktop's.
   const select = (index: number) => {
     setPlate(index);
@@ -348,6 +367,8 @@ export function PreviewArea({
       data-sliced={sliced ? 'true' : undefined}
     >
       <ToolpathCanvas
+        key={retries}
+        onFailure={recover}
         bed={bed}
         plates={plates}
         current={plate}
@@ -383,34 +404,56 @@ export function PreviewArea({
           badge={(index) => <PlateBadge id={id} plate={index} filled={filled(index)} />}
         />
       </div>
-      {toolpaths?.complete && view?.hasToolpaths && sliced && result.data && (
-        <div className="preview-right">
-          <button
-            type="button"
-            className="dialog-button"
-            onClick={() => setEmptyExport(!downloadToolpaths(view.viewer, plate))}
-          >
-            {t('Export toolpaths as OBJ')}
-          </button>
-          {emptyExport && <span role="alert">{t('No results found')}</span>}
-          <Legend
-            view={view}
-            result={result.data}
-            onChange={changed}
-            shells={shells}
-            onToggleShells={() => {
-              setShellError(undefined);
-              setShells(!shells);
+      <div className="preview-right">
+        {!!pages?.length && (
+          <select
+            className="dialog-button preview-section"
+            aria-label={t('Preview detail')}
+            value={section}
+            onChange={(e) => {
+              const value = e.target.value;
+              setCodeMenu(undefined);
+              setChoice({ token, section: value === 'full' || value === 'overview' ? value : Number(value) });
             }}
-            gcodeWindow={gcodeWindow}
-            onToggleGcodeWindow={() => setGcodeWindow(!gcodeWindow)}
-          />
-          {gcodeWindow && sliders && id !== undefined && (
-            <GcodeWindow id={id} plate={plate} result={result.data} line={sliders.line} />
-          )}
-        </div>
-      )}
-      {toolpaths?.complete && view?.hasToolpaths && sliced && sliders && (
+          >
+            <option value="overview">{t('Overview (sampled)')}</option>
+            {pages.map(({ first, last }, i) => (
+              <option key={i} value={i}>
+                {t('Layers')} {first + 1}–{last + 1} · {i + 1}/{pages.length}
+              </option>
+            ))}
+            {allowFull && <option value="full">{t('Full detail')}</option>}
+          </select>
+        )}
+        {full && toolpaths?.complete && view?.hasToolpaths && sliced && result.data && (
+          <>
+            <button
+              type="button"
+              className="dialog-button"
+              onClick={() => setEmptyExport(!downloadToolpaths(view.viewer, plate))}
+            >
+              {t('Export toolpaths as OBJ')}
+            </button>
+            {emptyExport && <span role="alert">{t('No results found')}</span>}
+            <Legend
+              view={view}
+              result={result.data}
+              onChange={changed}
+              shells={shells}
+              onToggleShells={() => {
+                setShellError(undefined);
+                setShells(!shells);
+              }}
+              gcodeWindow={gcodeWindow}
+              onToggleGcodeWindow={() => setGcodeWindow(!gcodeWindow)}
+            />
+          </>
+        )}
+        {!overview && toolpaths?.complete && result.data && gcodeWindow && sliders && id !== undefined && (
+          <GcodeWindow id={id} plate={plate} result={result.data} line={sliders.line} />
+        )}
+      </div>
+      {!overview && toolpaths?.complete && view?.hasToolpaths && sliced && sliders && (
         <>
           {sliders.marker && (
             <ToolPosition view={view} unfolded={properties} onFold={() => setProperties(!properties)} />
@@ -418,25 +461,30 @@ export function PreviewArea({
           <LayerSlider
             range={sliders.layers}
             zs={sliders.zs}
-            codes={{
-              ticks,
-              bands: colorBands(ticks, mode, colorsUsed, sliders.layers.max),
-              tooltip: (tick) =>
-                codeTooltip(
-                  tick,
-                  sliders.times,
-                  { pause: layerCodes?.pause_gcode ?? '', template: layerCodes?.template_gcode ?? '' },
-                  t,
-                ),
-              layerTime: (layer) => layerTimeLabel(sliders.times, layer),
-              onDelete: (tick) => storeTicks(deleteTick(ticks, tick)),
-              onMenu: setCodeMenu,
-            }}
+            offset={typeof section === 'number' ? (pages?.[section]?.first ?? 0) : 0}
+            codes={
+              full
+                ? {
+                    ticks,
+                    bands: colorBands(ticks, mode, colorsUsed, sliders.layers.max),
+                    tooltip: (tick) =>
+                      codeTooltip(
+                        tick,
+                        sliders.times,
+                        { pause: layerCodes?.pause_gcode ?? '', template: layerCodes?.template_gcode ?? '' },
+                        t,
+                      ),
+                    layerTime: (layer) => layerTimeLabel(sliders.times, layer),
+                    onDelete: (tick) => storeTicks(deleteTick(ticks, tick)),
+                    onMenu: setCodeMenu,
+                  }
+                : undefined
+            }
             onChange={(layers) =>
               moveSliders(layers, layers.higher !== sliders.layers.higher ? LAST_MOVE : sliders.move)
             }
           />
-          {codeMenu && (
+          {full && codeMenu && (
             <LayerCodeMenu
               at={codeMenu}
               layer={

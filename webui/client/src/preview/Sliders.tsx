@@ -64,12 +64,14 @@ export interface SliderCodes {
 export function LayerSlider({
   range,
   zs,
+  offset = 0,
   codes,
   onChange,
 }: {
   range: LayerRange;
   zs: ArrayLike<number>;
-  codes?: SliderCodes;
+  offset?: number;
+  codes?: SliderCodes | undefined;
   onChange(range: LayerRange): void;
 }) {
   const { t } = useT();
@@ -129,7 +131,7 @@ export function LayerSlider({
         codes.onMenu({ x: e.clientX, y: e.clientY });
       },
     };
-    const label = layerLabel(value, zs);
+    const label = layerLabel(value, zs, offset);
     const place = range.oneLayer ? 'middle' : which === 'higher' ? 'above' : 'below';
     return (
       <div key={which}>
@@ -140,9 +142,9 @@ export function LayerSlider({
           tabIndex={0}
           aria-label={t('Layer')}
           aria-orientation="vertical"
-          aria-valuemin={1}
-          aria-valuemax={range.max + 1}
-          aria-valuenow={value + 1}
+          aria-valuemin={offset + 1}
+          aria-valuemax={offset + range.max + 1}
+          aria-valuenow={offset + value + 1}
           aria-valuetext={label.replace('\n', ', ')}
           onFocus={() => range.selection !== which && onChange({ ...range, selection: which })}
           {...pointer}

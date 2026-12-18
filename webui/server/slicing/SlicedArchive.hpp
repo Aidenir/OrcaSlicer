@@ -19,5 +19,5 @@ std::shared_ptr<ArchiveMetadata> archive_metadata(Print& print, GCodeProcessorRe
 std::string review_thumbnail(const Model& model, const DynamicPrintConfig& config, JobContext& ctx);
 void write_sliced_archive(const std::string& path, const std::string& gcode, int plate, const ArchiveMetadata& metadata,
                           Model& model, DynamicPrintConfig& config, const DynamicPrintConfig& overrides,
-                          const std::string& printer, JobContext& ctx);
+                          const std::string& printer, JobContext& ctx, bool report_progress = true);
 }}

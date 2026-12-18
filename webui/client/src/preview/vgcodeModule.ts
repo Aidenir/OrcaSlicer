@@ -14,3 +14,8 @@ export function loadVGCode(): Promise<VGCodeModule> {
   });
   return loading;
 }
+
+// An aborted Emscripten instance cannot load a smaller preview.
+export function resetVGCode() {
+  loading = undefined;
+}

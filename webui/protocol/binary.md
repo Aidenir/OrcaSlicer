@@ -69,6 +69,22 @@ adjusting the vertex count on a copy. Editing waits for the full file. Downloads
 192 MiB input budget and report a partial view for larger files. The renderer also uses memory
 for decoded vertices and GPU buffers. Export and print always use the full server-side G-code.
 
+### Independent preview sections
+
+When the slice includes `preview_pages`, request
+`/api/v1/projects/{id}/plates/{plate}/preview/{slice_id}/{section}`.
+The section is `overview` or a zero-based page index. Each response is a standalone
+OVGC stream. Both section and chunk routes support `?deflate=1` for HTTP deflate
+compression when smaller. Sizes and offsets always refer to decoded bytes.
+
+The sampled overview has `preview_overview_size` bytes and one synthetic layer.
+A page has `size` bytes including `preview_header_size` bytes of metadata. Its
+`first` and `last` are inclusive zero-based layer IDs. The page starts at vertex
+`begin` and includes up to 64,000 new vertices. Each page after the first repeats
+one vertex to preserve the incoming segment. Layer IDs and flags are rebased to
+the first layer of the page, with the repeated vertex clamped to layer zero.
+G-code line IDs stay global. Large layers can span multiple pages.
+
 ## Meshes
 
 The triangle mesh of one volume of a project, in the volume's own coordinates: the scene graph

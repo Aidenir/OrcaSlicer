@@ -776,6 +776,22 @@ at up to 1.5 device pixels per CSS pixel and disables multisample antialiasing.
 This reduces graphics memory use on high-density screens. Fine edges may look
 less smooth. Layer data, G-code and the resolution of the controls stay unchanged.
 
+On phones and touch devices, sliced previews larger than 12 MiB start in
+**Overview (sampled)**. Use **Preview detail** to load an exact range of layers.
+The numbers on the slider refer to the whole print. A very dense layer can
+span several ranges. The overview skips segments, so use a range to inspect
+walls and gaps. **Full detail** loads the entire preview for layer-code editing,
+the legend and OBJ export. It is available for previews up to 192 MiB and can
+use considerably more memory than the download. If the viewer runs out of
+memory or loses its graphics context in detail mode it retries in Overview.
+Printing and G-code downloads always use the complete slice.
+
+The server keeps up to 2 GiB of recent slice results under `projects/slices`
+in the data directory. After a restart it restores the preview, G-code and
+sliced 3MF when the saved workspace, resolved settings and file checksums match.
+Changes to the workspace can invalidate all its cached plates. If a result was
+evicted, damaged or could not be cached, slice again.
+
 **Settings** opens on Process in Prepare. Switch to Filament or Printer and back
 without losing your process search. In Preview, Settings opens on Summary with
 slice warnings, estimates and material use. The layer height and first layer

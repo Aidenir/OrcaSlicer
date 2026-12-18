@@ -286,6 +286,8 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | **M4-5** | ✅ Done. Print actions use the configured queue. Multi-plate export packages separate sliced 3MFs in a ZIP. See M5 for Bambu. | Slice info panel: print time per mode, filament/cost, warnings; "export G-code / print plate / print all" actions. |
 | **M4-6** | ✅ Done | Also render the object meshes (shells) in preview, ghosted, like desktop. |
 | **M4-7** | 🟡 Partial. Touch-first devices use a 1.5× canvas cap without multisampling. Physical phone memory and frame times remain unverified. | Reduce Preview framebuffer cost while keeping all toolpaths and slider precision on rotation. |
+| **M4-8** | ✅ Done. Verified independent pages against original vertices, compressed transfers and fallback in mobile Chromium with simulated context loss. | Load an overview and exact layer ranges on demand for large slices, while retaining full G-code for export and print. |
+| **M4-9** | ✅ Done. Checked restart recovery, preset invalidation, damaged files and sliced 3MF contents. | Persist recent plate results within a disk budget and discard stale or corrupt entries. |
 
 ### M5 — Bambu: print from the web (depends on M1-3, M0-10; parallel with M2–M4)
 

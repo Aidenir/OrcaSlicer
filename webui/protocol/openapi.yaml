@@ -2349,12 +2349,33 @@ paths:
       - $ref: "#/components/parameters/Plate"
       - { name: slice, in: path, required: true, schema: { type: string } }
       - { name: chunk, in: path, required: true, schema: { type: integer, minimum: 0 } }
+      - { name: deflate, in: query, schema: { type: integer, enum: [1] } }
     get:
       operationId: getToolpathChunk
       summary: One zero-based byte chunk from the identified slice.
       responses:
         "200":
           description: Concatenate in index order to reconstruct the OVGC stream.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "409":
+          description: The requested slice has been replaced.
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/projects/{id}/plates/{plate}/preview/{slice}/{section}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/Plate"
+      - { name: slice, in: path, required: true, schema: { type: string } }
+      - { name: section, in: path, required: true, schema: { type: string } }
+      - { name: deflate, in: query, schema: { type: integer, enum: [1] } }
+    get:
+      operationId: getPreviewSection
+      summary: Sampled overview or zero-based page number.
+      responses:
+        "200":
+          description: Standalone OVGC stream with local layer indices.
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
@@ -2945,6 +2966,20 @@ components:
         slice_id:
           description: Identifies one completed slice, including re-slices of the same revision.
           type: string
+        preview_overview_size:
+          type: integer
+        preview_header_size:
+          type: integer
+        preview_pages:
+          type: array
+          items:
+            type: object
+            required: [first, last, begin, size]
+            properties:
+              first: { type: integer }
+              last: { type: integer }
+              begin: { type: integer }
+              size: { type: integer }
         toolpath_ends:
           description: Exclusive cumulative end offsets of OVGC chunks in bytes.
           type: array

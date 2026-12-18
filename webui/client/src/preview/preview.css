@@ -730,3 +730,10 @@ dialog.gcode-reader[open] {
   flex: 1;
   min-height: 180px;
 }
+
+.preview-section {
+  max-width: 100%;
+  min-height: 36px;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+}

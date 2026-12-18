@@ -66,9 +66,9 @@ export function toggleOneLayer(r: LayerRange): LayerRange {
 }
 
 /** The label of a layer's handle: its number from 1 and its height (IMSlider::get_label, ltHeightWithLayer). */
-export function layerLabel(layer: number, zs: ArrayLike<number>): string {
+export function layerLabel(layer: number, zs: ArrayLike<number>, offset = 0): string {
   const z = zs[layer];
-  return `${layer + 1}\n${z === undefined ? '' : z.toFixed(2)}`;
+  return `${offset + layer + 1}\n${z === undefined ? '' : z.toFixed(2)}`;
 }
 
 /**

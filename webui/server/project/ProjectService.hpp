@@ -109,6 +109,8 @@ public:
     // /api/v1/projects…
     void add_routes(HttpServer& server);
     void enable_storage(const std::string& directory);
+    bool checkpoint(const std::string& id);
+    const std::string& storage_directory() const { return m_directory; }
 
     struct Project; // public only so ProjectService.cpp can name it
 
@@ -124,7 +126,6 @@ private:
     uint64_t                                        m_next = 1;
 
     HttpResponse archive(const std::string& id);
-    bool checkpoint(const std::string& id);
     void restore_file(const std::string& id);
     std::string m_directory;
     std::mutex m_storage_mutex;

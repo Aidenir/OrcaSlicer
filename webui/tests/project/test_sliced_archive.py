@@ -17,6 +17,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[3]
 SERVER = os.environ.get("ORCA_SERVER_BIN", ROOT / "build-webui/webui/server/orca-server")
@@ -652,6 +653,75 @@ class SlicedArchive(unittest.TestCase):
         gcode = self.api(plate + "/gcode")
         for size in (48, 96):
             self.assertTrue(f"thumbnail begin {size}x{size} ".encode() in gcode)
+
+    def test_preview_pages(self):
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        plate = root + "/plates/1"
+        self.api(root + "/ops", dict(op="plate.edit", action="primitive",
+                 shape="Cube", size=[60, 60, 40], plate=0, revision=self.api(root)["revision"]))
+        info = self.run_job(plate + "/slice")
+        pages = info["preview_pages"]
+        self.assertGreater(len(pages), 1)
+        path = plate + "/preview/" + info["slice_id"] + "/"
+        overview = zlib.decompress(self.api(path + "overview?deflate=1"))
+        self.assertEqual(len(overview), info["preview_overview_size"])
+        self.assertLess(len(overview), 3 << 20)
+        self.assertEqual(overview[:4], b"OVGC")
+        full = self.api(plate + "/toolpaths")
+        header = info["preview_header_size"]
+        offset = header
+        for index, page in enumerate(pages):
+            data = zlib.decompress(self.api(path + str(index) + "?deflate=1"))
+            self.assertEqual(len(data), page["size"])
+            self.assertLess(len(data), 6 << 20)
+            self.assertEqual(struct.unpack_from("<I", data, 12)[0] * 76 + header, len(data))
+            start = header + (76 if index else 0)
+            self.assertEqual(offset, header + 76 * page["begin"] + start - header)
+            expected = bytearray(full[offset:offset + len(data) - start])
+            for i in range(68, len(expected), 76):
+                layer = struct.unpack_from("<I", expected, i)[0]
+                struct.pack_into("<I", expected, i, layer - page["first"])
+            self.assertEqual(data[start:], expected)
+            offset += len(expected)
+        self.assertEqual(offset, len(full))
+        for url, status in [(path + "99999", 404), (plate + "/preview/old/0", 409)]:
+            with self.assertRaises(HTTPError) as error:
+                self.api(url)
+            self.assertEqual(error.exception.code, status)
+
+    def test_preview_restart(self):
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        plate = root + "/plates/1"
+        self.api(root + "/import?filename=cube.obj", (ROOT / "tests/data/20mm_cube.obj").read_bytes())
+        self.run_job(plate + "/slice")
+        info = self.api(plate + "/slice")
+        token = info["slice_id"]
+        paths = ["/gcode", "/gcode/lines?from=2&count=7", "/toolpaths/" + token + "/0"]
+        expected = [self.api(plate + path) for path in paths]
+
+        def restart():
+            self.proc.kill()
+            self.proc.wait(timeout=15)
+            self.start_server()
+
+        restart()
+        self.assertEqual(self.api(plate + "/slice"), info)
+        self.assertEqual([self.api(plate + path) for path in paths], expected)
+        self.run_job(plate + "/sliced/" + token)
+        with zipfile.ZipFile(io.BytesIO(self.api(plate + "/sliced/" + token))) as archive:
+            self.assertEqual(archive.read("Metadata/plate_1.gcode"), expected[0])
+        self.api("presets/print/config", {"changes": [{"key": "wall_loops", "value": "5"}]}, "PATCH", pid)
+        self.api(root, {}, "PUT")
+        restart()
+        self.assertEqual(self.api(plate + "/slice")["state"], "none")
+        self.run_job(plate + "/slice")
+        cached = next((self.directory / "projects" / "slices").rglob("plate.gcode"))
+        with cached.open("r+b") as f:
+            f.write(b"BAD")
+        restart()
+        self.assertEqual(self.api(plate + "/slice")["state"], "none")
 
     def test_project_restart(self):
         self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")

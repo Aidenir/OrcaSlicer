@@ -73,6 +73,7 @@ export async function downloadToolpaths(
   signal: AbortSignal,
   show: (progress: Progress) => void,
   limit = MAX_PREVIEW_BYTES,
+  compress = false,
 ) {
   if (!Number.isSafeInteger(total) || total < 32) throw new Error('Invalid toolpath size.');
   const chunks = ends ?? [total];
@@ -102,7 +103,9 @@ export async function downloadToolpaths(
       show({ bytes, percent: Math.floor((100 * offset) / total), limited: true });
       return;
     }
-    const part = ends ? url + '/' + encodeURIComponent(token!) + '/' + index : url;
+    const part = ends
+      ? url + '/' + encodeURIComponent(token!) + '/' + index + (compress ? '?deflate=1' : '')
+      : url;
     await readInto(part, buffer.subarray(offset, end), signal);
     signal.throwIfAborted();
     offset = end;
@@ -120,24 +123,41 @@ export async function downloadToolpaths(
   }
 }
 
+export type PreviewSection = 'overview' | 'full' | number;
+
+async function downloadSection(url: string, size: number, signal: AbortSignal, show: (p: Progress) => void) {
+  if (!Number.isSafeInteger(size) || size < 32 || size > 6 * 1024 * 1024)
+    throw new Error('Invalid preview section size.');
+  await Promise.resolve();
+  signal.throwIfAborted();
+  const bytes = new Uint8Array(size);
+  await readInto(url, bytes, signal);
+  layout(bytes, size);
+  show({ bytes, percent: 100, complete: true });
+}
+
 export function useToolpaths(
   id: string | undefined,
   plate: number,
   result: SliceResult | undefined,
+  section: PreviewSection = 'full',
+  recover?: () => void,
 ): Progress | undefined {
   const token = result?.slice_id;
   const total = result?.toolpaths_size;
   const ends = result?.toolpath_ends;
+  const size =
+    typeof section === 'number' ? result?.preview_pages?.[section]?.size : result?.preview_overview_size;
   const url =
     import.meta.env.BASE_URL +
     'api/v1/projects/' +
     encodeURIComponent(id ?? '') +
     '/plates/' +
     (plate + 1) +
-    '/toolpaths';
+    '/';
   const key =
     id && result?.state === 'done'
-      ? JSON.stringify([url, token, total, result.revision, result.print_time])
+      ? JSON.stringify([url, token, section, size, total, result.revision, result.print_time])
       : undefined;
   const [state, setState] = useState<Progress & { key: string }>();
   if (state && state.key !== key) setState(undefined);
@@ -147,10 +167,31 @@ export function useToolpaths(
     const show = (next: Progress) => {
       if (!controller.signal.aborted) setState({ ...next, key });
     };
-    void downloadToolpaths(url, total ?? 0, token, ends, controller.signal, show).catch((e: unknown) =>
-      show({ percent: 0, error: e instanceof Error ? e.message : String(e) }),
-    );
+    const task =
+      section === 'full'
+        ? downloadToolpaths(
+            url + 'toolpaths',
+            total ?? 0,
+            token,
+            ends,
+            controller.signal,
+            show,
+            MAX_PREVIEW_BYTES,
+            !!size,
+          )
+        : downloadSection(
+            url + 'preview/' + encodeURIComponent(token!) + '/' + section + '?deflate=1',
+            size ?? 0,
+            controller.signal,
+            show,
+          );
+    void task.catch((e: unknown) => {
+      if (controller.signal.aborted) return;
+      const error = e instanceof Error ? e.message : String(e);
+      show({ percent: 0, error });
+      if (/memory|allocation|array buffer/i.test(error)) recover?.();
+    });
     return () => controller.abort();
-  }, [key, url, total, token, ends]);
+  }, [key, url, total, token, ends, section, size, recover]);
   return key ? (state?.key === key ? state : { percent: 0 }) : undefined;
 }

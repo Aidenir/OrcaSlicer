@@ -331,8 +331,11 @@ bool ProjectService::remove(const std::string& id)
         if (it == m_projects.end())
             return false;
         project = it->second;
-        if (!m_directory.empty())
+        if (!m_directory.empty()) {
             bfs::remove(bfs::path(m_directory) / (id + ".workspace"));
+            boost::system::error_code ec;
+            bfs::remove_all(bfs::path(m_directory) / "slices" / id, ec);
+        }
         m_projects.erase(it);
         m_presets.forget(id);
     }

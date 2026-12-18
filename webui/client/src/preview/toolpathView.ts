@@ -201,7 +201,12 @@ export class ToolpathView {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      this.draw();
+      try {
+        this.draw();
+      } catch (e) {
+        this.loaded = false;
+        this.onLoad(0, e instanceof Error ? e.message : String(e));
+      }
     });
   }
 

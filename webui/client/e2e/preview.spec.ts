@@ -907,3 +907,41 @@ test.describe('Preview rendering on touch devices', () => {
     expect(server.state.toolpathRequests).toBe(1);
   });
 });
+
+test.describe('Large touch previews', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+
+  test('loads only the requested section and recovers after context loss', async ({ page }) => {
+    const server = await fakePreviewServer(page);
+    Object.assign(server.state.result, {
+      slice_id: 'large',
+      toolpaths_size: 111522268,
+      preview_overview_size: CUBE_TOOLPATHS.length,
+      preview_pages: [{ first: 100, last: 199, begin: 12345, size: CUBE_TOOLPATHS.length }],
+    });
+    await page.route('**/api/v1/projects/1/project.3mf', (route) =>
+      route.fulfill({ body: Buffer.from(zipSync({ '3D/3dmodel.model': strToU8('<model/>') })) }),
+    );
+    const requests: string[] = [];
+    await page.route('**/plates/1/preview/large/*', (route) => {
+      requests.push(route.request().url().split('/').pop()!);
+      return route.fulfill({ body: CUBE_TOOLPATHS, contentType: 'application/octet-stream' });
+    });
+    await page.goto('/preview');
+    const host = await toolpathCanvas(page);
+    const detail = page.getByRole('combobox', { name: 'Preview detail' });
+    await expect(detail).toHaveValue('overview');
+    await expect(host).toHaveAttribute('data-vertices', '31367');
+    await expect(page.locator('.layer-slider')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/large-overview.png' });
+    await detail.selectOption('0');
+    await expect(page.locator('.layer-slider [role=slider]').first()).toHaveAttribute('aria-valuemin', '101');
+    await expect(page.getByText('Export toolpaths as OBJ')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/large-page.png' });
+    await host.locator('canvas.plate-canvas').dispatchEvent('webglcontextlost');
+    await expect(detail).toHaveValue('overview');
+    await expect(host).toHaveAttribute('data-vertices', '31367');
+    expect(requests).toEqual(['overview?deflate=1', '0?deflate=1', 'overview?deflate=1']);
+    expect(server.state.toolpathRequests).toBe(0);
+  });
+});
