@@ -273,9 +273,13 @@ vendor and material. Check the presets you want in the picker and click **Apply*
 This saves the list on the server for everyone using it. Existing slot assignments stay
 unchanged. To hide a preset marked **In use**, first select a replacement for each slot using it.
 
-Open **AMS** in the Filament section of Prepare or Preview. Choose a saved printer and
-select a destination filament before copying a tray, or use **Sync all** to copy loaded trays
-in order. Extra filament slots are retained so existing assignments keep their numbers.
+In Prepare or Preview, open a filament dropdown. Loaded AMS and CANVAS trays appear
+above the presets. Pick a coloured slot to apply its colour and a matching material preset
+to that project filament. Trays without a compatible preset are disabled. The print dialog
+still controls which tray feeds the printer.
+
+Click the numbered colour swatch to edit colours manually or use **Sync all** to copy
+loaded trays in order. Extra filament slots are retained so existing assignments keep their numbers.
 Choose compatible presets for unmatched materials, check the swatches and click **Apply**.
 Assign objects from their context menu or paint individual faces, then slice again.
 

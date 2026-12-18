@@ -1,14 +1,10 @@
-import { useWithCloud } from '../device/elegooLink';
 import { WindowTitle } from '../ui/WindowTitle';
 import { useEffect, useRef, useState } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { api, unwrap } from '../api/client';
-import { presetsChanged, type PresetState } from '../api/presets';
-import { devicesKey } from '../device/state';
+import type { PresetState } from '../api/presets';
 import { useT } from '../i18n/store';
 import type { Slot } from './ams';
-import { canvasTray, rememberPreset, rememberedPreset, touchRow, type Tray } from './canvasMemory';
-import { trayPreset } from './trayPreset';
+import { rememberPreset, touchRow, type Tray } from './canvasMemory';
+import { loadedTrays, matchTray, useAssignFilaments, useTraySources } from './filamentTrays';
 
 export function FilamentAssignments({
   filament,
@@ -30,44 +26,31 @@ export function FilamentAssignments({
   const [trays, setTrays] = useState<ReadonlyMap<number, Tray>>(new Map());
   const [device, setDevice] = useState('');
   const [target, setTarget] = useState(initial);
-  const devices = useQuery({
-    queryKey: devicesKey,
-    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/bambu/devices', { signal })),
-    refetchInterval: 15000,
-  });
-  const sources = useWithCloud(devices.data).filter((d) => d.state.slots?.length || d.state.canvas?.length);
+  const sources = useTraySources();
   const printer = sources.find((d) => d.id === device) ?? (!device ? sources[0] : undefined);
-  const save = useMutation({
-    mutationFn: () =>
-      unwrap(
-        api.PUT('/api/v1/presets/filaments/assign', {
-          body: { selected: original.selected, colors: original.colors, slots: rows },
-        }),
-      ),
-    onSuccess: (state) => {
-      presetsChanged(state);
-      trays.forEach((tray, i) => {
-        const preset = original.presets.find((p) => p.name === rows[i]?.name);
-        if (preset?.material === tray.type) rememberPreset(tray, preset.name);
-      });
-      onClose();
-    },
-  });
-  const usable: Slot[] =
-    printer?.state.slots ??
-    printer?.state.canvas?.map((row) => ({
-      slot: row.unit * 4 + row.tray,
-      type: row.type,
-      color: row.color,
-    })) ??
-    [];
+  const save = useAssignFilaments();
+  function apply() {
+    save.mutate(
+      { original, slots: rows },
+      {
+        onSuccess: () => {
+          trays.forEach((tray, i) => {
+            const preset = original.presets.find((p) => p.name === rows[i]?.name);
+            if (preset?.material === tray.type) rememberPreset(tray, preset.name);
+          });
+          onClose();
+        },
+      },
+    );
+  }
+  const usable = printer ? loadedTrays(printer) : [];
   /** Copies trays into the rows they are paired with. */
   function copyTrays(copies: [Slot, number][]) {
+    if (!printer) return;
     const next = rows.slice();
     let from = trays;
     for (const [s, i] of copies) {
-      const tray = canvasTray(printer, s);
-      const preset = trayPreset(original.presets, s.type, rows[i]?.name, tray && rememberedPreset(tray));
+      const { tray, preset } = matchTray(original.presets, rows[i]?.name, printer, s);
       next[i] = { name: preset?.name ?? '', color: s.color ?? rows[i]?.color ?? '#FFFFFF' };
       from = touchRow(from, i, tray);
     }
@@ -177,7 +160,7 @@ export function FilamentAssignments({
         <button
           className="preset-dialog-button preset-dialog-primary"
           disabled={save.isPending || rows.some((r) => !r.name)}
-          onClick={() => save.mutate()}
+          onClick={apply}
         >
           {t('Apply')}
         </button>

@@ -734,6 +734,69 @@ test('opens the desktop plate menu in Preview and adds a standalone cylinder', a
   await expect(page.locator('.plate-view')).toBeVisible();
 });
 
+test('picks a loaded AMS tray above presets and only changes the chosen filament', async ({ page }) => {
+  await fakePreviewServer(page);
+  const pla = { ...PRESETS.filament.presets[0]!, label: 'Generic PLA', material: 'PLA' };
+  const petg = { ...pla, label: 'Generic PETG', name: 'Generic PETG @System', material: 'PETG' };
+  const filament = {
+    ...PRESETS.filament,
+    selected: [pla.name, pla.name],
+    colors: ['#FFFFFF', '#444444'],
+    presets: [pla, petg],
+  };
+  await page.route('**/api/v1/presets', (r) => r.fulfill({ json: { ...PRESETS, filament } }));
+  await page.route('**/api/v1/bambu/devices', (r) =>
+    r.fulfill({
+      json: [
+        {
+          id: 'p',
+          name: 'P2S',
+          state: {
+            connection: 'online',
+            slots: [
+              { slot: 0, type: 'PETG', color: '#FAFAFA' },
+              { slot: 1, type: 'PLA', color: '#BD9ADB' },
+              { slot: 2, type: 'PETG', color: '#23509A', remaining: 0 },
+              { slot: 3, type: 'ABS', color: '#F6DCAC' },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  let body: unknown;
+  await page.route('**/api/v1/presets/filaments/assign', (r) => {
+    body = r.request().postDataJSON();
+    return r.fulfill({
+      json: {
+        ...PRESETS,
+        filament: { ...filament, selected: [pla.name, petg.name], colors: ['#FFFFFF', '#23509A'] },
+      },
+    });
+  });
+  await page.goto('/preview');
+  const combo = page.getByRole('combobox', { name: 'Filament 2', exact: true });
+  await combo.click();
+  const list = page.getByRole('listbox', { name: 'Filament 2' });
+  await expect(list.getByRole('option').first()).toHaveText('A1Generic PETG');
+  await expect(list.getByRole('option', { name: /A4.*ABS/ })).toBeDisabled();
+  await expect(list.getByText('System presets')).toBeVisible();
+  await page.screenshot({ path: 'test-results/ams-dropdown.png' });
+  await combo.press('Home');
+  await combo.press('ArrowDown');
+  await combo.press('ArrowDown');
+  await combo.press('Enter');
+  await expect(combo).toHaveText('Generic PETG');
+  expect(body).toEqual({
+    selected: filament.selected,
+    colors: filament.colors,
+    slots: [
+      { name: pla.name, color: '#FFFFFF' },
+      { name: petg.name, color: '#23509A' },
+    ],
+  });
+});
+
 test('syncs two AMS colours into separate filament slots before applying', async ({ page }) => {
   await fakePreviewServer(page);
   const filament = {
@@ -766,7 +829,7 @@ test('syncs two AMS colours into separate filament slots before applying', async
     return r.fulfill({ json: PRESETS });
   });
   await page.goto('/preview');
-  await page.getByTitle('Filament assignments', { exact: true }).click();
+  await page.getByRole('button', { name: 'Filament 1 colour', exact: true }).click();
   await page.getByRole('button', { name: 'Sync all' }).click();
   const dialog = page.getByRole('dialog', { name: 'Filament assignments' });
   await expect(dialog.locator('input[type=color]')).toHaveCount(2);

@@ -5,10 +5,8 @@ import { FilamentCatalog } from './FilamentCatalog';
 import { PlateMenu } from './PlateMenu';
 import { useEffect, useState, useMemo } from 'react';
 
-import { useQuery } from '@tanstack/react-query';
-import { api, unwrap } from '../api/client';
 import { usePresets, useFilamentCount } from '../api/presets';
-import { devicesKey } from '../device/state';
+import { useFilamentTrays } from './filamentTrays';
 import { openProject, useProject } from '../api/projects';
 import { useT } from '../i18n/store';
 import { PreviewArea } from '../preview/PreviewArea';
@@ -38,12 +36,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const presets = usePresets();
   const [flushing, setFlushing] = useState(false);
   const [assign, setAssign] = useState<number>();
-  const devices = useQuery({
-    queryKey: devicesKey,
-    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/bambu/devices', { signal })),
-  });
-  // The same printer the filament window starts on: the first one that reports trays.
-  const trays = devices.data?.find((d) => d.state.slots?.length || d.state.canvas?.length);
+  const copy = useFilamentTrays();
   const [catalog, setCatalog] = useState(false);
   const [filamentSettings, setFilamentSettings] = useState(false);
   const [setup, setSetup] = useState(false);
@@ -78,7 +71,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
   const lastInUse = project.data?.objects.some(
     (object) => object.filament === count || object.volumes.some((part) => part.filament === count),
   );
-  const busy = select.isPending || resize.isPending;
+  const busy = select.isPending || resize.isPending || copy.isPending;
   // The filaments as the desktop's menus name them: by their presets' labels (Preset::label()).
   const filamentNames =
     state?.filament.selected.map(
@@ -138,15 +131,6 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
             <span>{t('Filament')}</span>
             <button
               type="button"
-              className="sidebar-title-button sync-ams"
-              disabled={!count || busy}
-              title={t('Filament assignments')}
-              onClick={() => setAssign(0)}
-            >
-              {trays?.state.canvas ? 'Canvas' : 'AMS'}
-            </button>
-            <button
-              type="button"
               className="sidebar-title-button"
               aria-label={t('Add filament')}
               title={t('Add filament')}
@@ -189,6 +173,11 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
               onClose={() => setAssign(undefined)}
             />
           )}
+          {copy.error && (
+            <p role="alert" className="sidebar-error">
+              {copy.error.message}
+            </p>
+          )}
           {resize.error && (
             <p role="alert" className="sidebar-error">
               {resize.error.message}
@@ -209,6 +198,7 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
               <PresetCombo
                 label={`${t('Filament')} ${slot + 1}`}
                 className="filament-combo"
+                trays={() => copy.groups(state.filament, slot)}
                 actions={[{ label: t('Add/Remove filament'), onSelect: () => setCatalog(true) }]}
                 presets={state.filament.presets}
                 selected={name}

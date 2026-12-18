@@ -10,7 +10,15 @@ export interface ComboAction {
   onSelect: () => void;
 }
 
+interface TrayOption {
+  slot: string;
+  color?: string;
+  label: string;
+  onSelect?: () => void;
+}
+
 interface Props {
+  trays?: () => { heading: string; options: TrayOption[] }[];
   label: string;
   presets: readonly PresetSummary[];
   selected: string;
@@ -27,6 +35,7 @@ interface Props {
 }
 
 type Row =
+  | { kind: 'tray'; option: TrayOption }
   | { kind: 'heading'; label: string }
   | { kind: 'vendor'; vendor: string; open: boolean }
   | { kind: 'preset'; preset: PresetSummary; nested: boolean }
@@ -45,6 +54,7 @@ export function PresetCombo({
   disabled,
   byVendor,
   actions = [],
+  trays,
   before,
   className,
   onSelect,
@@ -60,6 +70,11 @@ export function PresetCombo({
 
   const { system, user } = groupPresets(presets);
   const rows: Row[] = [];
+  const groups = open && trays ? trays() : [];
+  for (const group of groups) {
+    rows.push({ kind: 'heading', label: group.heading });
+    for (const option of group.options) rows.push({ kind: 'tray', option });
+  }
   if (user.length > 0) {
     rows.push({ kind: 'heading', label: t('User presets') });
     for (const preset of user) rows.push({ kind: 'preset', preset, nested: false });
@@ -78,7 +93,9 @@ export function PresetCombo({
     } else for (const preset of system) rows.push({ kind: 'preset', preset, nested: false });
   }
   for (const action of actions) rows.push({ kind: 'action', action });
-  const interactive = rows.map((r, i) => (r.kind === 'heading' ? -1 : i)).filter((i) => i >= 0);
+  const interactive = rows
+    .map((r, i) => (r.kind === 'heading' || (r.kind === 'tray' && !r.option.onSelect) ? -1 : i))
+    .filter((i) => i >= 0);
 
   const show = () => {
     if (disabled) return;
@@ -101,7 +118,7 @@ export function PresetCombo({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || (active < 0 && groups.length)) return;
     const at =
       active >= 0 ? active : rows.findIndex((r) => r.kind === 'preset' && r.preset.name === selected);
     list.current?.querySelector(`[data-row="${at}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -111,7 +128,7 @@ export function PresetCombo({
 
   const activate = (i: number) => {
     const row = rows[i];
-    if (!row) return;
+    if (!row || (row.kind === 'tray' && !row.option.onSelect)) return;
     if (row.kind === 'vendor') {
       setOpenVendors((v) => {
         const next = new Set(v);
@@ -122,6 +139,7 @@ export function PresetCombo({
     }
     close();
     if (row.kind === 'preset' && row.preset.name !== selected) onSelect(row.preset.name);
+    if (row.kind === 'tray') row.option.onSelect?.();
     if (row.kind === 'action') row.action.onSelect();
   };
 
@@ -191,6 +209,27 @@ export function PresetCombo({
                   {row.label}
                 </div>
               );
+            if (row.kind === 'tray') {
+              const { slot, color, label, onSelect } = row.option;
+              return (
+                <div
+                  key={i}
+                  id={rowId}
+                  data-row={i}
+                  role="option"
+                  aria-selected={false}
+                  aria-disabled={!onSelect}
+                  title={onSelect ? label : t('No compatible preset')}
+                  className={cls('preset-combo-item')}
+                  onClick={() => activate(i)}
+                >
+                  <span className="tray-badge" style={{ backgroundColor: color, color: trayInk(color) }}>
+                    {slot}
+                  </span>
+                  <span className="preset-combo-text">{label}</span>
+                </div>
+              );
+            }
             if (row.kind === 'vendor')
               return (
                 <div
@@ -242,4 +281,10 @@ export function PresetCombo({
       )}
     </div>
   );
+}
+
+function trayInk(color?: string) {
+  if (!color) return;
+  const channel = (i: number) => parseInt(color.slice(i, i + 2), 16);
+  return 0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5) > 140 ? '#111' : '#fff';
 }
