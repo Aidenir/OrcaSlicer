@@ -66,6 +66,7 @@ function PlateBadge({ id, plate, filled }: { id: string | undefined; plate: numb
   const { t } = useT();
   const result = useSliceResult(id, plate).data;
   const job = useSliceJob(id, plate);
+  const error = useSliceRequests((s) => s.errors[`${id}/${plate}`]);
   if (!filled) return <span className="plate-badge-dim" />;
   if (job?.state === 'running')
     return (
@@ -74,7 +75,7 @@ function PlateBadge({ id, plate, filled }: { id: string | undefined; plate: numb
         <span className="plate-badge-pill plate-badge-progress">{job.percent}%</span>
       </>
     );
-  if (job?.state === 'failed')
+  if (error || job?.state === 'failed')
     return (
       <>
         <span className="plate-badge-failed" aria-hidden="true">
@@ -562,11 +563,6 @@ export function PreviewArea({
             (toolpaths.limited
               ? t('Preview memory limit reached. Only the first layers are shown.')
               : t('Loading toolpaths') + ' ' + toolpaths.percent + '%')}
-        </div>
-      )}
-      {slice.isError && (
-        <div className="canvas-notice canvas-error" role="alert">
-          {slice.error.message}
         </div>
       )}
     </div>

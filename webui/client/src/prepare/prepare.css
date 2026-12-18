@@ -2021,3 +2021,9 @@ dialog.assignments {
   color: var(--orca-text);
   font-size: 11px;
 }
+
+.slice-failures {
+  flex: none;
+  max-height: 25%;
+  overflow: auto;
+}

@@ -18,11 +18,17 @@
 #include <sstream>
 #include <ctime>
 
+#include "libslic3r/BoundingBox.hpp"
+#include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/Config.hpp"
 #include "libslic3r/CustomGCode.hpp"
 #include "libslic3r/ExtrusionEntity.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
+#include "libslic3r/GCode/WipeTowerEstimate.hpp"
+#include "libslic3r/Geometry.hpp"
 #include "libslic3r/Model.hpp"
+#include "libslic3r/Point.hpp"
+#include "libslic3r/Polygon.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/PrintBase.hpp"
 #include "libslic3r/PrintConfig.hpp"
@@ -64,6 +70,7 @@ struct SliceService::Result
     std::vector<uint64_t>                       chunk_ends;
     std::string                                 overview;
     json                                        summary;
+    DynamicPrintConfig                          tower_position;
     std::shared_ptr<ArchiveMetadata>            metadata;
     mutable std::atomic<bool>                   archive_ready{false};
 
@@ -94,6 +101,63 @@ void complete_config(DynamicPrintConfig& config)
         std::fill(filament_map.begin(), filament_map.end(), 1);
     if (!config.has("nozzle_volume_type"))
         config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type", true)->values.resize(extruders, nvtStandard);
+}
+
+// An imported tower can overhang the bed after a printer or material change. Only
+// repair an invalid position, on the slice copy, and still run normal validation.
+bool fit_prime_tower(Print& print, DynamicPrintConfig& config, size_t plate)
+{
+    if (!print.has_wipe_tower() || print.objects().empty())
+        return false;
+    const auto& tower = print.wipe_tower_data(print.extruders(true).size());
+    if (tower.width <= 0 || tower.depth <= 0)
+        return false;
+
+    const auto& cfg = print.config();
+    double height = 0.;
+    for (const PrintObject* object : print.objects())
+        height = std::max(height, unscale_(object->size().z()));
+    Polygon base = estimate_wipe_tower_first_layer_outline(cfg, print.wipe_tower_type(), tower.width, tower.depth, height);
+    base.rotate(Geometry::deg2rad(cfg.wipe_tower_rotation_angle.value));
+    const Polygons footprint = offset(base, float(scale_(tower.brim_width)));
+    const Polygons bed = print.get_extruder_shared_printable_polygon();
+    if (bed.empty() || footprint.size() != 1)
+        return false;
+
+    const Point saved(scale_(cfg.wipe_tower_x.get_at(plate)), scale_(cfg.wipe_tower_y.get_at(plate)));
+    Polygon placed = footprint.front();
+    placed.translate(saved);
+    Polygons obstacles = get_bed_excluded_area(cfg);
+    if (cfg.enable_wrapping_detection.value && cfg.wrapping_exclude_area.values.size() >= 3)
+        obstacles.push_back(Polygon::new_scale(cfg.wrapping_exclude_area.values));
+    for (const PrintObject* object : print.objects()) {
+        const auto& settings = object->config();
+        const double brim = settings.brim_type.value == btNoBrim ? 0. : settings.brim_width.value;
+        for (const auto& instance : object->instances()) {
+            const Polygon hull = object->model_object()->convex_hull_2d(instance.model_instance->get_matrix());
+            if (hull.size() >= 3)
+                append(obstacles, offset(hull, float(scale_(brim + WIPE_TOWER_MARGIN))));
+        }
+    }
+
+    if (diff(Polygons{placed}, bed).empty() && intersection(obstacles, Polygons{placed}).empty())
+        return false;
+
+    const BoundingBox bounds = get_extents(bed);
+    append(obstacles, diff(Polygons{bounds.polygon()}, bed));
+    const BoundingBox shape = get_extents(footprint);
+    for (double margin : {WIPE_TOWER_AUTO_MARGIN, WIPE_TOWER_MARGIN}) {
+        BoundingBox limits(Point(bounds.min - shape.min), Point(bounds.max - shape.max));
+        limits.offset(-scale_(margin));
+        if (limits.min.x() > limits.max.x() || limits.min.y() > limits.max.y())
+            continue;
+        if (auto pos = nearest_clear_wipe_tower_anchor(limits, footprint.front(), obstacles, saved)) {
+            config.option<ConfigOptionFloats>("wipe_tower_x")->values[plate] = unscale_(pos->x());
+            config.option<ConfigOptionFloats>("wipe_tower_y")->values[plate] = unscale_(pos->y());
+            return true;
+        }
+    }
+    throw std::runtime_error("No clear space for the prime tower. Move objects apart or move some to another plate.");
 }
 
 // What the desktop's legend shows of a slice beyond the toolpaths (GCodeViewer::render_legend): the
@@ -313,6 +377,7 @@ static void cache_slice(ProjectService& projects, PresetService& presets, const 
         return;
 
     config.apply(overrides);
+    config.apply(result.tower_position);
     configure_calibration(calibration, config);
     complete_config(config);
     bfs::remove_all(tmp);
@@ -542,6 +607,16 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         configure_calibration(calibration, config);
         complete_config(config);
 
+        // Print::apply compares tower coordinates by plate index. Materialize the
+        // first-value fallback for projects that store just one pair of coordinates.
+        for (const char* key : {"wipe_tower_x", "wipe_tower_y"}) {
+            auto* coords = config.option<ConfigOptionFloats>(key, true);
+            if (coords->values.empty())
+                coords->resize(plate + 1, print_config_def.get(key)->default_value.get());
+            else if (coords->size() <= size_t(plate))
+                coords->values.resize(plate + 1, coords->values.front());
+        }
+
         // Shared with the cancel hook, which may run after this function has returned.
         auto print = std::make_shared<Print>();
         ctx.on_cancel([print] { print->cancel(); });
@@ -550,6 +625,12 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         print->set_calib_params(calibration);
         // As the CLI does: Bambu Lab printers get their own wipe tower and checks.
         print->is_BBL_printer() = config.opt_string("printer_model").rfind("Bambu Lab", 0) == 0;
+
+        const bool moved = fit_prime_tower(*print, config, plate);
+        if (moved) {
+            print->apply(model, config);
+            ctx.warning({{"message", "The prime tower was moved to a clear position on the plate."}});
+        }
 
         std::vector<StringObjectException> warnings;
         const StringObjectException        invalid = print->validate(&warnings);
@@ -574,6 +655,8 @@ std::optional<std::string> SliceService::start(const std::string& project, int p
         Model::setPrintSpeedTable(config, print->config());
 
         auto result = std::make_shared<Result>();
+        if (moved)
+            result->tower_position.apply_only(config, {"wipe_tower_x", "wipe_tower_y"});
         result->revision          = revision;
         result->model_revision    = model_revision;
         result->custom_gcodes     = model.get_curr_plate_custom_gcodes();
@@ -762,6 +845,7 @@ std::string SliceService::archive_job(const std::string& project, int plate, con
             if (!current())
                 throw std::runtime_error("The slice has changed.");
             config.apply(overrides);
+            config.apply(source->tower_position);
             configure_calibration(calibration, config);
             complete_config(config);
             const auto path = source->gcode_path + ".3mf";

@@ -75,6 +75,11 @@ test('shows Slice on a plate without a slice, and slices it when its thumbnail i
   await toolpathCanvas(page);
   const thumb = page.getByRole('button', { name: 'Plate 1', exact: true });
   await expect(thumb).toContainText('Review');
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Nothing to be sliced');
+  await expect(page.getByRole('alert')).toBeInViewport();
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
   expect(server.state.sliceRequests).toBe(0);
   await thumb.click();
   await expect.poll(() => server.state.sliceRequests).toBe(1);
@@ -491,6 +496,7 @@ test('the sliced info gives the time of each mode, the layers and what the G-cod
     ),
   ).toBeVisible();
   await expect(info.getByRole('alert')).toHaveText('A G-code path goes beyond plate boundaries.');
+  await expect(page.locator('.failure-notice')).toContainText('A G-code path goes beyond plate boundaries.');
   // A path beyond the plate keeps the G-code from being exported, as on the desktop.
   await expect(page.getByRole('button', { name: 'Export G-code file' })).toBeDisabled();
 

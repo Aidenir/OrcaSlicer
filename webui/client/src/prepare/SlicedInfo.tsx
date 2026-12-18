@@ -33,7 +33,7 @@ export function SlicedInfo({ showEmpty = false }: { showEmpty?: boolean }) {
   const done = result?.state === 'done' && !result.stale && id !== undefined;
   const processed = done ? (result.gcode_warnings ?? []).map((w) => gcodeWarning(t, w)) : [];
 
-  if (!done && job?.state !== 'failed' && warnings.length === 0)
+  if (!done && warnings.length === 0)
     return showEmpty ? (
       <p className="settings-note">
         {job?.state === 'running'
@@ -48,11 +48,6 @@ export function SlicedInfo({ showEmpty = false }: { showEmpty?: boolean }) {
       <header className="sidebar-title">
         <span>{t('Sliced Info')}</span>
       </header>
-      {job?.state === 'failed' && (
-        <p className="sidebar-error" role="alert">
-          {job.error}
-        </p>
-      )}
       {processed.map((w, i) =>
         w.error ? (
           <p className="sidebar-error" role="alert" key={`gcode-${i}`}>

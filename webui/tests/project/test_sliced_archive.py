@@ -72,11 +72,15 @@ class SlicedArchive(unittest.TestCase):
                 return json.load(response)
             return response.read()
 
-    def run_job(self, path, body=None):
+    def run_job(self, path, body=None, *, expected_error=None):
         job = self.api(path, body or {})["job"]
         for _ in range(600):
             state = self.api("jobs/" + job)
             if state["state"] != "running":
+                if expected_error is not None:
+                    self.assertEqual(state["state"], "failed")
+                    self.assertIn(expected_error, state["error"])
+                    return
                 self.assertEqual(state["state"], "done", state.get("error"))
                 return state["result"]
             time.sleep(0.1)
@@ -264,6 +268,47 @@ class SlicedArchive(unittest.TestCase):
                 for speed in [2400, 3000, 3600]:
                     self.assertIn(str(speed).encode(), feeds)
         self.assertEqual(before, self.api("presets/print/config", project=pid)["values"])
+
+    def test_prime_tower_placement(self):
+        self.api("printers/catalog/BBL/Bambu%20Lab%20P2S", {"installed": ["0.4"]}, "PUT")
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        self.api(root + "/import?filename=cube.obj", (ROOT / "tests/data/20mm_cube.obj").read_bytes())
+        self.api("presets/filaments", {"count": 2}, "PUT", pid)
+        self.api(root + "/ops", dict(op="object.edit", object=0, volume=0, action="paint",
+                                     channel="material", faces=[[4, 2], [5, 2]]))
+        settings = "Metadata/project_settings.config"
+        data = self.api(root + "/project.3mf")
+
+        def with_tower(x, y):
+            out = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dst:
+                for name in src.namelist():
+                    blob = src.read(name)
+                    if name == settings:
+                        config = dict(json.loads(blob), enable_prime_tower="1", wipe_tower_x=[str(x)], wipe_tower_y=[str(y)])
+                        blob = json.dumps(config).encode()
+                    dst.writestr(name, blob)
+            target = "projects/" + self.api("projects", {})["id"]
+            self.api(target + "/import?filename=cube.3mf&settings=project", out.getvalue())
+            return target
+
+        for x, y in [(15, 255), (120, 120), (50, 50)]:
+            with self.subTest(x=x, y=y):
+                target = with_tower(x, y)
+                self.run_job(target + "/plates/1/slice")
+                code = self.api(target + "/plates/1/gcode")
+                self.assertIn(b"WIPE_TOWER_START", code)
+                position = tuple(float(re.search(rb"; wipe_tower_" + axis + rb" = ([0-9.]+)", code)[1])
+                                 for axis in (b"x", b"y"))
+                self.assertEqual(position == (x, y), (x, y) == (50, 50))
+                with zipfile.ZipFile(io.BytesIO(self.api(target + "/project.3mf"))) as archive:
+                    saved = json.loads(archive.read(settings))
+                    self.assertEqual((saved["wipe_tower_x"], saved["wipe_tower_y"]), ([str(x)], [str(y)]))
+
+        target = with_tower(120, 120)
+        self.api(target + "/ops", dict(op="instance.transform", object=0, scale=[11, 11, 1]))
+        self.run_job(target + "/plates/1/slice", expected_error="No clear space for the prime tower")
 
     def test_project_filament_palette(self):
         source = self.api("projects", {})["id"]

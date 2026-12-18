@@ -287,6 +287,15 @@ Use **−** in the Filament header to remove the last filament. If an object, pa
 area uses it, choose a replacement for all plates and click **Remove**. **Undo** restores
 the filament and its assignments together. Every project keeps at least one filament.
 
+Prepare and Preview show slicing failures above the plate, even with the sidebar closed.
+Each error identifies its plate. Select another plate’s number to inspect it. Retrying a
+plate clears its previous error when the new job starts. Background job failures also
+appear as dismissible alerts, with job history under **Notifications**.
+
+If a saved prime tower extends outside the printable area or overlaps an object or an
+excluded area, the slicer looks for a clear spot on that plate. The adjustment applies only to the
+slice. The project keeps its original coordinates. If no spot fits, slicing still reports the placement error.
+
 With multiple filaments, choose **Flushing volumes** in the Filament header in Prepare or Preview. Each row is the old
 filament and each column is the new one. Select the nozzle, edit a transition in mm³
 or choose **Recalculate**, then check the scaled results and choose **Apply**.

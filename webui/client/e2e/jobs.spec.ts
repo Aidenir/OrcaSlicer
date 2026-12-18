@@ -61,4 +61,10 @@ test('shows a job the server reports, and cancels it', async ({ page }) => {
   await expect.poll(() => cancelled).toBe(true);
   emit({ seq: 3, type: 'job.finished', data: job('cancelled', 40, 'Generating perimeters') });
   await expect(bar).toHaveCount(0);
+  await expect(page.locator('.job-failures')).toHaveCount(0);
+  const failure = { ...job('failed', 20, ''), id: '2', kind: 'export', error: 'Could not write file.' };
+  emit({ seq: 4, type: 'job.finished', data: failure });
+  await expect(page.locator('.job-failures [role=alert]')).toHaveText(failure.error);
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.locator('.job-failures')).toHaveCount(0);
 });

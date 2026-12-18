@@ -342,6 +342,48 @@ test('shows why a slice failed', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveText('Some objects are too close.');
 });
 
+test('keeps failures on separate plates until each retries', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.plates.push({ ...server.project.plates[0]!, index: 1, offset: [300, 0] });
+  await page.goto('/');
+  const second = { id: '8', info: { project: '1', plate: 1 } };
+  await server.emit({ seq: 1, type: 'job.finished', data: job('failed', 0, '', { error: 'First error' }) });
+  await server.emit({
+    seq: 2,
+    type: 'job.finished',
+    data: job('failed', 0, '', { ...second, error: 'Second error' }),
+  });
+  const errors = page.locator('.slice-failures');
+  await expect(errors.getByRole('alert')).toHaveText(['First error', 'Second error']);
+  await errors.getByRole('button', { name: 'Plate 2' }).click();
+  await expect(page.locator('.plate-thumb[aria-current=true]')).toHaveAccessibleName('Plate 2');
+  await server.emit({
+    seq: 3,
+    type: 'job.started',
+    data: job('running', 0, '', { ...second, id: '9', created: 2 }),
+  });
+  await expect(errors.getByRole('alert')).toHaveText('First error');
+});
+
+test('shows rejected slice requests in Preview and clears the error on retry', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  let reject = true;
+  await page.route('**/api/v1/projects/1/plates/1/slice', (route) =>
+    route.request().method() === 'POST' && reject
+      ? route.fulfill({ status: 409, json: { message: 'Cannot start this slice.' } })
+      : route.fallback(),
+  );
+  await page.goto('/');
+  const slice = page.getByRole('button', { name: 'Slice plate', exact: true });
+  await slice.click();
+  await expect(page.getByRole('alert')).toHaveText('Cannot start this slice.');
+  reject = false;
+  await slice.click();
+  await expect.poll(() => server.sliceRequests()).toBe(1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('selects an object by clicking it, and deletes it', async ({ page }) => {
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));

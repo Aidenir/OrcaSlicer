@@ -7,6 +7,7 @@ import type { components } from './schema.gen';
 export type Job = components['schemas']['Job'];
 
 interface JobsState {
+  lastFailure?: Job;
   /** By id; the running jobs and the latest finished ones. */
   jobs: Record<string, Job>;
   /** Replaces the jobs with the server's list. */
@@ -40,8 +41,13 @@ export const useJobs = create<JobsState>()((set) => ({
       const current = state.jobs[data.id];
       switch (event.type) {
         case 'job.started':
-        case 'job.finished':
-          return { jobs: { ...state.jobs, [data.id]: data as Job } };
+        case 'job.finished': {
+          const job = data as Job;
+          return {
+            jobs: { ...state.jobs, [data.id]: job },
+            lastFailure: job.state === 'failed' && current?.state !== 'failed' ? job : state.lastFailure,
+          };
+        }
         case 'job.progress':
           if (!current || finished(current)) return state;
           return {

@@ -435,15 +435,24 @@ export const SLICE_PLATE = ['slicePlate'] as const;
  * Preview, which slices a plate that shows no current slice, does not ask again for one the Slice button
  * asked for before its job is known.
  */
-export const useSliceRequests = create<{ revisions: Record<string, number> }>()(() => ({ revisions: {} }));
+export const useSliceRequests = create<{
+  revisions: Record<string, number>;
+  errors: Record<string, Error | undefined>;
+}>()(() => ({ revisions: {}, errors: {} }));
 
 export function useSlicePlate() {
   return useMutation({
     mutationKey: SLICE_PLATE,
+    // A rejected request never creates a job. Keep its reason across the switch to Preview.
+    onError: (error, { id, plate }) =>
+      useSliceRequests.setState((s) => ({ errors: { ...s.errors, [`${id}/${plate}`]: error } })),
     onMutate: async ({ id, plate }) => {
       const revision = queryClient.getQueryData<Project>(projectKey(id))?.revision;
-      if (revision !== undefined)
-        useSliceRequests.setState((s) => ({ revisions: { ...s.revisions, [`${id}/${plate}`]: revision } }));
+      const key = `${id}/${plate}`;
+      useSliceRequests.setState((s) => ({
+        revisions: revision === undefined ? s.revisions : { ...s.revisions, [key]: revision },
+        errors: { ...s.errors, [key]: undefined },
+      }));
       const project = queryClient.getQueryData<Project>(projectKey(id));
       const colors = queryClient.getQueryData<PresetState>(PRESETS_KEY)?.filament.colors;
       if (project && colors) await uploadThumbnail(project, plate, colors);

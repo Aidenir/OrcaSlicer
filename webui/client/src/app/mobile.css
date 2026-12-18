@@ -19,6 +19,21 @@
     padding-bottom: var(--dock);
     grid-template-rows: auto minmax(0, 1fr);
   }
+  .slice-failures:not(:empty) {
+    position: absolute;
+    top: 120px;
+    left: 66px;
+    right: 8px;
+    z-index: 20;
+    max-height: 28%;
+  }
+  .viewport-column:has(.preview-area) .slice-failures:not(:empty) {
+    top: 64px;
+  }
+  .shell .job-failures {
+    top: 64px;
+    bottom: auto;
+  }
   .shell .topbar {
     position: fixed;
     inset: auto 0 0;

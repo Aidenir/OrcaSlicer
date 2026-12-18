@@ -1,3 +1,4 @@
+import { FailureNotice } from '../app/FailureNotice';
 import { BedType } from './BedType';
 import { FlushingVolumes } from './FlushingVolumes';
 import { ProjectTabs } from '../app/ProjectTabs';
@@ -7,7 +8,16 @@ import { useEffect, useState, useMemo } from 'react';
 
 import { usePresets, useFilamentCount } from '../api/presets';
 import { useFilamentTrays } from './filamentTrays';
-import { openProject, useProject, useRemoveFilament } from '../api/projects';
+import { gcodeWarning } from './gcodeWarning';
+import { useSliceJob } from './slicing';
+import {
+  openProject,
+  useCurrentProject,
+  useProject,
+  useRemoveFilament,
+  useSliceRequests,
+  useSliceResult,
+} from '../api/projects';
 import { useT } from '../i18n/store';
 import { PreviewArea } from '../preview/PreviewArea';
 import { Icon } from '../ui/Icon';
@@ -26,6 +36,53 @@ import { SlicedInfo } from './SlicedInfo';
 import { usePresetSwitch } from './usePresetSwitch';
 import { useCompact } from '../app/useCompact';
 import './prepare.css';
+
+// Keep failures visible even when the sidebar is collapsed or Slice all finishes on another plate.
+function SliceFailure({ id, plate }: { id: string; plate: number }) {
+  const { t } = useT();
+  const job = useSliceJob(id, plate);
+  const current = useCurrentProject((s) => s.plate === plate);
+  const result = useSliceResult(current ? id : undefined, plate);
+  const error = useSliceRequests((s) => s.errors[`${id}/${plate}`]);
+  const [dismissed, dismiss] = useState<Error | string>();
+  const failed = job?.state === 'failed';
+  const blocked =
+    current && job?.state !== 'running' && result.data?.state === 'done' && !result.data.stale
+      ? result.data.gcode_warnings?.map((w) => gcodeWarning(t, w)).filter((w) => w.error)
+      : undefined;
+  let failure: Error | string | undefined;
+  let message: string;
+  if (error) {
+    failure = error;
+    message = error.message;
+  } else if (failed) {
+    failure = job.id;
+    message = job.error || job.message;
+  } else if (result.error) {
+    failure = result.error;
+    message = result.error.message;
+  } else if (blocked?.length) {
+    message = blocked.map((w) => w.text).join('\n');
+    failure = result.data?.slice_id ?? message;
+  } else return null;
+  if (failure === dismissed) return null;
+  const label = `${t('Plate')} ${plate + 1}`;
+  return (
+    <FailureNotice
+      label={
+        current ? (
+          <strong>{label}</strong>
+        ) : (
+          <button type="button" onClick={() => useCurrentProject.getState().setPlate(plate)}>
+            {label}
+          </button>
+        )
+      }
+      message={message}
+      dismiss={() => dismiss(failure)}
+    />
+  );
+}
 
 /**
  * The Prepare and Preview tabs: the preset sidebar beside the plate, as the desktop lays them out. The
@@ -281,6 +338,11 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
       {state && <PlateMenu bed={bed!} preview={preview} />}
       <div className="viewport-column">
         {!compact && <ProjectTabs />}
+        <div className="slice-failures">
+          {project.data?.plates.map(({ index }) => (
+            <SliceFailure key={index} id={project.data!.id} plate={index} />
+          ))}
+        </div>
         {state && preview ? (
           <PreviewArea
             bed={bed!}

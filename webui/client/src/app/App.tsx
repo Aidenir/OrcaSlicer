@@ -1,3 +1,4 @@
+import { JobFailures } from './FailureNotice';
 import { useEffect, useRef } from 'react';
 import { useIsMutating } from '@tanstack/react-query';
 import { usePreferences } from './preferences';
@@ -62,6 +63,7 @@ export function App() {
         {tab === 'device' && <DevicePage />}
         {(tab === 'prepare' || tab === 'preview') && <PreparePage key={id} preview={tab === 'preview'} />}
       </main>
+      <JobFailures />
       <StatusBar />
     </div>
   );
