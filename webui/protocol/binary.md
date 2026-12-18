@@ -92,6 +92,10 @@ The triangle mesh of one volume of a project, in the volume's own coordinates: t
 `/api/v1/blobs/{hash}`, so a mesh shared by several volumes or unchanged by an operation is fetched
 once, and the browser may cache it for good. Written by `server/project/MeshBlob.cpp`.
 
+A volume may also supply `draft_mesh` and `display_mesh` hashes in the same format.
+They identify progressively finer display approximations in the same coordinates.
+Face numbers refer only to the original `mesh`. Use that hash for editing and measurement.
+
 Little-endian throughout.
 
 | Offset | Type | Field |

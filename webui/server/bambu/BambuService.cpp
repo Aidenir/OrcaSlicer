@@ -1,3 +1,4 @@
+#include "PrintEvents.hpp"
 #include "Centauri.hpp"
 #include "BambuService.hpp"
 #include "events/EventBus.hpp"
@@ -384,6 +385,13 @@ void BambuService::publish(const json& patch, bool replace)
     }
     if (diff.contains("uploaded_name") && !diff.contains("skipped_objects") && !patch.contains("skipped_objects"))
         diff["skipped_objects"] = json::array();
+    if (!replace && !m_device.value("simulated", true) && diff.contains("gcode_state")) {
+        const auto previous = state.value("gcode_state", "");
+        const auto next = diff.value("gcode_state", "");
+        if ((previous == "RUNNING" || previous == "PAUSE" || previous == "PREPARE") &&
+            (next == "FINISH" || next == "FAILED"))
+            print_events.notify(m_device.at("id").get<std::string>(), next);
+    }
     state.update(diff);
     if (m_observer && (diff.contains("gcode_state") || diff.contains("uploaded_name"))) {
         try { m_observer(state); } catch (const std::exception&) { /* History must not interrupt monitoring. */ }

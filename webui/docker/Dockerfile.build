@@ -59,7 +59,7 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 COPY --from=server /out/packages.txt /tmp/packages.txt
 RUN apt-get update \
-    && xargs -a /tmp/packages.txt apt-get install -y --no-install-recommends ca-certificates python3-av python3-pil \
+    && xargs -a /tmp/packages.txt apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core python3-av python3-pil \
     && rm -rf /var/lib/apt/lists/* /tmp/packages.txt
 COPY --from=server /out/bin/orca-server /opt/orca/bin/orca-server
 COPY webui/server/bambu/camera.py /opt/orca/bin/camera.py

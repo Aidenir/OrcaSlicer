@@ -101,7 +101,7 @@ export async function importModels(
   try {
     for (const file of ready) {
       progress(file.name);
-      await importFile(id, file);
+      await importFile(id, file, file === ready[0] ? '' : '&settings=geometry');
     }
   } catch (error) {
     const reply = await api.DELETE('/api/v1/projects/{id}', { params: { path: { id } } });

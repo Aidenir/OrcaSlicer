@@ -541,6 +541,9 @@
     .preview-area .layer-slider {
       top: 136px;
     }
+    .preview-area:has(.preview-scrub) .layer-slider {
+      top: 176px;
+    }
   }
   .printer-dialog {
     max-width: 96vw;

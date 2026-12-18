@@ -369,7 +369,7 @@ std::vector<std::string> PresetService::project_surfaces(const std::string& id)
     return choices.at("types").get<std::vector<std::string>>();
 }
 
-void PresetService::import_project_settings(const std::string& id, const DynamicPrintConfig& source)
+void PresetService::import_project_settings(const std::string& id, const DynamicPrintConfig& source, bool complete)
 {
     std::lock_guard lock(m_mutex);
     if (!m_workspaces.count(id))
@@ -377,6 +377,87 @@ void PresetService::import_project_settings(const std::string& id, const Dynamic
     activate(id);
     auto& bundle = *m_bundle;
     auto& config = bundle.project_config;
+    if (complete) {
+        const auto previous = capture();
+        try {
+            auto select = [&](PresetCollection& collection, const char* key) {
+                if (!source.has(key) || source.opt_string(key).empty())
+                    return;
+                const auto& name = source.opt_string(key);
+                const auto* preset = collection.find_preset(name);
+                if (!preset || !preset->is_visible)
+                    throw std::invalid_argument("Unavailable preset: " + name);
+                collection.select_preset_by_name(name, true);
+            };
+            select(bundle.printers, "printer_settings_id");
+            select(bundle.prints, "print_settings_id");
+            auto apply = [&](PresetCollection& collection) {
+                auto& target = collection.get_edited_preset().config;
+                for (const auto& key : target.keys()) {
+                    // Never let an archive enable server-side executables or replace credentials.
+                    if (!source.has(key) || key == "post_process" || key.find("plugin") != std::string::npos ||
+                        key.find("printhost") == 0 || key.find("print_host") == 0 || key == "inherits" ||
+                        key == "compatible_printers" || key == "compatible_prints" || key.find("_settings_id") != std::string::npos)
+                        continue;
+                    target.apply_only(source, {key});
+                }
+                collection.update_dirty();
+            };
+            apply(bundle.printers);
+            apply(bundle.prints);
+            bundle.update_compatible(PresetSelectCompatibleType::Never);
+            const auto* palette = source.option<ConfigOptionStrings>("filament_colour");
+            const auto* names = source.option<ConfigOptionStrings>("filament_settings_id");
+            if (palette && !palette->values.empty()) {
+                const auto n = palette->values.size();
+                if (n > MAXIMUM_EXTRUDER_NUMBER)
+                    throw std::invalid_argument("Too many filament slots.");
+                bundle.set_num_filaments(unsigned(n), "");
+                for (size_t i = 0; i < n; ++i) {
+                    if (!names || i >= names->values.size() || names->values[i].empty())
+                        continue;
+                    const auto* f = bundle.filaments.find_preset(names->values[i]);
+                    if (!f || !f->is_visible || !f->is_compatible)
+                        throw std::invalid_argument("Unavailable filament: " + names->values[i]);
+                    bundle.set_filament_preset(i, f->name);
+                }
+                m_filament_slot = 0;
+                bundle.filaments.select_preset_by_name(bundle.filament_presets.front(), true);
+            }
+            for (const auto& key : config.keys())
+                if (source.has(key))
+                    config.apply_only(source, {key});
+            auto& filament = bundle.filaments.get_edited_preset().config;
+            m_slot_changes = json::object();
+            const auto defaults = bundle.full_config();
+            for (const auto& key : Preset::filament_options()) {
+                if (!source.has(key) || !filament.has(key) || !defaults.has(key) || config.has(key) ||
+                    key == "inherits" || key == "filament_settings_id" || key.find("compatible_") == 0 ||
+                    source.opt_serialize(key) == defaults.opt_serialize(key))
+                    continue;
+                auto* option = dynamic_cast<ConfigOptionVectorBase*>(filament.option(key));
+                const auto* values = dynamic_cast<const ConfigOptionVectorBase*>(source.option(key));
+                if (!values || values->empty() || !option || option->empty())
+                    continue;
+                if (bundle.filament_presets.size() == 1)
+                    filament.apply_only(source, {key});
+                else {
+                    // A merged config can have different values even for repeated preset names.
+                    m_slot_changes[key] = source.opt_serialize(key);
+                    option->set_at(values, 0, 0);
+                }
+            }
+            bundle.filaments.update_dirty();
+            m_flush.refresh(bundle, false);
+            ++m_generation;
+            m_workspaces[id] = {capture(), generation()};
+            changed();
+            return;
+        } catch (...) {
+            restore(previous);
+            throw;
+        }
+    }
     bool modified = false;
     if (source.has("curr_bed_type")) {
         const auto surface = source.opt_serialize("curr_bed_type");
@@ -976,7 +1057,21 @@ bool PresetService::select(
                 return false;
             if (name != b.filaments.get_selected_preset_name())
                 select_leaving_edited(b.filaments, name, unsaved);
+            if (b.filament_presets[slot] != name)
+                m_slot_changes.clear();
             b.set_filament_preset(slot, name);
+            // The same preset name can occur in multiple slots with distinct project values.
+            if (slot != m_filament_slot && !m_slot_changes.empty()) {
+                auto& edited = b.filaments.get_edited_preset().config;
+                const auto merged = project_config(m_active);
+                for (const auto& [key, value] : m_slot_changes.items()) {
+                    auto* option = dynamic_cast<ConfigOptionVectorBase*>(edited.option(key));
+                    const auto* values = dynamic_cast<const ConfigOptionVectorBase*>(merged.option(key));
+                    if (option && !option->empty() && values && slot < values->size())
+                        option->set_at(values, 0, slot);
+                }
+                b.filaments.update_dirty();
+            }
             m_filament_slot = slot;
         } else {
             error = "Unknown preset type \"" + type + "\".";
@@ -1211,7 +1306,7 @@ json PresetService::import_bundle(const std::string& bytes)
 json PresetService::capture() const
 {
     const auto& b = *m_bundle;
-    json data = {{"slots", b.filament_presets}, {"editing", m_filament_slot}};
+    json data = {{"slots", b.filament_presets}, {"editing", m_filament_slot}, {"slot_changes", m_slot_changes}};
     auto capture_preset = [&](const char* key, const PresetCollection& presets) {
         const auto& preset = presets.get_edited_preset();
         data[key] = {{"name", preset.name}, {"changes", json::object()}};
@@ -1253,13 +1348,14 @@ void PresetService::restore(const json& data)
     if (slots.size() != b.filament_presets.size())
         b.set_num_filaments(unsigned(slots.size()), "");
     b.filament_presets = slots;
+    m_slot_changes = data.value("slot_changes", json(nullptr));
     m_filament_slot = data.at("editing").get<size_t>();
     apply(b.project_config, data.at("project"));
     b.update_compatible(PresetSelectCompatibleType::Never);
     b.update_multi_material_filament_presets();
-    // A project saved with the volumes it was created with gets calculated ones.
+    // A saved matrix may intentionally contain zeroes or the original defaults.
     m_flush.forget();
-    m_flush.refresh(b, m_app_config->get("auto_calculate_flush") != "disabled");
+    m_flush.refresh(b, false);
 }
 
 void PresetService::track(const std::string& id, const std::string& source, json saved)
@@ -1276,6 +1372,22 @@ void PresetService::track(const std::string& id, const std::string& source, json
                 saved["project"]["curr_bed_type"] = values[i];
     }
     m_workspaces[id] = {std::move(saved), generation()};
+}
+
+void PresetService::restore_workspace(const std::string& id, const json& data)
+{
+    std::lock_guard lock(m_mutex);
+    activate(id);
+    const auto previous = capture();
+    try {
+        restore(data);
+    } catch (...) {
+        restore(previous);
+        throw;
+    }
+    ++m_generation;
+    m_workspaces[id] = {capture(), generation()};
+    changed();
 }
 
 void PresetService::forget(const std::string& id)
@@ -1326,7 +1438,12 @@ DynamicPrintConfig PresetService::project_config(const std::string& id, std::str
     std::lock_guard lock(m_mutex);
     if (m_workspaces.count(id) && !m_workspaces.at(id).data.is_null())
         activate(id);
-    return printer_type ? export_config(*printer_type) : full_config();
+    auto result = printer_type ? export_config(*printer_type) : full_config();
+    ConfigSubstitutionContext substitutions(SUBSTITUTION_RULE);
+    for (const auto& [key, value] : m_slot_changes.items())
+        if (result.has(key))
+            result.set_deserialize(key, value.get<std::string>(), substitutions);
+    return result;
 }
 
 json PresetService::project_state(const std::string& id)
@@ -1341,7 +1458,7 @@ void PresetService::add_routes(HttpServer& server)
 {
     auto route = [&](const char* method, const char* path, HttpServer::Handler handler) {
         server.route(method, path, [this, handler = std::move(handler)](const HttpRequest& req) {
-            std::lock_guard lock(m_mutex);
+            std::unique_lock lock(m_mutex);
             if (!req.project_id.empty() && !m_workspaces.count(req.project_id))
                 return HttpResponse::error(404, "not_found", "Reopen the project.");
             try {
@@ -1350,9 +1467,35 @@ void PresetService::add_routes(HttpServer& server)
                 return HttpResponse::error(409, "missing_preset", e.what());
             }
             const auto before = generation();
+            const bool editing = req.method != "GET" && !req.project_id.empty();
+            auto old = editing ? capture() : json(nullptr);
             auto response = handler(req);
-            if (before != generation() && !m_active.empty())
-                m_workspaces[m_active] = {capture(), generation()};
+            if (before != generation() && !m_active.empty()) {
+                auto next = capture();
+                if (editing && !m_slot_changes.empty()) {
+                    if (old["slots"] != next["slots"] || old["printer"]["name"] != next["printer"]["name"])
+                        m_slot_changes.clear();
+                    else if (old["editing"] == next["editing"] && old["filament"] != next["filament"]) {
+                        auto merged = project_config(m_active);
+                        const auto& edited = m_bundle->filaments.get_edited_preset().config;
+                        for (auto& [key, value] : m_slot_changes.items()) {
+                            if (next["filament"]["changes"].value(key, "") == old["filament"]["changes"].value(key, ""))
+                                continue;
+                            auto* values = dynamic_cast<ConfigOptionVectorBase*>(merged.option(key));
+                            if (values && m_filament_slot < values->size() && edited.has(key)) {
+                                values->set_at(edited.option(key), m_filament_slot, 0);
+                                value = merged.opt_serialize(key);
+                            }
+                        }
+                    }
+                    next["slot_changes"] = m_slot_changes;
+                }
+                m_workspaces[m_active] = {next, generation()};
+                // Project history takes its own lock. Never call it under the preset lock.
+                lock.unlock();
+                if (editing && old != next && on_edit)
+                    on_edit(req.project_id, std::move(old));
+            }
             return response;
         });
     };

@@ -64,19 +64,7 @@ void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
     const bool corner = p.mode == CalibMode::Calib_Cornering;
     bool temp = p.mode == CalibMode::Calib_Temp_Tower;
     bool pa   = p.mode == CalibMode::Calib_PA_Tower;
-    check(check_calib_params(p, config) == CalibParamsError::None && p.step > 0 && p.start >= 0 &&
-              p.end <= (tuning ? 500 : volume ? 200 :
-                        vfa ? 1000 :
-                        temp ? 500 :
-                        pa   ? 2 :
-                               10),
-          "Invalid calibration range.");
-    if (temp) {
-        check(std::fmod(p.start, 5) == 0 && std::fmod(p.end, 5) == 0, "Temperatures must be multiples of 5 °C.");
-        const auto* lo = config.option<ConfigOptionInts>("nozzle_temperature_range_low");
-        const auto* hi = config.option<ConfigOptionInts>("nozzle_temperature_range_high");
-        check(lo && hi && p.start <= hi->get_at(0) && p.end >= lo->get_at(0), "Temperature outside filament range.");
-    }
+    validate_tower(p, config);
     const auto path = resources_dir() + "/calib/" +
                       (corner ? "cornering/SCV-V2.drc" :
                        tuning ? "input_shaping/fast_tower_test.drc" :
@@ -143,6 +131,35 @@ void tower(Model& samples, Calib_Params& p, const DynamicPrintConfig& config)
     }
 }
 } // namespace
+
+void validate_tower(const Calib_Params& p, const DynamicPrintConfig& config)
+{
+    const bool volume = p.mode == CalibMode::Calib_Vol_speed_Tower;
+    const bool vfa    = p.mode == CalibMode::Calib_VFA_Tower;
+    const bool tuning = motion(p.mode);
+    const bool corner = p.mode == CalibMode::Calib_Cornering;
+    bool temp = p.mode == CalibMode::Calib_Temp_Tower;
+    bool pa   = p.mode == CalibMode::Calib_PA_Tower;
+    check(check_calib_params(p, config) == CalibParamsError::None && p.step > 0 && p.start >= 0 &&
+              p.end <= (tuning ? 500 : volume ? 200 :
+                        vfa ? 1000 :
+                        temp ? 500 :
+                        pa   ? 2 :
+                               10),
+          "Invalid calibration range.");
+    if (temp) {
+        check(std::fmod(p.start, 5) == 0 && std::fmod(p.end, 5) == 0, "Temperatures must be multiples of 5 °C.");
+        const auto* lo = config.option<ConfigOptionInts>("nozzle_temperature_range_low");
+        const auto* hi = config.option<ConfigOptionInts>("nozzle_temperature_range_high");
+        check(lo && hi && p.start <= hi->get_at(0) && p.end >= lo->get_at(0), "Temperature outside filament range.");
+    }
+    if (tuning)
+        check(p.test_model == (corner ? 2 : 1) && p.freqStartX >= 0 && p.freqStartY >= 0 &&
+                  p.freqEndX >= 0 && p.freqEndY >= 0 && p.freqStartX <= 500 && p.freqStartY <= 500 &&
+                  p.freqEndX <= 500 && p.freqEndY <= 500, "Invalid motion calibration.");
+    else
+        check(!p.test_model, "Invalid calibration model.");
+}
 
 void generate_calibration(const Calibrate& op, Model& model, int& plates, Towers& towers, const DynamicPrintConfig& config)
 {

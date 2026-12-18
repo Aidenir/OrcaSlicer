@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n/store';
 import { zipSync } from 'fflate';
 import { PRESETS_KEY, type PresetState } from './presets';
 import { uploadThumbnail } from '../scene/thumbnail';
@@ -151,6 +152,19 @@ function setProject(project: Project) {
 /** Uploads model files into the current project, one after the other. */
 /** Posts one model file to the project's import route, with `query` added to its name. */
 export async function importFile(id: string, file: File, query = ''): Promise<Project> {
+  const opening = !query && /\.3mf$/i.test(file.name);
+  const { t } = useI18n.getState().translator;
+  if (opening) {
+    if (
+      !window.confirm(
+        t(
+          'Open this project with its printer, filament and process settings? Only open trusted files. Embedded machine G-code can control your printer. Cancel to leave the project closed.',
+        ),
+      )
+    )
+      throw new Error(t('Opening canceled.'));
+    query = '&settings=project';
+  }
   const response = await fetch(
     `${import.meta.env.BASE_URL}api/v1/projects/${encodeURIComponent(id)}/import?filename=${encodeURIComponent(file.name)}${query}`,
     { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
@@ -159,6 +173,16 @@ export async function importFile(id: string, file: File, query = ''): Promise<Pr
     error?: string;
     message?: string;
   };
+  if (
+    opening &&
+    response.status === 422 &&
+    window.confirm(
+      (body.message ?? file.name) +
+        '\n' +
+        t('Open with current presets instead? Check all settings and calibration before printing.'),
+    )
+  )
+    return importFile(id, file, '&settings=current');
   if (!response.ok)
     throw new ApiError(
       response.status,
@@ -208,7 +232,7 @@ export function useImportFiles() {
         const models = /\.zip$/i.test(input.name)
           ? await (await import('./modelArchive')).modelArchive(input)
           : [input];
-        for (const file of models) project = await importFile(id, file, `&plate=${plate}`);
+        for (const file of models) project = await importFile(id, file, `&plate=${plate}&settings=geometry`);
       }
       return project;
     },

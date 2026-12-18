@@ -22,6 +22,10 @@
 #include "libslic3r/ParameterUtils.hpp"
 #include "libslic3r/Point.hpp"
 #include <climits>
+#include <unordered_map>
+#include <algorithm>
+#include <cmath>
+#include "SystemFonts.hpp"
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/TriangleMesh.hpp"
@@ -199,6 +203,79 @@ void edit_plate(const json& args, Model& model, int plates, const DynamicPrintCo
 
 } // namespace
 
+// Saved by object order. Persistent model IDs are regenerated on 3MF import.
+static constexpr const char* calibration_tag = "orca_web_calibration_v1";
+
+static json recipe(const Calib_Params& t)
+{
+    return {{"mode", t.mode}, {"start", t.start}, {"end", t.end}, {"step", t.step},
+            {"x0", t.freqStartX}, {"x1", t.freqEndX}, {"y0", t.freqStartY}, {"y1", t.freqEndY},
+            {"model", t.test_model}, {"resize", t.nozzle_based_resize}, {"height", t.vfa_layer_height}};
+}
+
+static Calib_Params read_recipe(const json& values)
+{
+    Calib_Params t;
+    if (values.is_array()) { // original workspace format
+        values.at(0).get_to(t.mode);
+        values.at(1).get_to(t.start);
+        values.at(2).get_to(t.end);
+        values.at(3).get_to(t.step);
+        t.nozzle_based_resize = false;
+        return t;
+    }
+    values.at("mode").get_to(t.mode);
+    values.at("start").get_to(t.start);
+    values.at("end").get_to(t.end);
+    values.at("step").get_to(t.step);
+    values.at("x0").get_to(t.freqStartX);
+    values.at("x1").get_to(t.freqEndX);
+    values.at("y0").get_to(t.freqStartY);
+    values.at("y1").get_to(t.freqEndY);
+    values.at("model").get_to(t.test_model);
+    values.at("resize").get_to(t.nozzle_based_resize);
+    values.at("height").get_to(t.vfa_layer_height);
+    if (t.test_model)
+        t.shaper_type = "Default";
+    return t;
+}
+
+// Cluster vertices for display only. Do not change the mesh, facet IDs or
+// bounds used by painting, measurements, slicing or project exports.
+static indexed_triangle_set display_mesh(const TriangleMesh& mesh, int cells)
+{
+    indexed_triangle_set result;
+    const auto box = mesh.bounding_box();
+    const auto scale = float(cells) / std::max(0.00001f, float(box.size().maxCoeff()));
+    std::unordered_map<uint32_t, int> buckets;
+    std::vector<int> indices;
+    indices.reserve(mesh.its.vertices.size());
+    for (const auto& v : mesh.its.vertices) {
+        const auto key = ((v - box.min.cast<float>()) * scale).cast<int>().eval();
+        const auto [it, fresh] = buckets.emplace(key.x() + 256 * key.y() + 65536 * key.z(), int(result.vertices.size()));
+        if (fresh)
+            result.vertices.push_back(v);
+        indices.push_back(it->second);
+    }
+    for (const auto& face : mesh.its.indices) {
+        const int a = indices[face.x()], b = indices[face.y()], c = indices[face.z()];
+        if (a != b && b != c && c != a)
+            result.indices.emplace_back(a,b,c);
+    }
+    return result;
+}
+
+struct MeshReference {
+    std::shared_ptr<const TriangleMesh> original;
+    std::string hash, draft, display;
+    void release(BlobStore& blobs) const
+    {
+        blobs.release(hash);
+        if (!draft.empty()) blobs.release(draft);
+        if (!display.empty()) blobs.release(display);
+    }
+};
+
 // The state an undo step returns to (the desktop's UndoRedo::Stack snapshots the Model the same way,
 // without the GUI's selection and gizmo state).
 struct Snapshot
@@ -211,6 +288,7 @@ struct Snapshot
     Towers towers;
     std::map<int, std::string> plate_names;
     std::set<int>              locked_plates;
+    json presets = nullptr;
 };
 
 // The desktop keeps undo steps up to a memory limit; here a number of them.
@@ -234,7 +312,7 @@ struct ProjectService::Project
     std::map<int, std::string> plate_names; // PartPlate::m_name, of the plates that have one
     std::set<int>              locked_plates; // PartPlate::m_locked
     // The mesh blob of each mesh the model holds, by mesh; holding the mesh keeps its address unique.
-    std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
+    std::map<const TriangleMesh*, MeshReference> meshes;
     std::vector<Snapshot> undo, redo; // the oldest first
     std::mutex mutex; // all of the above but id
 
@@ -282,10 +360,21 @@ struct ProjectService::Project
 
 ProjectService::ProjectService(PresetService& presets, BlobStore& blobs, EventBus* events)
     : m_presets(presets), m_blobs(blobs), m_events(events)
-{}
+{
+    m_presets.on_edit = [this](const std::string& id, json previous) {
+        if (auto project = find(id)) {
+            std::lock_guard lock(project->mutex);
+            auto before = project->snapshot("Change presets");
+            before.presets = std::move(previous);
+            project->push_undo(std::move(before));
+            changed(*project, false);
+        }
+    };
+}
 
 ProjectService::~ProjectService()
 {
+    m_presets.on_edit = {};
     if (m_writer.joinable()) {
         {
             std::lock_guard lock(m_mutex);
@@ -296,7 +385,7 @@ ProjectService::~ProjectService()
     }
     for (auto& [id, project] : m_projects)
         for (auto& [mesh, entry] : project->meshes)
-            m_blobs.release(entry.second);
+            entry.release(m_blobs);
 }
 
 std::shared_ptr<ProjectService::Project> ProjectService::find(const std::string& id) const
@@ -342,7 +431,7 @@ bool ProjectService::remove(const std::string& id)
     {
         std::lock_guard lock(project->mutex);
         for (auto& [mesh, entry] : project->meshes)
-            m_blobs.release(entry.second);
+            entry.release(m_blobs);
         project->meshes.clear();
     }
     if (m_events != nullptr)
@@ -663,7 +752,7 @@ void ProjectService::changed(Project& project, bool objects)
     project.images.clear();
     if (objects)
         ++project.model_revision;
-    std::map<const TriangleMesh*, std::pair<std::shared_ptr<const TriangleMesh>, std::string>> meshes;
+    std::map<const TriangleMesh*, MeshReference> meshes;
     for (const ModelObject* object : project.model.objects)
         for (const ModelVolume* volume : object->volumes) {
             std::shared_ptr<const TriangleMesh> mesh = volume->mesh_ptr();
@@ -673,11 +762,23 @@ void ProjectService::changed(Project& project, bool objects)
                 meshes.emplace(*it);
                 project.meshes.erase(it);
             } else {
-                meshes.emplace(mesh.get(), std::make_pair(mesh, m_blobs.add(encode_mesh(mesh->its), "application/octet-stream")));
+                auto store = [&](const indexed_triangle_set& its) {
+                    return m_blobs.add(encode_mesh(its), "application/octet-stream");
+                };
+                MeshReference ref{mesh, store(mesh->its), {}, {}};
+                if (mesh->facets_count() > 150000) {
+                    auto draft = display_mesh(*mesh, 40);
+                    if (draft.indices.size() >= 4 && draft.indices.size() < mesh->facets_count() / 2)
+                        ref.draft = store(draft);
+                    auto detail = display_mesh(*mesh, 144);
+                    if (detail.indices.size() >= 4 && detail.indices.size() < mesh->facets_count() * 3 / 4)
+                        ref.display = store(detail);
+                }
+                meshes.emplace(mesh.get(), std::move(ref));
             }
         }
     for (auto& [mesh, entry] : project.meshes)
-        m_blobs.release(entry.second);
+        entry.release(m_blobs);
     project.meshes = std::move(meshes);
     if (m_events != nullptr)
         m_events->publish("project.changed", {{"id", project.id}, {"revision", project.revision}});
@@ -703,7 +804,7 @@ std::optional<json> ProjectService::scene(const std::string& id) const
             volumes.push_back({{"id", v->id().id},
                                {"name", v->name},
                                {"type", volume_type(v->type())},
-                               {"mesh", mesh == project->meshes.end() ? std::string() : mesh->second.second},
+                               {"mesh", mesh == project->meshes.end() ? std::string() : mesh->second.hash},
                                {"transform", matrix(v->get_matrix())},
                                {"painting", painting(*v)},
                                {"extruder", v->extruder_id()},
@@ -711,6 +812,10 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                                {"filament", v->config.has("extruder") ? v->config.extruder() : 0},
                                // ObjectList::is_splittable(false) with the part selected: Split to parts applies
                                {"splittable", v->is_splittable()}});
+            if (mesh != project->meshes.end()) {
+                if (!mesh->second.draft.empty()) volumes.back()["draft_mesh"] = mesh->second.draft;
+                if (!mesh->second.display.empty()) volumes.back()["display_mesh"] = mesh->second.display;
+            }
             if (v->text_configuration && v->emboss_shape) {
                 const auto& text = *v->text_configuration;
                 const auto& projection = v->emboss_shape->projection;
@@ -862,7 +967,7 @@ HttpResponse preview_model(const HttpRequest& req)
 } // namespace
 
 bool ProjectService::import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error,
-                                 std::optional<Into> into, int plate, bool restoring)
+                                 std::optional<Into> into, int plate, bool restoring, const std::string& settings)
 {
     const auto project = find(id);
     if (!project) {
@@ -977,9 +1082,38 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         error = "There is no plate " + std::to_string(plate) + ".";
         return false;
     }
-    project->push_undo(project->snapshot("Load File"));
-    // A project file opened into an empty project keeps its layout, plates and all, as the desktop opens it.
-    const bool        keep_layout = is_project_file(filename) && project->model.objects.empty() && project->plates == 1;
+    const bool keep_layout = is_project_file(filename) && settings != "geometry" &&
+                             project->model.objects.empty() && project->plates == 1;
+    auto before = project->snapshot("Load File");
+    Towers incoming;
+    if (keep_layout && !restoring) {
+        before.presets = m_presets.workspace(id);
+        try {
+            const bool complete = settings == "project";
+            if (complete && loaded.model_info && loaded.model_info->metadata_items.count(calibration_tag)) {
+                const auto entries = json::parse(loaded.model_info->metadata_items.at(calibration_tag));
+                for (const auto& [key, values] : entries.items()) {
+                    auto index = std::stoul(key);
+                    if (index >= loaded.objects.size() || !values.is_object())
+                        throw std::invalid_argument("Invalid calibration object.");
+                    auto t = read_recipe(values);
+                    if ((t.mode != CalibMode::Calib_PA_Tower && (t.mode < CalibMode::Calib_Temp_Tower || t.mode > CalibMode::Calib_Cornering)) ||
+                        t.step < 0.000001 || t.start < 0 || t.end < 0 || t.start > 1000 || t.end > 1000 ||
+                        t.test_model < 0 || t.test_model > 2 || t.vfa_layer_height < 0 || t.vfa_layer_height > 5 ||
+                        (t.nozzle_based_resize && t.vfa_layer_height == 0) ||
+                        (t.mode == CalibMode::Calib_Temp_Tower && t.step != 5))
+                        throw std::invalid_argument("Invalid calibration recipe.");
+                    validate_tower(t, file_config);
+                    incoming[index] = t;
+                }
+            }
+            m_presets.import_project_settings(id, file_config, complete);
+        } catch (const std::exception& e) {
+            error = e.what();
+            return false;
+        }
+    }
+    project->push_undo(std::move(before));
     const PlateLayout layout      = plate_layout(config, project->plates);
     BoundingBoxf      on_plate    = layout.box;
     on_plate.translate(layout.offset(plate));
@@ -991,6 +1125,8 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
         if (object->name.empty())
             object->name = bfs::path(filename).filename().string();
         ModelObject* added = project->model.add_object(*object);
+        if (auto it = incoming.find(project->model.objects.size() - 1); it != incoming.end())
+            project->towers[added->id().id] = it->second;
         if (is_project_file(filename)) {
             added->ensure_on_bed(keep_layout);
             continue;
@@ -1024,9 +1160,6 @@ bool ProjectService::import_file(const std::string& id, const std::string& filen
     const auto   publishing    = std::chrono::steady_clock::now();
     changed(*project);
     lock.unlock();
-    // A restored workspace already has its exact selection and unsaved edits.
-    if (keep_layout && !restoring)
-        m_presets.import_project_settings(id, file_config);
     BOOST_LOG_TRIVIAL(info) << "Imported " << filename << " (" << bytes.size() << " bytes): read " << read_seconds << " s, placed "
                             << place_seconds << " s, meshes " << seconds(publishing) << " s";
     return true;
@@ -1105,6 +1238,16 @@ ProjectService::OpStatus ProjectService::apply(const std::string& id, const Proj
     case OpResult::Unchanged: return OpStatus::Unchanged;
     case OpResult::Changed: break;
     }
+    if (const auto* clone = std::get_if<CloneObjects>(&op)) {
+        size_t next = before.model.objects.size();
+        for (auto index : clone->objects) {
+            const auto* src = before.model.objects.at(index);
+            if (src->instances.empty()) continue;
+            for (int i = 0; i < clone->count; ++i, ++next)
+                if (auto it = before.towers.find(src->id().id); it != before.towers.end())
+                    project->towers[project->model.objects.at(next)->id().id] = it->second;
+        }
+    }
     project->push_undo(std::move(before));
     // What the project keeps by plate goes with its plate.
     if (const auto* deleted = std::get_if<DeletePlate>(&op))
@@ -1129,10 +1272,20 @@ ProjectService::OpStatus ProjectService::undo(const std::string& id, bool redo, 
     auto&           to   = redo ? project->undo : project->redo;
     if (from.empty())
         return OpStatus::Unchanged;
+    auto opposite = project->snapshot(from.back().name);
+    if (!from.back().presets.is_null()) {
+        opposite.presets = m_presets.workspace(id);
+        try {
+            m_presets.restore_workspace(id, from.back().presets);
+        } catch (const std::exception& e) {
+            error = e.what();
+            return OpStatus::Refused;
+        }
+    }
     Snapshot step = std::move(from.back());
     from.pop_back();
     // The state left is where the opposite step returns to, under the same name.
-    to.push_back(project->snapshot(step.name));
+    to.push_back(std::move(opposite));
     project->restore(step);
     changed(*project);
     return OpStatus::Changed;
@@ -1243,6 +1396,14 @@ HttpResponse ProjectService::archive(const std::string& id)
         if (project->model.objects.empty())
             return HttpResponse::error(422, "empty_project", "Nothing to save.");
         model             = project->model;
+        json recipes = json::object();
+        for (size_t i = 0; i < project->model.objects.size(); ++i)
+            if (auto it = project->towers.find(project->model.objects[i]->id().id); it != project->towers.end())
+                recipes[std::to_string(i)] = recipe(it->second);
+        if (!recipes.empty()) {
+            model.model_info = model.model_info ? std::make_shared<ModelInfo>(*model.model_info) : std::make_shared<ModelInfo>();
+            model.model_info->metadata_items[calibration_tag] = recipes.dump();
+        }
         const auto layout = plate_layout(config, project->plates);
         plates.resize(project->plates);
         for (int i = 0; i < project->plates; ++i) {
@@ -1331,7 +1492,7 @@ bool ProjectService::checkpoint(const std::string& id)
                 auto it = p->towers.find(p->model.objects[i]->id().id);
                 if (it != p->towers.end()) {
                     const auto& t = it->second;
-                    meta["towers"][std::to_string(i)] = {t.mode, t.start, t.end, t.step};
+                    meta["towers"][std::to_string(i)] = recipe(t);
                 }
             }
         }
@@ -1408,11 +1569,7 @@ void ProjectService::restore_file(const std::string& id)
     }
     for (const auto& [key, values] : meta["towers"].items()) {
         auto& t = p->towers[p->model.objects.at(std::stoul(key))->id().id];
-        values.at(0).get_to(t.mode);
-        values.at(1).get_to(t.start);
-        values.at(2).get_to(t.end);
-        values.at(3).get_to(t.step);
-        t.nozzle_based_resize = false;
+        t = read_recipe(values);
     }
 }
 
@@ -1464,6 +1621,7 @@ void ProjectService::add_routes(HttpServer& server)
         std::string key;
         std::shared_ptr<const Model> model;
         int volume;
+        Towers recipes;
     };
     struct Clipboard {
         std::mutex mutex;
@@ -1527,6 +1685,9 @@ void ProjectService::add_routes(HttpServer& server)
                         dst.ensure_on_bed();
                     } else if (paste_objects(*clip.model, project->model, project->plates, plate.get<int>(), config, error) != OpResult::Changed)
                         return HttpResponse::error(422, "op_refused", error);
+                    if (clip.volume < 0)
+                        for (const auto& [index, t] : clip.recipes)
+                            project->towers[project->model.objects.at(before.model.objects.size() + index)->id().id] = t;
                 } catch (const std::exception&) {
                     project->restore(before);
                     return HttpResponse::error(422, "op_refused", "Cannot paste these objects.");
@@ -1551,14 +1712,19 @@ void ProjectService::add_routes(HttpServer& server)
                     volume = v.get<int>();
                 }
                 auto copy = std::make_shared<Model>();
-                for (auto index : indices)
-                    copy->add_object(*project->model.objects[index]);
+                Towers recipes;
+                for (auto index : indices) {
+                    auto* source = project->model.objects[index];
+                    if (auto it = project->towers.find(source->id().id); it != project->towers.end())
+                        recipes[copy->objects.size()] = it->second;
+                    copy->add_object(*source);
+                }
                 {
                     std::lock_guard guard(clips->mutex);
                     auto& entries = clips->entries;
                     entries.erase(std::remove_if(entries.begin(), entries.end(),
                         [&](const auto& item) { return item.key == key; }), entries.end());
-                    entries.push_back({key, std::move(copy), volume});
+                    entries.push_back({key, std::move(copy), volume, std::move(recipes)});
                     if (entries.size() > 8) entries.pop_front();
                 }
                 if (action == "cut") {
@@ -1693,10 +1859,16 @@ void ProjectService::add_routes(HttpServer& server)
     });
 
     // The file is the request's body; ?filename= names it, and its extension its format.
+    server.route("GET", "/api/v1/fonts", [](const HttpRequest&) {
+        auto names = json::array();
+        for (const auto& [name, path] : system_fonts())
+            names.push_back(name);
+        return HttpResponse::json(200, names.dump());
+    });
     server.route("POST", "/api/v1/model-preview/{format}", preview_model);
 
     server.route("POST", "/api/v1/projects/{id}/import", [this, scene_response](const HttpRequest& req) {
-        std::string filename, object_param, type_param, plate_param, replace_id;
+        std::string filename, object_param, type_param, plate_param, replace_id, settings;
         for (const std::string& pair : [&] {
                  std::vector<std::string> parts;
                  size_t                   start = 0;
@@ -1711,6 +1883,8 @@ void ProjectService::add_routes(HttpServer& server)
              }()) {
             if (pair.rfind("filename=", 0) == 0)
                 filename = percent_decode(pair.substr(9)).value_or(std::string());
+            else if (pair.rfind("settings=", 0) == 0)
+                settings = pair.substr(9);
             else if (pair.rfind("object=", 0) == 0)
                 object_param = pair.substr(7);
             else if (pair.rfind("replace=", 0) == 0)
@@ -1745,7 +1919,7 @@ void ProjectService::add_routes(HttpServer& server)
         if (!plate_param.empty() && (plate_param.size() > 6 || plate_param.find_first_not_of("0123456789") != std::string::npos))
             return HttpResponse::error(400, "bad_request", "?plate= is a plate's number, from 0.");
         const int plate = plate_param.empty() ? 0 : std::stoi(plate_param);
-        if (!import_file(req.params.at("id"), filename, req.body, error, into, plate)) {
+        if (!import_file(req.params.at("id"), filename, req.body, error, into, plate, false, settings)) {
             if (!find(req.params.at("id")))
                 return HttpResponse::error(404, "not_found", error);
             return HttpResponse::error(422, "import_failed", error);

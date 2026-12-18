@@ -1,3 +1,4 @@
+#include "SystemFonts.hpp"
 #include "libslic3r/TextureDisplacement.hpp"
 #include <miniz/miniz.h>
 #include <algorithm>
@@ -106,13 +107,15 @@ void emboss(ModelObject& obj, ModelVolume& part, const json& args)
             {"HarmonyOS Sans", "HarmonyOS_Sans_SC_Regular.ttf"}, {"HarmonyOS Sans Bold", "HarmonyOS_Sans_SC_Bold.ttf"},
             {"Nanum Gothic", "NanumGothic-Regular.ttf"}, {"Nanum Gothic Bold", "NanumGothic-Bold.ttf"},
             {"Sarabun Medium", "Sarabun-Medium.ttf"}, {"Sarabun SemiBold", "Sarabun-SemiBold.ttf"}};
-        const auto font_entry = fonts.find(args.value("font", "HarmonyOS Sans"));
-        require(font_entry != fonts.end(), "Unknown font.");
-        style.name = font_entry->first;
-        style.path = font_entry->second;
+        style.name = args.value("font", "HarmonyOS Sans");
+        const auto bundled = fonts.find(style.name);
+        const auto installed = system_fonts().find(style.name);
+        require(bundled != fonts.end() || installed != system_fonts().end(), "Unknown font.");
+        style.path = bundled != fonts.end() ? bundled->second : style.name;
+        const auto path = bundled != fonts.end() ? resources_dir() + "/fonts/" + style.path : installed->second;
         style.type  = EmbossStyle::Type::file_path;
         Emboss::FontFileWithCache font;
-        font.font_file = Emboss::create_font_file((resources_dir() + "/fonts/" + style.path).c_str());
+        font.font_file = Emboss::create_font_file(path.c_str());
         require(bool(font.font_file), "Font unavailable.");
         font.cache  = std::make_shared<Emboss::Glyphs>();
         shape.scale = Emboss::get_text_shape_scale(style.prop, *font.font_file);
@@ -344,12 +347,16 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
     require(keep == "both" || keep == "upper" || keep == "lower", "Invalid cut selection.");
     const auto orientation = args.value("orientation", "auto");
     require(orientation == "auto" || orientation == "original" || orientation == "face", "Invalid cut orientation.");
-    if (multipart || args.contains("groove")) {
-        require(!args.contains("pins") || args.at("pins").empty(), "Connectors require a single part and a planar cut.");
+    const bool connectors = args.contains("pins") && !args.at("pins").empty();
+    if ((multipart && !connectors) || args.contains("groove")) {
+        require(!connectors, "Connectors require a planar cut.");
         const float radius = bounds.size().norm() / 2;
         Cut::Groove groove;
         if (args.contains("groove")) {
-            require(!multipart, "A dovetail requires a single part.");
+            if (multipart) {
+                for (const auto* v : obj.volumes)
+                    box.merge(v->mesh().transformed_bounding_box(align * instance->get_matrix() * v->get_matrix()));
+            }
             const auto& g = args.at("groove");
             groove.depth = number(g.at("depth"), 0.25, 2 * std::min(z - box.min.z(), box.max.z() - z) - 0.01);
             groove.width = number(g.at("width"), 0.5, box.size().x());
@@ -370,7 +377,7 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
         if (orientation == "face")
             attributes = attributes | Attr::PlaceOnCutUpper | Attr::PlaceOnCutLower;
         Cut cutter(&obj, 0, plane, attributes);
-        const auto& pieces = multipart ? cutter.perform_with_plane() : cutter.perform_with_groove(groove, rotation, 1, 0, radius);
+        const auto& pieces = !args.contains("groove") ? cutter.perform_with_plane() : cutter.perform_with_groove(groove, rotation, 1, 0, radius);
         require(pieces.size() == 2 && !pieces[0]->volumes.empty() && !pieces[1]->volumes.empty(), "Cut misses the object.");
         for (size_t i = 0; i < pieces.size(); ++i) {
             if ((i == 0 && keep == "lower") || (i == 1 && keep == "upper"))
@@ -424,18 +431,26 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
             MeshBoolean::cgal::plus(lower, cylinder(r, 2 * h));
         require(loose ? lower.volume() < before - 0.01 : lower.volume() < before + 1.99 * (square ? 4 : PI) * r * r * h, "Connector misses lower part.");
     }
+    // Pins belong to the selected volume. Cut the other volumes in the same
+    // plane and use the same rigid motion for every volume in a half.
+    Transform3d top_motion = Transform3d::Identity(), bottom_motion = Transform3d::Identity();
+    const bool face_down = orientation == "face" || (orientation == "auto" && tilt != 0.);
     double separation = bounds.size().x() + 5;
-    if (orientation == "face" || (orientation == "auto" && tilt != 0.)) {
+    if (face_down) {
         // A tilted upper half can otherwise touch the bed at a single vertex.
         // Leave fixed pins pointing up so they cannot become the first layer.
         const bool fixed_pins = std::any_of(pins.begin(), pins.end(), [](const json& pin) { return !pin[4].get<bool>(); });
-        if (!fixed_pins)
-            lower.transform(Eigen::AngleAxisd(PI, Vec3d::UnitX()).toRotationMatrix());
+        if (!fixed_pins) {
+            bottom_motion.linear() = Eigen::AngleAxisd(PI, Vec3d::UnitX()).toRotationMatrix();
+            lower.transform(bottom_motion.linear());
+        }
         const Transform3d inverse = (instance->get_matrix() * part.get_matrix()).inverse();
         separation = (upper.bounding_box().size().x() + lower.bounding_box().size().x()) / 2. + 5.;
         for (auto* piece : {&upper, &lower}) {
             const auto center = piece->bounding_box().center().eval();
-            piece->translate((bounds.center() - center).cast<float>());
+            auto& motion = piece == &upper ? top_motion : bottom_motion;
+            motion.translation() = bounds.center() - center;
+            piece->translate(motion.translation().cast<float>());
             piece->transform(inverse, true);
         }
     } else {
@@ -447,8 +462,45 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
     other->brim_points.clear();
     other->name += " (upper)";
     other->instances.front()->set_offset(instance->get_offset() + Vec3d(keep == "both" ? separation : 0, 0, 0));
-    replace_mesh(*other, *other->volumes.front(), std::move(upper));
-    replace_mesh(obj, part, std::move(lower));
+    const auto original = instance->get_matrix();
+    for (size_t i = obj.volumes.size(); i-- > 0;) {
+        auto* src = obj.volumes[i];
+        const auto transform = original * src->get_matrix();
+        const Transform3d aligned = align * transform;
+        const bool selected = src == &part;
+        indexed_triangle_set hi, lo;
+        if (!selected) {
+            TriangleMesh extra = src->mesh();
+            extra.transform(aligned, true);
+            cut_mesh(extra.its, z, &hi, &lo);
+        }
+        auto install = [&](ModelObject& dst, indexed_triangle_set& cut, TriangleMesh& main, const Transform3d& motion) {
+            if (!selected && cut.indices.empty()) {
+                dst.delete_volume(i);
+                return;
+            }
+            auto* v = dst.volumes[i];
+            auto painting = v->save_painting();
+            const Transform3d from_cut = face_down ? Transform3d(transform.inverse() * motion) : aligned.inverse();
+            if (painting && face_down)
+                painting->transform(from_cut * aligned);
+            if (selected)
+                v->set_mesh(std::move(main));
+            else {
+                TriangleMesh fragment(std::move(cut));
+                fragment.transform(from_cut, true);
+                v->set_mesh(std::move(fragment));
+            }
+            v->restore_painting(painting);
+            v->calculate_convex_hull();
+            v->invalidate_convex_hull_2d();
+            v->set_new_unique_id();
+            dst.invalidate_bounding_box();
+            dst.layer_height_profile.clear();
+        };
+        install(*other, hi, upper, top_motion);
+        install(obj, lo, lower, bottom_motion);
+    }
     for (auto* piece : {&obj, other})
         piece->translate_instances(-piece->min_z() * Vec3d::UnitZ());
     if (keep != "both") {
@@ -588,6 +640,7 @@ OpResult advanced_edit(const AdvancedEdit& edit, Model& model, const DynamicPrin
             require(!part.emboss_shape, "Mesh operations require a plain part.");
             TriangleMesh mesh = part.mesh();
             int remove        = -1;
+            std::optional<TriangleSelector::SavedPainting> tool_paint;
             if (action == "simplify") {
                 indexed_triangle_set its = mesh.its;
                 its_quadric_edge_collapse(its, unsigned(number(a.at("target"), 4, mesh.facets_count() - 1)));
@@ -604,8 +657,12 @@ OpResult advanced_edit(const AdvancedEdit& edit, Model& model, const DynamicPrin
                 const auto& tool = *obj.volumes[remove];
                 TriangleMesh rhs = tool.mesh();
                 rhs.transform(Transform3d(part.get_matrix().inverse() * tool.get_matrix()), true);
-                if (action == "union")
+                if (action == "union") {
+                    tool_paint = tool.save_painting();
+                    if (tool_paint)
+                        tool_paint->transform(part.get_matrix().inverse() * tool.get_matrix());
                     MeshBoolean::cgal::plus(mesh, rhs);
+                }
                 else if (action == "subtract")
                     MeshBoolean::cgal::minus(mesh, rhs);
                 else if (action == "intersect")
@@ -614,6 +671,8 @@ OpResult advanced_edit(const AdvancedEdit& edit, Model& model, const DynamicPrin
                     throw std::invalid_argument("Unknown edit.");
             }
             replace_mesh(obj, part, std::move(mesh));
+            if (tool_paint)
+                part.restore_painting(tool_paint, true);
             if (remove >= 0) {
                 obj.delete_volume(remove);
                 obj.ensure_on_bed();

@@ -1106,6 +1106,9 @@ void SliceService::add_routes(HttpServer& server)
         const auto result = find(project, plate);
         if (!result)
             return HttpResponse::error(404, "not_sliced", "The plate has not been sliced.");
+        const auto current = this->result(project, plate);
+        if (current.value("stale", true) || current.at("slice_id") != result->summary.at("slice_id"))
+            return HttpResponse::error(409, "slice_changed", "Slice this plate again before downloading.");
         boost::nowide::ifstream in(result->gcode_path, std::ios::binary);
         if (!in)
             return HttpResponse::error(500, "io_error", "Cannot read the G-code.");

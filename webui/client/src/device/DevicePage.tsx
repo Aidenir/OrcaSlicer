@@ -1,3 +1,4 @@
+import { BackgroundAlerts } from './BackgroundAlerts';
 import { PrinterInterfaces } from './PrinterInterfaces';
 import { PrintJobs, SkipObjects } from './PrintJobs';
 import { useWithCloud, isCloud } from './elegooLink';
@@ -521,6 +522,7 @@ export function DevicePage() {
             </>
           )}
           {device && <Notifications key={'notifications-' + device.id} device={device} />}
+          {device && !device.simulated && <BackgroundAlerts key={device.id} device={device.id} />}
         </div>
       </div>
     </div>

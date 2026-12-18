@@ -1740,9 +1740,44 @@ paths:
           description: Stored
         "409":
           description: Plate or revision changed
+  /api/v1/fonts:
+    get:
+      operationId: listSystemFonts
+      responses:
+        "200":
+          description: Installed server font names
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}}
+  /api/v1/notifications:
+    post:
+      operationId: printNotifications
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [key, status, subscribe, unsubscribe]}
+                device: {type: string}
+                endpoint: {type: string}
+      responses:
+        "200":
+          description: VAPID public key or notification status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: {type: string}
+                  enabled: {type: boolean}
+                  status: {type: string}
   /api/v1/projects/{id}/import:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
+      - {name: settings, in: query, schema: {type: string, enum: [project, current, geometry]}}
       - name: filename
         in: query
         required: true
@@ -2853,6 +2888,8 @@ components:
                   painted leaf appends its three mesh-local vertices as nine coordinates.
                 type: object
                 additionalProperties: { $ref: "#/components/schemas/EditRows" }
+              display_mesh: {type: string}
+              draft_mesh: {type: string}
               mesh:
                 description: The hash of the volume's mesh blob (/api/v1/blobs/{hash}).
                 type: string
@@ -3480,7 +3517,7 @@ components:
         quality: {type: number, minimum: 0, maximum: 1}
         radius: {type: integer, minimum: 1, maximum: 10}
         keep_min: {type: boolean}
-        font: {type: string, enum: [HarmonyOS Sans, HarmonyOS Sans Bold, Nanum Gothic, Nanum Gothic Bold, Sarabun Medium, Sarabun SemiBold]}
+        font: {type: string}
         keep: {type: string, enum: [both, upper, lower]}
         orientation: {type: string, enum: [auto, original, face]}
         replace: {type: integer, minimum: 0, description: Existing text volume to update in place.}

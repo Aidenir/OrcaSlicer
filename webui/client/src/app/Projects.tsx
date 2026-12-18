@@ -95,7 +95,7 @@ export function Projects() {
         <h2>{t('Recovery copies')}</h2>
         <p>
           {t(
-            'This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.',
+            'This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with its saved settings.',
           )}
         </p>
         {failed && project.data && (

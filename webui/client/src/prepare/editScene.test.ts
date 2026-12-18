@@ -64,6 +64,9 @@ test('automatic gap fill requires a closed boundary of a single paint state', ()
   expect(enclosedGaps(g, neighbors, colors, 1)).toEqual([[0, 2]]);
   expect(enclosedGaps(g, neighbors, colors, 0.9)).toEqual([]);
   colors.set(3, 1);
+  expect(enclosedGaps(g, neighbors, colors, 1, true)).toEqual([[0, 2]]);
+  colors.set(2, 1);
+  expect(enclosedGaps(g, neighbors, colors, 1, true)).toEqual([[0, 1]]);
   expect(enclosedGaps(g, neighbors, colors, 1)).toEqual([]);
   colors.delete(3);
   expect(enclosedGaps(g, neighbors, colors, 1)).toEqual([]);

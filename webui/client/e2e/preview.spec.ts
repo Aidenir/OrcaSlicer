@@ -945,3 +945,44 @@ test.describe('Large touch previews', () => {
     expect(server.state.toolpathRequests).toBe(0);
   });
 });
+
+test('scrubs across the entire print without downloading the full file', async ({ page }) => {
+  const server = await fakePreviewServer(page);
+  Object.assign(server.state.result, {
+    slice_id: 'paged',
+    toolpaths_size: 300 * 1024 * 1024,
+    preview_overview_size: CUBE_TOOLPATHS.length,
+    preview_pages: [0, 1, 2].map((i) => ({
+      first: i * 100,
+      last: i * 100 + 99,
+      begin: 0,
+      size: CUBE_TOOLPATHS.length,
+    })),
+  });
+  const requests: string[] = [];
+  await page.route('**/plates/1/preview/paged/*', (route) => {
+    requests.push(route.request().url().split('/').pop()!);
+    return route.fulfill({ body: CUBE_TOOLPATHS, contentType: 'application/octet-stream' });
+  });
+  await page.goto('/preview');
+  await toolpathCanvas(page);
+  const slider = page.locator('.preview-scrub input');
+  await slider.fill('260');
+  await expect(page.locator('.layer-slider [role=slider]').first()).toHaveAttribute('aria-valuenow', '260');
+  await slider.fill('13');
+  await expect(page.locator('.layer-slider [role=slider]').first()).toHaveAttribute('aria-valuenow', '13');
+  expect(requests).toEqual(['overview?deflate=1', '2?deflate=1', '0?deflate=1']);
+  expect(server.state.toolpathRequests).toBe(0);
+  expect(server.state.codePuts).toEqual([]);
+});
+
+test('slices an unsliced plate once after the background delay in Prepare', async ({ page }) => {
+  const server = await fakePreviewServer(page, { sliced: false });
+  await page.addInitScript(() =>
+    localStorage.setItem('orca.preferences', JSON.stringify({ backgroundSlice: true })),
+  );
+  await page.goto('/prepare');
+  await expect(page.locator('.plate-canvas').first()).toBeVisible();
+  expect(server.state.sliceRequests).toBe(0);
+  await expect.poll(() => server.state.sliceRequests, { timeout: 16000 }).toBe(1);
+});

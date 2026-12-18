@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <functional>
 #include <cstdint>
 #include <memory>
 #include <map>
@@ -148,7 +149,9 @@ public:
     // Projects share the installed library, but each has its own selected and edited presets.
     void track(const std::string& id, const std::string& source = {}, nlohmann::json saved = nullptr);
     std::vector<std::string> project_surfaces(const std::string& id);
-    void import_project_settings(const std::string& id, const DynamicPrintConfig& source);
+    void import_project_settings(const std::string& id, const DynamicPrintConfig& source, bool complete = false);
+    void restore_workspace(const std::string& id, const nlohmann::json& data);
+    std::function<void(const std::string&, nlohmann::json)> on_edit;
     void forget(const std::string& id);
     nlohmann::json workspace(const std::string& id) const;
     uint64_t generation(const std::string& id) const;
@@ -166,6 +169,7 @@ private:
     };
     std::map<std::string, Workspace> m_workspaces;
     std::string m_active;
+    nlohmann::json m_slot_changes;
     bool           reload(std::string& error);
     void           save_selections();
     void           select_surface();

@@ -28,7 +28,7 @@ type Props = {
   close: () => void;
   apply: (op: ProjectOp) => void;
 };
-const fonts = [
+const bundledFonts = [
   'HarmonyOS Sans',
   'HarmonyOS Sans Bold',
   'Nanum Gothic',
@@ -131,6 +131,18 @@ function Workspace({
   const [quality, setQuality] = useState(0.5);
   const [smoothing, setSmoothing] = useState(5);
   const [keepMin, setKeepMin] = useState(false);
+  const [installed, setInstalled] = useState<string[]>([]);
+  useEffect(() => {
+    if (tool !== 'Emboss') return;
+    const controller = new AbortController();
+    void fetch(import.meta.env.BASE_URL + 'api/v1/fonts', { signal: controller.signal })
+      .then(async (r) => {
+        if (r.ok) setInstalled(await r.json());
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [tool]);
+  const fonts = [...bundledFonts, ...installed];
   const [font, setFont] = useState<NonNullable<Edit['font']>>('HarmonyOS Sans');
   const [rotation, setRotation] = useState(0);
   const [precise, setPrecise] = useState(true);
@@ -542,7 +554,27 @@ function Workspace({
             180,
             1,
           )}
-          {field('Cut height (mm)', z, setZ, 0.01, cutSpan - 0.01, 0.01)}
+          <div className="cut-height">
+            <button
+              type="button"
+              className="dialog-button"
+              aria-label={t('Lower cut plane by 0.1 mm')}
+              disabled={z <= 0.01}
+              onClick={() => setZ(Math.max(0.01, +(z - 0.1).toFixed(2)))}
+            >
+              −
+            </button>
+            {field('Cut height (mm)', z, setZ, 0.01, cutSpan - 0.01, 0.01)}
+            <button
+              type="button"
+              className="dialog-button"
+              aria-label={t('Raise cut plane by 0.1 mm')}
+              disabled={z >= cutSpan - 0.01}
+              onClick={() => setZ(Math.min(cutSpan - 0.01, +(z + 0.1).toFixed(2)))}
+            >
+              +
+            </button>
+          </div>
           <input
             aria-label={t('Cut plane')}
             type="range"
@@ -571,24 +603,21 @@ function Workspace({
               <option value="face">{t('Place cut faces down')}</option>
             </select>
           </label>
-          {multipart ? (
-            <p>{t('The plane cuts all parts. Upper and lower colors show the selected part.')}</p>
-          ) : (
-            <label>
-              {t('Cut mode')}
-              <select
-                value={+groove}
-                onChange={(e) => {
-                  setGroove(!!+e.target.value);
-                  setPins([]);
-                  setConnectors(false);
-                }}
-              >
-                <option value={0}>{t('Planar')}</option>
-                <option value={1}>{t('Dovetail')}</option>
-              </select>
-            </label>
-          )}
+          {multipart && <p>{t('The plane cuts all parts. Place connectors inside the selected part.')}</p>}
+          <label>
+            {t('Cut mode')}
+            <select
+              value={+groove}
+              onChange={(e) => {
+                setGroove(!!+e.target.value);
+                setPins([]);
+                setConnectors(false);
+              }}
+            >
+              <option value={0}>{t('Planar')}</option>
+              <option value={1}>{t('Dovetail')}</option>
+            </select>
+          </label>
           {groove && (
             <>
               {field('Width (mm)', grooveWidth, setGrooveWidth, 0.5)}
@@ -605,9 +634,7 @@ function Workspace({
             <span>{t('Lower part')}</span>
           </div>
           <div className="edit-row">
-            {!multipart &&
-              !groove &&
-              reset(connectors ? 'Done' : 'Add connectors', () => setConnectors(!connectors))}
+            {!groove && reset(connectors ? 'Done' : 'Add connectors', () => setConnectors(!connectors))}
             {reset('Reset', () => {
               setPins([]);
               setZ(Number((cutSpan / 2).toFixed(2)));
@@ -684,14 +711,14 @@ function Workspace({
           {paintTool === 4 &&
             scene &&
             reset('Fill enclosed gaps', () => {
-              const rows = scene.gaps(faceStates(), areaLimit);
+              const rows = scene.gaps(faceStates(), areaLimit, channel === 'material');
               setChanges((old) => [...old, ...rows.map((row) => ({ row, affected: [row[0]!] }))]);
             })}
           {!fill && field('Radius (mm)', radius, setRadius)}
           <p>
             {t(
               paintTool === 4
-                ? 'Pick a small region to paint it, or fill unpainted gaps surrounded by one color. Larger regions stay unchanged.'
+                ? 'Pick a small region to paint it, or fill enclosed gaps. Material paint follows the nearest surrounding color. Larger regions stay unchanged.'
                 : paintTool === 3
                   ? 'Fill connected triangles of the same color.'
                   : paintTool === 2
@@ -757,7 +784,7 @@ function Workspace({
                   if (!v?.lettering) return;
                   const info = v.lettering;
                   setText(info.content);
-                  setFont(fonts.find((f) => f === info.font) ?? fonts[0]);
+                  setFont(fonts.find((f) => f === info.font) ?? bundledFonts[0]);
                   setSize(info.size);
                   setRelief(info.depth);
                   setSurface(info.surface);

@@ -486,22 +486,41 @@ export class SceneView {
             transparent: !instance.inside || volume.type !== 'part',
             opacity: volume.type !== 'part' ? 0.4 : instance.inside ? 1 : 0.55,
           });
-          void geometry(volume.mesh, this.meshes.signal).then(
-            (g) => {
-              if (generation !== this.generation) return material.dispose();
-              const mesh = new THREE.Mesh(g, material);
-              mesh.matrixAutoUpdate = false;
-              mesh.matrix.copy(matrix(volume.transform));
-              mesh.userData.object = index;
-              mesh.userData.instance = instanceIndex;
-              mesh.userData.volume = volumeIndex;
-              this.showSource(mesh);
-              if (this.selection.has(index)) mesh.layers.enable(SELECTED_LAYER);
-              group.add(mesh);
-              this.render();
-            },
-            (error: unknown) => console.error(`mesh ${volume.mesh}:`, error),
-          );
+          const signal = this.meshes.signal;
+          const compact = matchMedia(compactQuery).matches || matchMedia('(pointer: coarse)').matches;
+          const final = compact ? (volume.display_mesh ?? volume.mesh) : volume.mesh;
+          const draft = volume.draft_mesh;
+          const draw = async () => {
+            let mesh: THREE.Mesh | undefined;
+            for (const hash of draft && draft !== final ? [draft, final] : [final]) {
+              try {
+                const g = await geometry(hash, signal);
+                if (generation !== this.generation || signal.aborted) {
+                  if (!mesh) material.dispose();
+                  return;
+                }
+                if (mesh) mesh.geometry = g;
+                else {
+                  mesh = new THREE.Mesh(g, material);
+                  mesh.matrixAutoUpdate = false;
+                  mesh.matrix.copy(matrix(volume.transform));
+                  mesh.userData.object = index;
+                  mesh.userData.instance = instanceIndex;
+                  mesh.userData.volume = volumeIndex;
+                  this.showSource(mesh);
+                  if (this.selection.has(index)) mesh.layers.enable(SELECTED_LAYER);
+                  group.add(mesh);
+                }
+                this.render();
+              } catch (error) {
+                if (hash === final && !mesh) {
+                  material.dispose();
+                  console.error(`mesh ${hash}:`, error);
+                }
+              }
+            }
+          };
+          void draw();
         }
         this.objects.add(group);
       });

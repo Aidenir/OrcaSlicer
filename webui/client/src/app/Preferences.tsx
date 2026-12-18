@@ -10,7 +10,7 @@ export function Preferences({ close }: { close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
   const { t } = useT();
-  const { imperial, keys } = usePreferences();
+  const { imperial, keys, backgroundSlice } = usePreferences();
   const [search, filter] = useState('');
   const [error, fail] = useState<Action>();
   const [reset, setReset] = useState(false);
@@ -23,6 +23,14 @@ export function Preferences({ close }: { close: () => void }) {
           {t('Preferences')} · {window.location.host}
         </strong>
         <AppearancePreferences />
+        <label>
+          <input
+            type="checkbox"
+            checked={backgroundSlice}
+            onChange={(e) => usePreferences.setState({ backgroundSlice: e.target.checked })}
+          />
+          {t('Slice the active plate after 5 seconds without edits in Prepare')}
+        </label>
         <label>
           {t('Units')}
           <select

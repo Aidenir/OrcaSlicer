@@ -138,3 +138,25 @@
     width: calc(100% - 16px);
   }
 }
+
+.cut-height {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cut-height label {
+  flex: 1;
+  min-width: 0;
+}
+@media (any-pointer: coarse) {
+  .edit-panel .dialog-button,
+  .edit-panel select,
+  .edit-panel input[type='range'],
+  .preview-scrub input {
+    min-height: 40px;
+  }
+  .edit-panel .cut-height button {
+    min-width: 42px;
+    font-size: 18px;
+  }
+}

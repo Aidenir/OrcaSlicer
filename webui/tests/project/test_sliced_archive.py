@@ -571,6 +571,12 @@ class SlicedArchive(unittest.TestCase):
         self.assertEqual(len(updated["objects"][0]["volumes"]), 2)
         self.run_job(text_project + "/plates/1/slice")
         self.api(project + "/undo", {})
+        if "DejaVuSans" in self.api("fonts"):
+            embossed = self.api(project + "/ops", dict(base, action="text", face=face, point=point,
+                                size=4, depth=1, font="DejaVuSans", content="AB", engrave=False))
+            self.assertEqual(embossed["objects"][0]["volumes"][1]["lettering"]["font"], "DejaVuSans")
+            self.run_job(project + "/plates/1/slice")
+            self.api(project + "/undo", {})
         adaptive = self.api(project + "/ops", dict(base, action="adaptive", quality=0.7))
         smooth = self.api(project + "/ops", dict(base, action="smooth", radius=3, keep_min=True))
         profile = smooth["objects"][0]["profile"]
@@ -653,6 +659,159 @@ class SlicedArchive(unittest.TestCase):
         gcode = self.api(plate + "/gcode")
         for size in (48, 96):
             self.assertTrue(f"thumbnail begin {size}x{size} ".encode() in gcode)
+
+    def test_unavailable_project_profile(self):
+        src = "projects/" + self.api("projects", {})["id"]
+        self.api(src + "/import?filename=cube.obj", (ROOT / "tests/data/20mm_cube.obj").read_bytes())
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(self.api(src + "/project.3mf"))) as original, zipfile.ZipFile(out, "w") as edited:
+            for name in original.namelist():
+                blob = original.read(name)
+                if name == "Metadata/project_settings.config":
+                    settings = json.loads(blob)
+                    settings["printer_settings_id"] = "Uninstalled desktop machine"
+                    settings["wall_loops"] = "12"
+                    blob = json.dumps(settings).encode()
+                edited.writestr(name, blob)
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        initial = self.api("presets/print/config", project=pid)["values"]
+        path = root + "/import?filename=missing.3mf&settings="
+        with self.assertRaises(HTTPError) as missing:
+            self.api(path + "project", out.getvalue())
+        self.assertEqual(missing.exception.code, 422)
+        self.assertEqual(self.api(root)["objects"], [])
+        self.assertEqual(len(self.api(path + "current", out.getvalue())["objects"]), 1)
+        self.assertEqual(self.api("presets/print/config", project=pid)["values"], initial)
+
+    def test_import_material_settings(self):
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        self.api(root + "/import?filename=cube.obj", (ROOT / "tests/data/20mm_cube.obj").read_bytes())
+        self.api("presets/filaments", {"count": 2}, "PUT", pid)
+        matrix = dict(self.api("presets/flush", project=pid), matrix=[0, 311, 422, 0], multipliers=[.75])
+        self.api("presets/flush", matrix, "PUT", pid)
+        data = self.api(root + "/project.3mf")
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(data)) as original, zipfile.ZipFile(out, "w") as edited:
+            for name in original.namelist():
+                blob = original.read(name)
+                if name == "Metadata/project_settings.config":
+                    settings = json.loads(blob)
+                    settings["nozzle_temperature"][:2] = ["208", "218"]
+                    settings["wipe_tower_x"] = ["77"]
+                    blob = json.dumps(settings).encode()
+                edited.writestr(name, blob)
+        target = self.api("projects", {})["id"]
+        dest = "projects/" + target
+        self.api(dest + "/import?filename=plate.3mf&settings=project", out.getvalue())
+        result = self.api("presets/flush", project=target)
+        self.assertEqual(result["matrix"], matrix["matrix"])
+        self.assertEqual(result["multipliers"], matrix["multipliers"])
+        with zipfile.ZipFile(io.BytesIO(self.api(dest + "/project.3mf"))) as archive:
+            saved = json.loads(archive.read("Metadata/project_settings.config"))
+            self.assertEqual(saved["nozzle_temperature"][:2], ["208", "218"])
+            self.assertEqual(saved["wipe_tower_x"], ["77"])
+        name = self.api("presets", project=target)["filament"]["selected"][1]
+        self.api("presets/select", dict(type="filament", name=name, slot=1), project=target)
+        self.api("presets/filament/config", {"changes": [{"key": "nozzle_temperature", "value": "223"}]}, "PATCH", target)
+        with zipfile.ZipFile(io.BytesIO(self.api(dest + "/project.3mf"))) as archive:
+            saved = json.loads(archive.read("Metadata/project_settings.config"))
+            self.assertEqual(saved["nozzle_temperature"][:2], ["208", "223"])
+
+    def test_multipart_joints(self):
+        project = "projects/" + self.api("projects", {})["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        scene = self.api(project + "/import?filename=cube.obj", cube)
+        self.api(project + "/import?filename=part.obj&object=0&type=part", cube)
+        base = dict(op="object.edit", object=0, volume=0)
+        scene = self.api(project + "/ops", dict(base, action="assemble", other=1, axis=1, side=1, gap=1))
+        # Desktop combines solids with identical slicing settings. Distinct parts must survive.
+        obj = scene["objects"][0]
+        self.api(project + "/settings", dict(revision=scene["revision"], object=obj["id"],
+                                            part=obj["volumes"][1]["id"], key="wall_loops", value="5"))
+        x, y = scene["objects"][0]["instances"][0]["offset"][:2]
+        for joint in [dict(pins=[[x, y + 21, 1, 2, True]]), dict(groove=dict(width=8, depth=2, angle=60))]:
+            result = self.api(project + "/ops", dict(base, action="cut", height=10, **joint))
+            self.assertGreaterEqual(len(result["objects"]), 2)
+            for piece in result["objects"][:2]:
+                self.assertGreaterEqual(len(piece["volumes"]), 2)
+            self.run_job(project + "/plates/1/slice")
+            self.api(project + "/undo", {})
+
+    def test_display_mesh(self):
+        root = "projects/" + self.api("projects", {})["id"]
+        n = 300
+        rows = [f"v {x / 2} {y / 2} {int((x + y) % 11 == 0) / 10}" for x in range(n) for y in range(n)]
+        for x in range(n - 1):
+            for y in range(n - 1):
+                i = x * n + y + 1
+                rows.extend([f"f {i} {i+n} {i+1}", f"f {i+1} {i+n} {i+n+1}"])
+        scene = self.api(root + "/import?filename=grid.obj", "\n".join(rows).encode())
+        volume = scene["objects"][0]["volumes"][0]
+        sizes = [len(self.api("blobs/" + volume[k])) for k in ("draft_mesh","display_mesh","mesh")]
+        self.assertLess(sizes[0], sizes[1])
+        self.assertLess(sizes[1], sizes[2])
+
+    def test_web_push(self):
+        endpoint = "https://fcm.googleapis.com/fcm/send/test-only"
+        path = "notifications"
+        request = dict(device="test", endpoint=endpoint, action="subscribe")
+        key = self.api(path, dict(action="key"))["key"]
+        self.assertEqual(len(key), 87)
+        with self.assertRaises(HTTPError):
+            self.api(path, dict(request, endpoint="https://invalid.example/test"))
+        self.assertTrue(self.api(path, request)["enabled"])
+        self.proc.kill()
+        self.proc.wait(timeout=15)
+        self.start_server()
+        self.assertEqual(self.api(path, dict(action="key"))["key"], key)
+        self.assertTrue(self.api(path, dict(request, action="status"))["enabled"])
+        self.assertFalse(self.api(path, dict(request, action="unsubscribe"))["enabled"])
+
+    def test_project_settings_roundtrip(self):
+        pid = self.api("projects", {})["id"]
+        root = "projects/" + pid
+        scene = self.api(root + "/import?filename=cube.obj", (ROOT / "tests/data/20mm_cube.obj").read_bytes())
+        options = dict(layer_height="0.12", wall_loops="5", sparse_infill_density="37%")
+        self.api("presets/print/config", {"changes": [{"key": k, "value": v} for k, v in options.items()]}, "PATCH", pid)
+        self.assertGreater(self.api(root)["revision"], scene["revision"])
+        self.api(root + "/undo", {})
+        self.assertNotEqual(self.api("presets/print/config", project=pid)["values"]["wall_loops"], "5")
+        self.api(root + "/redo", {})
+        data = self.api(root + "/project.3mf")
+        def moves(project):
+            return [line for line in self.api(project + "/plates/1/gcode").splitlines() if line.startswith(b"G1 ")]
+        original = self.run_job(root + "/plates/1/slice")
+        expected = moves(root)
+        self.assertTrue(expected)
+        self.api("presets/print/config", {"changes": [{"key": "wall_loops", "value": "3"}]}, "PATCH", pid)
+        with self.assertRaises(HTTPError) as conflict:
+            self.api(root + "/plates/1/gcode")
+        self.assertEqual(conflict.exception.code, 409)
+        dest = self.api("projects", {}, project=pid)["id"]
+        new = "projects/" + dest
+        self.api(new + "/import?filename=saved.3mf&settings=project", data)
+        values = self.api("presets/print/config", project=dest)["values"]
+        self.assertEqual({k: values[k] for k in options}, options)
+        self.assertEqual(self.run_job(new + "/plates/1/slice")["layers"], original["layers"])
+        self.assertEqual(moves(new), expected)
+        self.assertEqual(self.api("presets/print/config", project=pid)["values"]["wall_loops"], "3")
+
+    def test_calibration_roundtrip(self):
+        for kind, start, end, step, command in [("temperature", 225, 205, 5, b"M104 "),
+                                               ("pressure", 0, 0.02, 0.002, b"SET_PRESSURE_ADVANCE")]:
+            root = "projects/" + self.api("projects", {})["id"]
+            self.api(root + "/ops", dict(op="plate.calibrate", kind=kind, start=start, end=end, step=step))
+            data = self.api(root + "/project.3mf")
+            other = "projects/" + self.api("projects", {})["id"]
+            self.api(other + "/import?filename=tower.3mf&settings=project", data)
+            def ramp(project):
+                self.run_job(project + "/plates/2/slice")
+                return [line for line in self.api(project + "/plates/2/gcode").splitlines() if line.startswith(command)]
+            expected = ramp(root)
+            self.assertGreater(len(expected), 2)
+            self.assertEqual(ramp(other), expected)
 
     def test_preview_pages(self):
         pid = self.api("projects", {})["id"]

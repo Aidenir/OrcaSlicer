@@ -1758,11 +1758,29 @@ test('plate editing switches tools in place and Escape restores the selection', 
   await expect(page.locator('.plate-view')).toHaveAttribute('data-selected', '0');
   expect(server.ops).toHaveLength(0);
   await button('Cut').click();
+  await panel.getByRole('button', { name: 'Raise cut plane by 0.1 mm' }).click();
+  await expect(height).toHaveValue('10.1');
+  await panel.getByRole('button', { name: 'Lower cut plane by 0.1 mm' }).click();
+  await expect(height).toHaveValue('10');
   await panel.getByRole('button', { name: 'Perform cut' }).click();
   await expect
     .poll(() => server.ops)
     .toEqual([
-      { op: 'object.edit', object: 0, volume: 0, revision: 1, action: 'cut', axis: 2, height: 10, pins: [] },
+      {
+        op: 'object.edit',
+        object: 0,
+        volume: 0,
+        revision: 1,
+        action: 'cut',
+        axis: 2,
+        height: 10,
+        pins: [],
+        keep: 'both',
+        orientation: 'auto',
+        clearance: 0.15,
+        recess: 0.2,
+        square: false,
+      },
     ]);
 });
 
@@ -2180,6 +2198,7 @@ test('recovery keeps the last good autosave across reload and restores into a ne
   await page.route('**/api/v1/projects/2', (route) => route.fulfill({ json: copy }));
   let received: Buffer | null = null;
   await page.route('**/api/v1/projects/2/import?*', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('settings')).toBe('project');
     received = route.request().postDataBuffer();
     return route.fulfill({ json: copy });
   });
@@ -2188,6 +2207,7 @@ test('recovery keeps the last good autosave across reload and restores into a ne
   const copyDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download 3MF' }).click();
   expect(await readFile(await (await copyDownload).path())).toEqual(bytes);
+  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page).toHaveURL(/\/prepare$/);
   expect(received).toEqual(bytes);

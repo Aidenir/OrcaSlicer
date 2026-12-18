@@ -1,3 +1,4 @@
+#include "services/WebPush.hpp"
 // orca-server: the headless back end of the OrcaSlicer web UI (see webui/ROADMAP.md). It links
 // libslic3r without the GUI and serves the web client and its API over HTTP.
 
@@ -251,7 +252,9 @@ int main(int argc, char** argv)
         }
     }
     http.auth_file = data / "web-password";
+    Web::WebPush push(data);
     Web::HttpServer server(http);
+    push.add_routes(server);
     printers.add_routes(server);
     Web::register_pages(server, args["pages-socket"].as<std::string>(), args["extensions-socket"].as<std::string>());
     Web::register_model_links(server);

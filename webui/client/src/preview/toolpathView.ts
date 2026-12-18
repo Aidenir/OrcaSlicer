@@ -141,7 +141,7 @@ export class ToolpathView {
         if (!instance.printable || instance.plate !== plate) continue;
         for (const volume of object.volumes) {
           if (volume.type !== 'part') continue;
-          void geometry(volume.mesh, this.meshes.signal).then(
+          void geometry(volume.display_mesh ?? volume.mesh, this.meshes.signal).then(
             (g) => {
               if (generation !== this.shellGeneration) return;
               const slot = (volume.extruder > 0 ? volume.extruder : object.filament) || 1;

@@ -20,7 +20,10 @@ export async function uploadThumbnail(project: Project, plate: number, colors: r
             flatShading: true,
           });
           materials.push(material);
-          const mesh = new THREE.Mesh(await geometry(volume.mesh, meshes.signal), material);
+          const mesh = new THREE.Mesh(
+            await geometry(volume.display_mesh ?? volume.mesh, meshes.signal),
+            material,
+          );
           mesh.matrixAutoUpdate = false;
           mesh.matrix.fromArray(instance.transform).multiply(new THREE.Matrix4().fromArray(volume.transform));
           mesh.matrixWorldNeedsUpdate = true;

@@ -737,3 +737,24 @@ dialog.gcode-reader[open] {
   color: var(--orca-text);
   background: var(--orca-window-bg);
 }
+
+.preview-scrub {
+  display: flex;
+  gap: 6px;
+  max-width: 100%;
+  align-items: center;
+  font-size: 13px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--orca-text);
+  background: var(--orca-window-bg);
+}
+.preview-scrub input {
+  min-width: 0;
+  width: min(30vw, 220px);
+  accent-color: #00897b;
+}
+.preview-scrub output {
+  min-width: 4ch;
+  text-align: right;
+}

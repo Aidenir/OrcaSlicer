@@ -52,9 +52,9 @@ function load() {
       }
       if (!updated) break;
     }
-    return { keys, imperial: saved.imperial === true };
+    return { keys, imperial: saved.imperial === true, backgroundSlice: saved.backgroundSlice === true };
   } catch {
-    return { keys, imperial: false };
+    return { keys, imperial: false, backgroundSlice: false };
   }
 }
 export const usePreferences = create<ReturnType<typeof load>>(() => load());

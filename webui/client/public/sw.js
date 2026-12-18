@@ -17,3 +17,33 @@ self.addEventListener('fetch', (event) => {
     ),
   );
 });
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      let body = 'Check your printer status.';
+      try {
+        const sub = await self.registration.pushManager.getSubscription();
+        if (sub) {
+          const response = await fetch('/api/v1/notifications', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'status', endpoint: sub.endpoint }),
+          });
+          if (response.ok) {
+            const { status } = await response.json();
+            if (status === 'FINISH') body = 'Print finished';
+            if (status === 'FAILED') body = 'Print failed';
+          }
+        }
+      } catch {
+        // The service must still display the alert if the server is unreachable.
+      }
+      await self.registration.showNotification('OrcaSlicer', { body });
+    })(),
+  );
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow('/device'));
+});

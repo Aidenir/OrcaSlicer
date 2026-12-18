@@ -204,6 +204,7 @@ export function PreviewArea({
   const pages = sliced ? result.data?.preview_pages : undefined;
   const total = result.data?.toolpaths_size ?? 0;
   const [choice, setChoice] = useState<{ token: string | undefined; section: PreviewSection }>();
+  const [seek, setSeek] = useState<{ token: string; layer: number }>();
   const [retries, setRetries] = useState(0);
   const allowFull = total <= MAX_PREVIEW_BYTES;
   const lightweight =
@@ -214,6 +215,7 @@ export function PreviewArea({
   const overview = section === 'overview';
   const recover = useCallback(() => {
     if (!pages?.length || overview) return;
+    setSeek(undefined);
     resetVGCode();
     setChoice({ token, section: 'overview' });
     setRetries((n) => n + 1);
@@ -320,6 +322,30 @@ export function PreviewArea({
     setVersion((v) => v + 1);
   }, [view, sliders]);
 
+  // Keep the scrubber mounted during a page transfer. Stop dragging briefly
+  // before requesting another page so intermediate touch events are cheap.
+  const target = seek?.token === token ? seek?.layer : undefined;
+  const scrubLayer =
+    1 +
+    (target ??
+      (typeof section === 'number' ? (pages?.[section]?.first ?? 0) + (sliders?.layers.higher ?? 0) : 0));
+  useEffect(() => {
+    if (target === undefined || !pages || !token) return;
+    const page = pages.findIndex((p) => target >= p.first && target <= p.last);
+    if (page < 0) return;
+    if (page !== section) {
+      const timer = window.setTimeout(() => setChoice({ token, section: page }), 120);
+      return () => window.clearTimeout(timer);
+    }
+    if (!sliders || !toolpaths?.complete) return;
+    const local = target - pages[page]!.first;
+    const frame = requestAnimationFrame(() => {
+      moveSliders(setHigher({ ...sliders.layers, oneLayer: true }, local), LAST_MOVE);
+      setSeek(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pages, token, target, section, sliders, toolpaths?.complete, moveSliders]);
+
   // The desktop's preview keys: up and down for the layers, left, right, Home and End for the moves.
   useEffect(() => {
     if (!sliders || overview) return;
@@ -412,6 +438,7 @@ export function PreviewArea({
             value={section}
             onChange={(e) => {
               const value = e.target.value;
+              setSeek(undefined);
               setCodeMenu(undefined);
               setChoice({ token, section: value === 'full' || value === 'overview' ? value : Number(value) });
             }}
@@ -424,6 +451,19 @@ export function PreviewArea({
             ))}
             {allowFull && <option value="full">{t('Full detail')}</option>}
           </select>
+        )}
+        {!!pages?.length && token && !full && (
+          <label className="preview-scrub">
+            {t('Layer')}
+            <input
+              type="range"
+              min={1}
+              max={pages.at(-1)!.last + 1}
+              value={scrubLayer}
+              onChange={(event) => setSeek({ token, layer: event.target.valueAsNumber - 1 })}
+            />
+            <output>{scrubLayer}</output>
+          </label>
         )}
         {full && toolpaths?.complete && view?.hasToolpaths && sliced && result.data && (
           <>

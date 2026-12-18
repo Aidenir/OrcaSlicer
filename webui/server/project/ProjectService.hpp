@@ -70,7 +70,7 @@ public:
         std::string replace_id;
     };
     bool import_file(const std::string& id, const std::string& filename, const std::string& bytes, std::string& error,
-                     std::optional<Into> into = std::nullopt, int plate = 0, bool restoring = false);
+                     std::optional<Into> into = std::nullopt, int plate = 0, bool restoring = false, const std::string& settings = {});
     enum class OpStatus {
         Changed,   // the project has a new revision, and project.changed was published
         Unchanged, // the op had nothing to do

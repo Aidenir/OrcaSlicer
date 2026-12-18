@@ -53,12 +53,13 @@ export function circleCenter(a: T.Vector3, b: T.Vector3, c: T.Vector3) {
     .addScaledVector(n.clone().cross(u), v.lengthSq() / (2 * n.lengthSq()));
 }
 
-/** Fill only enclosed unpainted islands with one unambiguous surrounding state. */
+/** Fill enclosed unpainted islands. Only material painting can interpolate multiple boundary colors. */
 export function enclosedGaps(
   g: T.BufferGeometry,
   neighbors: number[][],
   states: Map<number, number>,
   limit: number,
+  multicolor = false,
 ) {
   const position = g.getAttribute('position');
   const tri = new T.Triangle();
@@ -68,6 +69,7 @@ export function enclosedGaps(
     if (visited[seed] || states.get(seed)) continue;
     const region = [seed];
     visited[seed] = 1;
+    const seeds = new Map<number, number>();
     let border = 0,
       area = 0,
       enclosed = true;
@@ -84,7 +86,12 @@ export function enclosedGaps(
       for (const next of adjacent) {
         const color = states.get(next);
         if (color) {
-          if (color < 0 || (border && border !== color)) enclosed = false;
+          if (color < 0 || (!multicolor && border && border !== color)) enclosed = false;
+          if (multicolor && enclosed) {
+            // Prefer a two-edge majority, using the first neighbor for ties.
+            const majority = adjacent.filter((face) => states.get(face) === color).length >= 2;
+            if (majority || !seeds.has(f)) seeds.set(f, color);
+          }
           border = color;
         } else if (!visited[next]) {
           visited[next] = 1;
@@ -92,7 +99,18 @@ export function enclosedGaps(
         }
       }
     }
-    if (enclosed && border) for (const f of region) rows.push([f, border]);
+    if (!enclosed || !border) continue;
+    if (multicolor) {
+      // Grow from every painted boundary at once. Stay inside this island.
+      const queue = [...seeds.keys()];
+      for (const f of queue)
+        for (const next of neighbors[f]!)
+          if (!states.get(next) && !seeds.has(next)) {
+            seeds.set(next, seeds.get(f)!);
+            queue.push(next);
+          }
+    }
+    for (const f of region) rows.push([f, seeds.get(f) ?? border]);
   }
   return rows;
 }
@@ -386,8 +404,8 @@ export async function editScene(
     }
     render();
   }
-  function gaps(states: Map<number, number>, limit: number) {
-    return enclosedGaps(g, (neighbors ??= neighborhoods(source)), states, limit);
+  function gaps(states: Map<number, number>, limit: number, multicolor = false) {
+    return enclosedGaps(g, (neighbors ??= neighborhoods(source)), states, limit, multicolor);
   }
   return { bounds, faces: colors.count / 3, preview, texture, gaps };
 }

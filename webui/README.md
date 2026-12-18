@@ -599,6 +599,13 @@ time, layer, temperatures and loaded AMS trays. **Pause**, **Resume**, **Stop** 
 Restart replaces the entire state. Opt in to browser notifications on the Device page
 in a secure context to receive finish or failure alerts while the page is open.
 
+For a connected Bambu printer, enable **Notify me when printing finishes or fails, even
+with this tab closed** on Device. This requires HTTPS or localhost, browser permission
+and a supported Google, Mozilla or Apple push endpoint. The server stores the subscription
+and sends an empty push on a monitored transition to finished or failed. The browser
+retrieves the outcome with its login session. If the session has expired, the alert asks
+you to check the printer. Turn the option off on each device to stop these alerts.
+
 Device status shows Wi-Fi signal in dBm, stage number and speed percentage when
 the printer reports them. Repeated status frames preserve the current revision.
 
@@ -777,7 +784,9 @@ This reduces graphics memory use on high-density screens. Fine edges may look
 less smooth. Layer data, G-code and the resolution of the controls stay unchanged.
 
 On phones and touch devices, sliced previews larger than 12 MiB start in
-**Overview (sampled)**. Use **Preview detail** to load an exact range of layers.
+**Overview (sampled)**. Drag **Layer** to jump to a layer anywhere in the print.
+The viewer waits briefly for your finger to stop, then requests the section containing
+that layer. Use **Preview detail** to load a specific range or return to the overview.
 The numbers on the slider refer to the whole print. A very dense layer can
 span several ranges. The overview skips segments, so use a range to inspect
 walls and gaps. **Full detail** loads the entire preview for layer-code editing,
@@ -889,12 +898,10 @@ removes the server project for everyone after confirmation.
 The server checks for changes every two seconds and saves them under `projects/` in its
 data directory. **Save to server** writes immediately. Keep that directory on a persistent
 volume. **Saved** on the tab bar means the server has a copy. After a restart the server
-reopens saved projects, including unsaved edits to presets. Undo stacks, active jobs and
-cached slices are session-only. Open tabs and the active project are local to the browser
+reopens saved projects, including unsaved edits to presets. Undo stacks and active jobs are session-only. Recent matching slices can reopen from disk. Open tabs and the active project are local to the browser
 window. Clients opening the same project share edits, and the installed preset library is shared.
 
-Use **Recovery copies** to restore an editable browser copy into a new project with the
-current printer and presets. Restoring does not resume a print or restore undo history.
+Use **Recovery copies** to restore an editable browser copy into a new project with its saved settings. Restoring does not resume a print or restore undo history.
 
 After a nonempty project loads or changes, the client waits about two seconds for edits
 to settle and requests a 3MF. **Autosaved** means the browser finished storing it in
@@ -909,9 +916,21 @@ Use **Save Project** for durable files.
 Use **Open Project** (Ctrl+O) to open an editable 3MF in a new project. **Add** imports
 models into the current project. **Save Project** (Ctrl+S) downloads a 3MF you can edit
 before slicing. On macOS use Command. The download includes the current print settings,
-plate layout, names, locks, part transforms, plate overrides and layer markers. Opening it
-in the web UI keeps the server's active printer, filament and process presets. Check those
-presets before slicing, particularly if the bed dimensions differ.
+plate layout, names, locks, part transforms, plate overrides and layer markers. Open trusted projects only. Machine G-code in a project can control your printer.
+When you confirm, Open uses the installed presets named by the file and applies saved
+printer, process, filament and flushing values to this project. If a preset is unavailable,
+you can cancel or use current presets. Check the bed, materials and calibration before
+printing. Add keeps the destination settings. Web-generated calibration ramps travel
+with the editable project when you use its settings. Preset changes participate in
+Undo, Redo and autosave. Re-slice after edits before downloading G-code.
+
+In Preferences, enable **Slice the active plate after 5 seconds without edits in Prepare**
+to refresh an unsliced or stale plate automatically. This option starts off. It only
+slices while Prepare is open and never sends the result to a printer.
+
+For dense parts, Prepare can show a rough mesh first and refine it as data arrives.
+Compact devices can use a smaller display mesh. Editing, slicing and project export
+use the original geometry.
 
 Use the cube or **View** list at the bottom right for axis views. Switch between perspective
 and orthographic projection there. The canvas uses bundled vendor bed assets where available.
@@ -961,7 +980,7 @@ one undo step. Escape or clicking the active tool again cancels the pending edit
   or a third for the angle at the second point. Enable vertex snapping for exact corners.
   Pick three rim vertices to fit a circle. Use its center as the first point and pick a face
   to read perpendicular distance to that plane.
-- **Cut** takes one instance with plain model parts. A planar cut passes through all parts. Connectors and dovetails require a single part. Choose X, Y or Z, optional tilt and azimuth, and the distance from the
+- **Cut** takes one instance with plain model parts. A planar cut passes through all parts. For multipart cuts, place pins within the selected part. The centered dovetail spans the assembly. Tap − or + to adjust the plane by 0.1 mm. Choose X, Y or Z, optional tilt and azimuth, and the distance from the
   minimum of the projected bounding box, or drag the model to move the plane. Choose **Add connectors**
   and click to project connector centers onto the plane. Each click
   uses the current radius, insertion depth and dowel setting. A fixed pin stays on the lower
@@ -976,11 +995,12 @@ one undo step. Escape or clicking the active tool again cancels the pending edit
   triangles by default. Turn off splitting to paint whole triangles, or use Fill for a
   connected flat surface. Smart fill follows adjacent faces up to the selected angle.
   Bucket fill follows connected triangles of the same state. Gap fill limits that selection
-  by area. **Fill enclosed gaps** paints small unpainted islands surrounded by a single color.
+  by area. **Fill enclosed gaps** fills small unpainted islands. Color painting grows
+  adjacent materials inward. Other channels require a single surrounding state.
   Split triangles act as boundaries. Green enforces and red blocks. Apply before changing channels.
   Reopen the tool to inspect the saved facets. Slice the plate to check the resulting paths.
 - **Text / SVG emboss** adds raised text or SVG artwork on the plane of a clicked face. Engrave adds
-  a negative volume. Choose a bundled HarmonyOS Sans, Nanum Gothic or Sarabun style.
+  a negative volume. Choose a bundled style or a TrueType or OpenType font installed on the server.
   Rotate either type of artwork. Text accepts 256 UTF-8 bytes and SVG accepts 256 KiB.
   Select the base part and use **Edit text** to update a label at the same or a new location.
   Enable **Follow curved surface** to project the artwork along the clicked face normal.
