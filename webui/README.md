@@ -423,6 +423,11 @@ Install matching parent profiles on the destination first. Import skips duplicat
 **Export presets** on the Import tab downloads all saved user presets. System presets and
 printer connection credentials are excluded.
 
+Open **Printer settings → Extruder** to adjust **Retraction** and **Z-Hop**.
+Expert mode shows all ten retraction and six lift settings. Select the extruder first.
+Variant-specific settings follow its active nozzle. Wipe percentages share a 100% total.
+Enable wiping to adjust its distance, and raise Z-hop above zero to edit lift limits.
+
 In printer settings, open **Custom build plate** to choose an SVG or PNG texture
 (PNG up to 4096 pixels per side) or an STL model. Each file can be up to 12 MiB.
 Use **Reset** to clear an override. Save the printer preset to keep the change.
@@ -929,21 +934,34 @@ multi-part models, choose the part in the panel. The first instance is the editi
 reference and changes to a part affect all its instances. Applying a change creates
 one undo step. Escape or clicking the active tool again cancels the pending edit.
 
+- Use **Copy part** in the object list, select one destination object on an unlocked plate
+  and choose **Paste part**. The copy keeps its volume type and relative placement.
 - **Measure** shows the part dimensions. Click two points for distance and XYZ differences,
   or a third for the angle at the second point. Enable vertex snapping for exact corners.
-- **Cut** takes a single part with one instance. Choose X, Y or Z, optional tilt and azimuth, and the distance from the
+  Pick three rim vertices to fit a circle. Use its center as the first point and pick a face
+  to read perpendicular distance to that plane.
+- **Cut** takes one instance with plain model parts. A planar cut passes through all parts. Connectors and dovetails require a single part. Choose X, Y or Z, optional tilt and azimuth, and the distance from the
   minimum of the projected bounding box, or drag the model to move the plane. Choose **Add connectors**
   and click to project connector centers onto the plane. Each click
   uses the current radius, insertion depth and dowel setting. A fixed pin stays on the lower
   piece. A tilted cut places the upper cut face down. Fixed pins stay upright. A loose dowel prints separately and has a socket in each piece. Socket clearance
-  is 0.15 mm radially. Check the resulting placement and arrange the plate if needed.
+  defaults to 0.15 mm radially and 0.2 mm in depth. Set the clearance and choose round or
+  square connectors for the cut. For a centered dovetail, set width, depth, flank angle
+  and both tolerances. The preview shows the plane. Check the joint after applying.
+  Keep either or both halves and choose automatic, original or cut-face orientation.
+  Fixed pins stay upright when placing cut faces down. Check placement before slicing.
 - The **Support painting**, **Seam painting**, **Fuzzy skin painting** and **Color painting**
   tools preview their assignments on the part. The brush splits
   triangles by default. Turn off splitting to paint whole triangles, or use Fill for a
-  connected flat surface. Green enforces and red blocks. Apply before changing channels.
+  connected flat surface. Smart fill follows adjacent faces up to the selected angle.
+  Bucket fill follows connected triangles of the same state. Gap fill limits that selection
+  by area. **Fill enclosed gaps** paints small unpainted islands surrounded by a single color.
+  Split triangles act as boundaries. Green enforces and red blocks. Apply before changing channels.
   Reopen the tool to inspect the saved facets. Slice the plate to check the resulting paths.
 - **Text / SVG emboss** adds raised text or SVG artwork on the plane of a clicked face. Engrave adds
-  a negative volume. Text uses the bundled HarmonyOS Sans font. SVG input is limited to 256 KiB.
+  a negative volume. Choose a bundled HarmonyOS Sans, Nanum Gothic or Sarabun style.
+  Rotate either type of artwork. Text accepts 256 UTF-8 bytes and SVG accepts 256 KiB.
+  Select the base part and use **Edit text** to update a label at the same or a new location.
   Enable **Follow curved surface** to project the artwork along the clicked face normal.
 - **Assembly** can align bounding boxes or mate picked faces. Choose a fixed part and enable
   **Mate picked faces**. Click the contact point on the moving part, choose **Pick fixed face**
@@ -954,8 +972,10 @@ one undo step. Escape or clicking the active tool again cancels the pending edit
 - **Mesh operations** can simplify to a target triangle count or repair a part. Union, Difference and
   Intersection use another volume in the same object and consume that volume on success.
 - **Brim ears** projects clicks to the bed. Set the radius before placing each ear.
-- **Variable layer height** interpolates between rows in ascending Z order using the first nozzle's
-  layer height limits. Clear the rows and apply to return to the preset.
+- **Variable layer height** uses the slicer's layer limits. Manual rows interpolate in ascending
+  Z order. Adaptive replaces the curve using the shape and quality setting. Smooth operates
+  on the last applied profile with a radius and optional minimum preservation. Clear the
+  manual rows and apply to return to the preset.
 
 **Calibration** in the plate toolbar creates a separate plate on a flat-bed printer. Flow
 rate has two passes. Pressure advance, temperature, retraction, maximum volumetric

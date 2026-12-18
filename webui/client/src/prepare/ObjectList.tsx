@@ -4,6 +4,7 @@ import {
   useCurrentProject,
   useProject,
   useProjectOp,
+  useObjectClipboard,
   type ModelObject,
   type ProjectOp,
 } from '../api/projects';
@@ -53,6 +54,7 @@ export function ObjectList({ filaments, mode }: { filaments: Filaments; mode: Se
   const setPlate = useCurrentProject((s) => s.setPlate);
   const project = useProject();
   const projectOp = useProjectOp();
+  const clipboard = useObjectClipboard();
   const selection = usePrepareSelection((s) => s.objects);
   const select = usePrepareSelection((s) => s.select);
   const setMenu = usePrepareSelection((s) => s.setMenu);
@@ -357,6 +359,11 @@ export function ObjectList({ filaments, mode }: { filaments: Filaments; mode: Se
           },
         ],
       },
+      {
+        label: t('Copy part'),
+        disabled: clipboard.mutation.isPending,
+        onSelect: () => clipboard.run('copy', [p.object], p.volume),
+      },
       { label: t('Rename'), onSelect: () => setEditing({ object: p.object, volume: p.volume }) },
       'separator',
       {
@@ -415,6 +422,7 @@ export function ObjectList({ filaments, mode }: { filaments: Filaments; mode: Se
       {project.data && selection.size <= 1 && (
         <LocalSettings key={JSON.stringify(target)} initial={target} project={project.data} mode={mode} />
       )}
+      {clipboard.mutation.error && <p className="sidebar-error">{clipboard.mutation.error.message}</p>}
       {projectOp.error && <p className="sidebar-error">{projectOp.error.message}</p>}
       {partMenu && (
         <ContextMenu

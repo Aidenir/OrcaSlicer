@@ -1844,7 +1844,7 @@ paths:
       - $ref: "#/components/parameters/ProjectId"
     post:
       operationId: editClipboard
-      summary: Copy or cut whole objects, or paste a server snapshot onto the active plate.
+      summary: Copy a part or whole objects, cut whole objects, or paste onto the active plate.
       requestBody:
         required: true
         content:
@@ -1855,6 +1855,8 @@ paths:
               properties:
                 key: {type: string, pattern: '^[a-f0-9]{32}$'}
                 action: {type: string, enum: [copy, cut, paste]}
+                volume: {type: integer, minimum: 0, description: Part index within a single copied object.}
+                target: {type: integer, minimum: 0, description: Destination object index for part paste.}
                 revision: {type: integer}
                 plate: {type: integer, minimum: 0}
                 objects:
@@ -2815,6 +2817,15 @@ components:
                     support_blocker,
                     support_enforcer,
                   ]
+              lettering:
+                type: object
+                required: [content, font, size, depth, surface]
+                properties:
+                  content: {type: string}
+                  font: {type: string}
+                  size: {type: number}
+                  depth: {type: number}
+                  surface: {type: boolean}
               painting:
                 description: >
                   Sparse triangle / state pairs by channel. For split triangles, each
@@ -3268,6 +3279,12 @@ components:
       properties:
         type:
           $ref: "#/components/schemas/EditableType"
+        variant_indices:
+          type: array
+          items: {type: integer, minimum: 0}
+        variant_keys:
+          type: array
+          items: {type: string}
         preset:
           description: The name of the preset being edited.
           type: string
@@ -3424,7 +3441,26 @@ components:
         volume: { type: integer, minimum: 0 }
         action:
           type: string
-          enum: [cut, paint, ears, layers, text, svg, repair, simplify, union, subtract, intersect, assemble, displace]
+          enum: [cut, paint, ears, layers, adaptive, smooth, text, svg, repair, simplify, union, subtract, intersect, assemble, displace]
+        quality: {type: number, minimum: 0, maximum: 1}
+        radius: {type: integer, minimum: 1, maximum: 10}
+        keep_min: {type: boolean}
+        font: {type: string, enum: [HarmonyOS Sans, HarmonyOS Sans Bold, Nanum Gothic, Nanum Gothic Bold, Sarabun Medium, Sarabun SemiBold]}
+        keep: {type: string, enum: [both, upper, lower]}
+        orientation: {type: string, enum: [auto, original, face]}
+        replace: {type: integer, minimum: 0, description: Existing text volume to update in place.}
+        clearance: {type: number, minimum: 0, maximum: 2}
+        recess: {type: number, minimum: 0, maximum: 2}
+        square: {type: boolean}
+        groove:
+          type: object
+          required: [width, depth, angle]
+          properties:
+            width: {type: number, minimum: 0.5}
+            depth: {type: number, minimum: 0.25}
+            angle: {type: number, minimum: 15, maximum: 90}
+            width_tolerance: {type: number, minimum: 0}
+            depth_tolerance: {type: number, minimum: 0}
         gap: {type: number}
         side: {type: integer, enum: [-1, 0, 1]}
         width: {type: integer, minimum: 1, maximum: 512}

@@ -541,6 +541,79 @@ class SlicedArchive(unittest.TestCase):
         self.assertAlmostEqual(box["max"][0] - box["min"][0], 42, places=2)
         self.run_job(project + "/plates/1/slice")
 
+    def test_advanced_editing(self):
+        project = "projects/" + self.api("projects", {})["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        scene = self.api(project + "/import?filename=cube.obj", cube)
+        base = dict(op="object.edit", object=0, volume=0)
+        x, y = scene["objects"][0]["instances"][0]["offset"][:2]
+        for options, count in [
+            (dict(groove=dict(width=8, depth=2, angle=60)), 2),
+            (dict(square=True, clearance=0.25, recess=0.3, pins=[[x, y, 1, 2, True]]), 3),
+            (dict(keep="upper", pins=[], orientation="face", axis=0), 1),
+        ]:
+            result = self.api(project + "/ops", dict(base, action="cut", height=10, **options))
+            self.assertEqual(len(result["objects"]), count)
+            self.run_job(project + "/plates/1/slice")
+            self.api(project + "/undo", {})
+        face, point = self.contact(scene, 0, 1)
+        self.api(project + "/ops", dict(base, action="text", face=face, point=point, size=4, depth=1,
+                 font="Nanum Gothic Bold", content="AB", rotation=30, engrave=False))
+        self.run_job(project + "/plates/1/slice")
+        text_project = "projects/" + self.api("projects", {})["id"]
+        reopened = self.api(text_project + "/import?filename=text.3mf", self.api(project + "/project.3mf"))
+        label = reopened["objects"][0]["volumes"][1]["lettering"]
+        self.assertEqual(label["content"], "AB")
+        self.assertEqual(label["font"], "Nanum Gothic Bold")
+        updated = self.api(text_project + "/ops", dict(base, action="text", replace=1, size=5, depth=1,
+                           content="CD", font=label["font"], engrave=False))
+        self.assertEqual(len(updated["objects"][0]["volumes"]), 2)
+        self.run_job(text_project + "/plates/1/slice")
+        self.api(project + "/undo", {})
+        adaptive = self.api(project + "/ops", dict(base, action="adaptive", quality=0.7))
+        smooth = self.api(project + "/ops", dict(base, action="smooth", radius=3, keep_min=True))
+        profile = smooth["objects"][0]["profile"]
+        self.assertGreater(len(profile), 4)
+        self.assertEqual(adaptive["objects"][0]["profile"][::2], profile[::2])
+        data = self.api(project + "/project.3mf")
+        target = "projects/" + self.api("projects", {})["id"]
+        restored = self.api(target + "/import?filename=cube.3mf", data)
+        self.assertEqual(len(restored["objects"][0]["profile"]), len(profile))
+        self.run_job(target + "/plates/1/slice")
+
+        sphere = "projects/" + self.api("projects", {})["id"]
+        self.api(sphere + "/ops", dict(op="plate.edit", action="primitive", plate=0, shape="Sphere",
+                                       size=[32], revision=self.api(sphere)["revision"]))
+        curved = self.api(sphere + "/ops", dict(base, action="adaptive", quality=0.7))
+        self.assertGreater(len(set(curved["objects"][0]["profile"][5::2])), 1)
+        self.run_job(sphere + "/plates/1/slice")
+        self.api(project + "/import?filename=part.obj&object=0&type=part", cube)
+        self.api(project + "/ops", dict(base, action="assemble", other=1, axis=0, side=1, gap=2))
+        halves = self.api(project + "/ops", dict(base, action="cut", height=10, pins=[]))
+        self.assertEqual([len(o["volumes"]) for o in halves["objects"]], [2, 2])
+        again = self.api(project + "/ops", dict(base, action="cut", height=5, pins=[], keep="lower"))
+        self.assertEqual(len(again["objects"]), 2)
+        self.run_job(project + "/plates/1/slice")
+
+    def test_part_clipboard(self):
+        source = "projects/" + self.api("projects", {})["id"]
+        target = "projects/" + self.api("projects", {})["id"]
+        cube = (ROOT / "tests/data/20mm_cube.obj").read_bytes()
+        self.api(source + "/import?filename=cube.obj", cube)
+        original = self.api(source + "/import?filename=part.obj&object=0&type=negative_volume", cube)
+        clip = dict(key="a" * 32, revision=original["revision"], objects=[0], action="copy", volume=1)
+        self.api(source + "/clipboard", clip)
+        dst = self.api(target + "/import?filename=cube.obj", cube)
+        paste = dict(key=clip["key"], revision=dst["revision"], plate=0, action="paste", target=0)
+        with self.assertRaises(HTTPError):
+            self.api(target + "/clipboard", dict(paste, target=1))
+        result = self.api(target + "/clipboard", paste)
+        self.assertEqual(len(result["objects"]), 1)
+        parts = result["objects"][0]["volumes"]
+        self.assertEqual(parts[1]["type"], "negative_volume")
+        self.assertNotEqual(parts[1]["id"], original["objects"][0]["volumes"][1]["id"])
+        self.assertEqual(len(self.api(target + "/undo", {})["objects"][0]["volumes"]), 1)
+
     def test_object_clipboard(self):
         source = "projects/" + self.api("projects", {})["id"]
         target = "projects/" + self.api("projects", {})["id"]

@@ -196,7 +196,8 @@ export function PreviewArea({
   const plates = project.data?.plates ?? [
     { index: 0, name: '', locked: false, customized: false, offset: [0, 0] },
   ];
-  const filled = (index: number) => objects.some((o) => o.instances.some((i) => i.plate === index));
+  const filled = (index: number) =>
+    objects.some((o) => o.instances.some((i) => i.plate === index && i.printable));
   const sliced = result.data?.state === 'done' && !result.data.stale;
   const shellObjects = shells && sliced ? project.data?.objects : undefined;
   useEffect(() => {

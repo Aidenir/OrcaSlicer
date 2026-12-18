@@ -472,6 +472,15 @@ export function PlateArea({
       onSelect: () => run({ op: 'object.mirror', objects: targets, axis }),
     });
     return [
+      ...(single && clipboard.part
+        ? [
+            {
+              label: t('Paste part'),
+              disabled: busy || clipboard.mutation.isPending,
+              onSelect: () => clipboard.run('paste', targets),
+            },
+          ]
+        : []),
       {
         label: t('Cut'),
         shortcut: keys.cut,

@@ -55,11 +55,23 @@ class RealTabCpp(unittest.TestCase):
         self.assertTrue(keys)
         self.assertEqual([k for k in keys if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", k)], [])
 
-    def test_option_lists_from_libslic3r_exist(self):
-        publish = (ROOT / "src" / "libslic3r" / "PublishSettings.hpp").read_text(encoding="utf-8")
-        for line in all_lines(self.layout):
-            if "options_from" in line:
-                self.assertIn(line["options_from"] + "(", publish)
+    def test_extruder_lists_expand_to_indexed_settings(self):
+        page = next(p for p in self.layout["tabs"]["printer"]["pages"] if p["title"] == "Extruder")
+        for title, count, first, last in [
+            ("Retraction", 10, "retraction_length", "retract_after_wipe"),
+            ("Z-Hop", 6, "retract_lift_enforce", "retract_lift_below"),
+        ]:
+            lines = next(g["lines"] for g in page["groups"] if g["title"] == title)
+            self.assertEqual(len(lines), count)
+            self.assertEqual(lines[0]["options"][0]["key"], first)
+            self.assertEqual(lines[-1]["options"][0]["key"], last)
+            for line in lines:
+                self.assertEqual(line["options"][0]["index"], "extruder")
+                self.assertTrue(line["wiki"].startswith("printer_extruder_"))
+
+    def test_unknown_printer_list_stops_extraction(self):
+        with self.assertRaises(tle.ExtractError):
+            tle.printer_options("unrecognized_extruder_list")
 
     def test_every_widget_is_described(self):
         widgets = {line["widget"] for line in all_lines(self.layout) if "widget" in line}

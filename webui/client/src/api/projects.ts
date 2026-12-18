@@ -239,27 +239,43 @@ export function useLoadVolumes() {
 const clipboardKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
   b.toString(16).padStart(2, '0'),
 ).join('');
-const useCopied = create<{ ready: boolean }>(() => ({ ready: false }));
+const useCopied = create<{ ready: boolean; part: boolean }>(() => ({ ready: false, part: false }));
 
 export function useObjectClipboard() {
-  const ready = useCopied((s) => s.ready);
+  const { ready, part } = useCopied();
   const project = useProject().data;
   const plate = useCurrentProject((s) => s.plate);
   const selected = usePrepareSelection((s) => s.objects);
   const mutation = useMutation({
     mutationKey: ['clipboard'],
     retry: false,
-    mutationFn: async ({ action, objects }: { action: 'copy' | 'cut' | 'paste'; objects: number[] }) => {
+    mutationFn: async ({
+      action,
+      objects,
+      volume,
+    }: {
+      action: 'copy' | 'cut' | 'paste';
+      objects: number[];
+      volume?: number;
+    }) => {
       if (!project) throw new Error('No current project.');
       return unwrap(
         api.POST('/api/v1/projects/{id}/clipboard', {
           params: { path: { id: project.id } },
-          body: { key: clipboardKey, revision: project.revision, action, objects, plate },
+          body: {
+            key: clipboardKey,
+            revision: project.revision,
+            action,
+            objects,
+            plate,
+            volume,
+            target: part && action === 'paste' && objects.length === 1 ? objects[0] : undefined,
+          },
         }),
       );
     },
-    onSuccess: (next, { action }) => {
-      if (action !== 'paste') useCopied.setState({ ready: true });
+    onSuccess: (next, { action, volume, objects }) => {
+      if (action !== 'paste') useCopied.setState({ ready: true, part: volume !== undefined });
       if (action === 'copy') return;
       setProject(next);
       if (useCurrentProject.getState().id === next.id) {
@@ -267,15 +283,23 @@ export function useObjectClipboard() {
         usePrepareSelection
           .getState()
           .select(
-            new Set(action === 'paste' ? next.objects.slice(first).map((_, index) => first + index) : []),
+            new Set(
+              action === 'paste'
+                ? part
+                  ? objects
+                  : next.objects.slice(first).map((_, index) => first + index)
+                : [],
+            ),
           );
       }
     },
   });
   return {
-    ready,
+    ready: ready && (!part || selected.size === 1),
+    part,
     mutation,
-    run: (action: 'copy' | 'cut' | 'paste', objects = [...selected]) => mutation.mutate({ action, objects }),
+    run: (action: 'copy' | 'cut' | 'paste', objects = [...selected], volume?: number) =>
+      mutation.mutate({ action, objects, volume }),
   };
 }
 

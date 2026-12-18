@@ -601,6 +601,20 @@ bool PresetService::edited_config(const std::string& type, json& out, std::strin
     for (const std::string& key : edited.config.keys())
         values[key] = edited.config.opt_serialize(key);
     out = {{"type", type}, {"preset", edited.name}, {"values", std::move(values)}, {"modified", presets->current_dirty_options()}};
+    if (type == "printer") {
+        // TabPrinter::extruder_variant_index maps physical tools to the flattened nozzle variants.
+        const auto* drives = edited.config.option<ConfigOptionEnumsGeneric>("extruder_type");
+        const auto* volumes = m_bundle->project_config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type");
+        if (drives && volumes) {
+            out["variant_keys"] = printer_options_with_variant_1;
+            for (size_t i = 0; i < drives->values.size(); ++i) {
+                const auto volume = i < volumes->values.size() ? NozzleVolumeType(volumes->values[i]) : nvtStandard;
+                const int index = edited.config.get_index_for_extruder(int(i + 1), "printer_extruder_id",
+                    ExtruderType(drives->values[i]), volume, "printer_extruder_variant");
+                out["variant_indices"].push_back(index < 0 ? int(i) : index);
+            }
+        }
+    }
     if (type == "print") {
         DynamicPrintConfig copy = edited.config;
         process_toggles(*m_bundle, copy, out);

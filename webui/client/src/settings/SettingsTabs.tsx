@@ -15,6 +15,7 @@ import {
 } from './layout';
 import { useCompact } from '../app/useCompact';
 import { SettingField } from './SettingField';
+import { printerChanges, retractionReason } from './retraction';
 import { isVector } from './values';
 import './settings.css';
 
@@ -45,7 +46,7 @@ export function SettingsTabs({ type, mode, label }: Props) {
   if (!schema.data || !config.data) return <p className="settings-note">{t('Loading')}…</p>;
 
   const options = schema.data.options;
-  const { values, hidden, disabled, labels } = config.data;
+  const { values, hidden, disabled, labels, variant_keys, variant_indices } = config.data;
   const question =
     edit.error instanceof ApiError && edit.error.code === 'config_question'
       ? (edit.error.body as {
@@ -193,7 +194,9 @@ export function SettingsTabs({ type, mode, label }: Props) {
                         const option = options[o.key]!;
                         const index =
                           o.index === 'extruder'
-                            ? page.extruder
+                            ? variant_keys?.includes(o.key)
+                              ? (variant_indices?.[page.extruder] ?? page.extruder)
+                              : page.extruder
                             : (o.index ??
                               (isVector(option.type) &&
                               (option.type !== 'strings' ||
@@ -201,6 +204,11 @@ export function SettingsTabs({ type, mode, label }: Props) {
                               option.type !== 'points'
                                 ? 0
                                 : undefined));
+                        const reason =
+                          disabled?.[o.key] ??
+                          (type === 'printer' && index !== undefined
+                            ? retractionReason(o.key, values, index)
+                            : undefined);
                         const text =
                           line.label_from === 'full_label' && option.full_label
                             ? option.full_label
@@ -217,8 +225,8 @@ export function SettingsTabs({ type, mode, label }: Props) {
                             option={option}
                             value={values[o.key] ?? ''}
                             index={index}
-                            reason={disabled?.[o.key] ?? ''}
-                            disabled={disabled?.[o.key] !== undefined || edit.isPending || !!question}
+                            reason={reason ?? ''}
+                            disabled={reason !== undefined || edit.isPending || !!question}
                             label={
                               group.hide_labels
                                 ? ''
@@ -227,9 +235,14 @@ export function SettingsTabs({ type, mode, label }: Props) {
                             modified={modified.has(o.key)}
                             onChange={(value, i) =>
                               edit.mutate({
-                                changes: [
-                                  i === undefined ? { key: o.key, value } : { key: o.key, value, index: i },
-                                ],
+                                changes:
+                                  type === 'printer' && i !== undefined
+                                    ? printerChanges(o.key, value, i, values)
+                                    : [
+                                        i === undefined
+                                          ? { key: o.key, value }
+                                          : { key: o.key, value, index: i },
+                                      ],
                               })
                             }
                           />

@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import type { ModelObject, ProjectOp } from '../api/projects';
 import type { components } from '../api/schema.gen';
 import { useT } from '../i18n/store';
-import { editScene, type Hit } from './editScene';
+import { circleCenter, editScene, type Hit, type SelectFaces } from './editScene';
 import type { PaintPatch } from './paintOverlay';
 import type { SceneView } from './sceneView';
 import type { EditTool } from './editTools';
@@ -28,6 +28,15 @@ type Props = {
   close: () => void;
   apply: (op: ProjectOp) => void;
 };
+const fonts = [
+  'HarmonyOS Sans',
+  'HarmonyOS Sans Bold',
+  'Nanum Gothic',
+  'Nanum Gothic Bold',
+  'Sarabun Medium',
+  'Sarabun SemiBold',
+] as const;
+
 export function EditPanel(props: Props) {
   const { t } = useT();
   const [volume, setVolume] = useState(() => props.model.volumes.findIndex((v) => v.type === 'part'));
@@ -74,7 +83,8 @@ function Workspace({
   const [mate, setMate] = useState(false);
   const [fixedHit, setFixedHit] = useState<Hit>();
   const [choosingFixed, setChoosingFixed] = useState(false);
-  const isolate = mate || tool === 'Paint' || tool === 'Cut';
+  const multipart = model.volumes.length > 1;
+  const isolate = mate || tool === 'Paint' || (tool === 'Cut' && !multipart);
   const [connectors, setConnectors] = useState(false);
   const [scene, setScene] = useState<Awaited<ReturnType<typeof editScene>>>();
   const [failure, setFailure] = useState('');
@@ -100,7 +110,29 @@ function Workspace({
   const baseColor =
     tool === 'Paint' ? '#90adc0' : (colors[Math.max(0, part.extruder - 1)] ?? colors[0] ?? '#f2754e');
   const [state, setState] = useState(1);
-  const [fill, setFill] = useState(false);
+  const [paintTool, setPaintTool] = useState(0);
+  const fill = paintTool !== 0;
+  const [angle, setAngle] = useState(30);
+  const [areaLimit, setAreaLimit] = useState(5);
+  const [planeDistance, setPlaneDistance] = useState<number>();
+  const [keep, setKeep] = useState<NonNullable<Edit['keep']>>('both');
+  const [orientation, setOrientation] = useState<NonNullable<Edit['orientation']>>('auto');
+  const [replace, setReplace] = useState(-1);
+  const [groove, setGroove] = useState(false);
+  const [grooveWidth, setGrooveWidth] = useState(8);
+  const [grooveDepth, setGrooveDepth] = useState(2);
+  const [flank, setFlank] = useState(60);
+  const [widthTolerance, setWidthTolerance] = useState(0.1);
+  const [depthTolerance, setDepthTolerance] = useState(0.1);
+  const [square, setSquare] = useState(false);
+  const [clearance, setClearance] = useState(0.15);
+  const [recess, setRecess] = useState(0.2);
+  const [layerMode, setLayerMode] = useState<'layers' | 'adaptive' | 'smooth'>('layers');
+  const [quality, setQuality] = useState(0.5);
+  const [smoothing, setSmoothing] = useState(5);
+  const [keepMin, setKeepMin] = useState(false);
+  const [font, setFont] = useState<NonNullable<Edit['font']>>('HarmonyOS Sans');
+  const [rotation, setRotation] = useState(0);
   const [precise, setPrecise] = useState(true);
   const [changes, setChanges] = useState<{ row: number[]; affected: number[] }[]>([]);
   const edited = new Set(changes.flatMap((c) => c.affected)).size;
@@ -148,9 +180,25 @@ function Workspace({
     .filter(({ part, i }) => i !== volume && part.type === 'part');
   const fixed = options.find((o) => o.i === other) ?? options[0];
   const editingVolume = mate && choosingFixed && fixed ? fixed.i : volume;
-  const pick = useEffectEvent((hit: Hit, select: (radius: number, fill: boolean) => number[]) => {
+  const painted = part.painting?.[channel] ?? emptyPaint;
+  function faceStates() {
+    const states = new Map<number, number>();
+    // A subdivided face has no single color. Treat it as a boundary until explicitly repainted.
+    for (const row of painted) states.set(row[0]!, row.length === 2 ? row[1]! : -1 - row[0]!);
+    for (const { row, affected } of changes)
+      for (const face of affected) states.set(face, row.length === 2 ? row[1]! : -1 - face);
+    return states;
+  }
+  const pick = useEffectEvent((hit: Hit, select: SelectFaces) => {
     const { x, y } = hit.point;
-    if (tool === 'Measure') setPoints((old) => (old.length === 3 ? [hit.point] : [...old, hit.point]));
+    if (tool === 'Measure') {
+      setPlaneDistance(
+        points.length === 1 && hit.normal
+          ? Math.abs(points[0]!.clone().sub(hit.point).dot(hit.normal))
+          : undefined,
+      );
+      setPoints((old) => (old.length === 3 ? [hit.point] : [...old, hit.point]));
+    }
     if (tool === 'Emboss') setAnchor(hit);
     if (mate) {
       if (choosingFixed) setFixedHit(hit);
@@ -160,7 +208,14 @@ function Workspace({
       setPins((old) => [...old, [hit.point.dot(frame.u), hit.point.dot(frame.v), radius, depth, loose]]);
     if (tool === 'Brim ears') setEars((old) => [...old, [x, y, radius]]);
     if (tool === 'Paint') {
-      const selected = select(radius, fill);
+      const states = paintTool >= 3 ? faceStates() : undefined;
+      const selected = select(
+        radius,
+        fill,
+        paintTool === 2 ? angle : states ? 180 : undefined,
+        states,
+        paintTool === 4 ? areaLimit : undefined,
+      );
       if (!fill && precise) {
         setChanges((old) => [
           ...old,
@@ -184,7 +239,6 @@ function Workspace({
       .catch((e: Error) => setFailure(e.message));
     return () => abort.abort();
   }, [view, index, isolate, baseColor, model, editingVolume]);
-  const painted = part.painting?.[channel] ?? emptyPaint;
   useEffect(() => {
     if (!scene) return;
     const palette = new Map<number, string>();
@@ -353,12 +407,18 @@ function Workspace({
   let valid = true;
   let panel;
   const dims = scene?.bounds.getSize(new Vector3());
+  const maxLayer = profile.reduce((max, row) => Math.max(max, row[1]!), 0.32);
   const [a, b, c] = points;
+  const center = a && b && c ? circleCenter(a, b, c) : undefined;
   switch (tool) {
     case 'Measure':
       panel = (
         <>
-          <p>{t('Pick two points for distance or three for an angle.')}</p>
+          <p>
+            {t(
+              'Pick two points for distance or three for an angle and a circle center. Snap to rim vertices to measure a bore.',
+            )}
+          </p>
           <label>
             {t('Snap to nearest vertex')}
             <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />
@@ -388,13 +448,54 @@ function Workspace({
           {a && b && c && (
             <output>{((a.clone().sub(b).angleTo(c.clone().sub(b)) * 180) / Math.PI).toFixed(2)}°</output>
           )}
+          {a && b && !c && planeDistance !== undefined && (
+            <>
+              <strong>{t('First point to second face plane')}</strong>
+              <output>{planeDistance.toFixed(3)} mm</output>
+            </>
+          )}
+          {a && center && (
+            <>
+              <strong>{t('Circle diameter')}</strong>
+              <output>{(2 * center.distanceTo(a)).toFixed(3)} mm</output>
+              <strong>{t('Circle center')}</strong>
+              <output>
+                {center
+                  .toArray()
+                  .map((n) => n.toFixed(3))
+                  .join(' / ')}{' '}
+                mm
+              </output>
+              {reset('Use center as first point', () => setPoints([center]))}
+            </>
+          )}
           {reset('Reset', () => setPoints([]))}
         </>
       );
       break;
     case 'Cut':
-      edit = { ...base, action: 'cut', height: z, pins, axis, ...(tilt || azimuth ? { tilt, azimuth } : {}) };
-      valid = model.volumes.length === 1 && model.instances.length === 1;
+      edit = {
+        ...base,
+        action: 'cut',
+        height: z,
+        pins,
+        axis,
+        keep,
+        orientation,
+        ...(groove
+          ? {
+              groove: {
+                width: grooveWidth,
+                depth: grooveDepth,
+                angle: flank,
+                width_tolerance: widthTolerance,
+                depth_tolerance: depthTolerance,
+              },
+            }
+          : { square, clearance, recess }),
+        ...(tilt || azimuth ? { tilt, azimuth } : {}),
+      };
+      valid = model.instances.length === 1 && model.volumes.every((v) => v.type === 'part' && !v.lettering);
       panel = valid ? (
         <>
           <label>
@@ -451,13 +552,62 @@ function Workspace({
             value={z}
             onChange={(e) => setZ(+e.target.value)}
           />
+          <label>
+            {t('Keep')}
+            <select value={keep} onChange={(e) => setKeep(e.target.value as typeof keep)}>
+              <option value="both">{t('Both parts')}</option>
+              <option value="upper">{t('Upper part')}</option>
+              <option value="lower">{t('Lower part')}</option>
+            </select>
+          </label>
+          <label>
+            {t('Orientation')}
+            <select
+              value={orientation}
+              onChange={(e) => setOrientation(e.target.value as typeof orientation)}
+            >
+              <option value="auto">{t('Automatic')}</option>
+              <option value="original">{t('Keep orientation')}</option>
+              <option value="face">{t('Place cut faces down')}</option>
+            </select>
+          </label>
+          {multipart ? (
+            <p>{t('The plane cuts all parts. Upper and lower colors show the selected part.')}</p>
+          ) : (
+            <label>
+              {t('Cut mode')}
+              <select
+                value={+groove}
+                onChange={(e) => {
+                  setGroove(!!+e.target.value);
+                  setPins([]);
+                  setConnectors(false);
+                }}
+              >
+                <option value={0}>{t('Planar')}</option>
+                <option value={1}>{t('Dovetail')}</option>
+              </select>
+            </label>
+          )}
+          {groove && (
+            <>
+              {field('Width (mm)', grooveWidth, setGrooveWidth, 0.5)}
+              {field('Depth (mm)', grooveDepth, setGrooveDepth, 0.25, 100, 0.05)}
+              {field('Flank angle (°)', flank, setFlank, 15, 90, 1)}
+              {field('Width tolerance (mm)', widthTolerance, setWidthTolerance, 0, grooveWidth / 2, 0.01)}
+              {field('Depth tolerance (mm)', depthTolerance, setDepthTolerance, 0, grooveDepth / 2, 0.01)}
+              <p>{t('The plane marks the center of the dovetail. Apply to see the joint.')}</p>
+            </>
+          )}
           {!connectors && <p>{t('Drag the model to move the cut plane.')}</p>}
           <div className="cut-halves">
             <span>{t('Upper part')}</span>
             <span>{t('Lower part')}</span>
           </div>
           <div className="edit-row">
-            {reset(connectors ? 'Done' : 'Add connectors', () => setConnectors(!connectors))}
+            {!multipart &&
+              !groove &&
+              reset(connectors ? 'Done' : 'Add connectors', () => setConnectors(!connectors))}
             {reset('Reset', () => {
               setPins([]);
               setZ(Number((cutSpan / 2).toFixed(2)));
@@ -467,21 +617,27 @@ function Workspace({
           {connectors && (
             <>
               <p>{t('Click the part to project a connector onto the cut plane.')}</p>
-              {field('Radius (mm)', radius, setRadius, 0.25, 50, 0.05)}
+              <label>
+                {t('Square connectors')}
+                <input type="checkbox" checked={square} onChange={(e) => setSquare(e.target.checked)} />
+              </label>
+              {field('Side clearance (mm)', clearance, setClearance, 0, 2, 0.01)}
+              {field('Depth clearance (mm)', recess, setRecess, 0, 2, 0.01)}
+              {field(square ? 'Half width (mm)' : 'Radius (mm)', radius, setRadius, 0.25, 50, 0.05)}
               {field('Depth (mm)', depth, setDepth, 0.25, 50, 0.05)}
               <label>
                 {t('Loose dowel')}
                 <input type="checkbox" checked={loose} onChange={(e) => setLoose(e.target.checked)} />
               </label>
               <span>
-                {pins.length} {t(pins.length === 1 ? 'connector' : 'connectors')} · 0.15 mm {t('clearance')}
+                {pins.length} {t(pins.length === 1 ? 'connector' : 'connectors')}
               </span>
               {reset('Remove last', () => setPins(pins.slice(0, -1)))}
             </>
           )}
         </>
       ) : (
-        <p>{t('Cut requires a single part and instance.')}</p>
+        <p>{t('Cut requires plain model parts and one instance.')}</p>
       );
       break;
     case 'Paint':
@@ -491,9 +647,12 @@ function Workspace({
         <>
           <label>
             {t('Tool')}
-            <select value={Number(fill)} onChange={(e) => setFill(Boolean(+e.target.value))}>
+            <select value={paintTool} onChange={(e) => setPaintTool(+e.target.value)}>
               <option value={0}>{t('Brush')}</option>
               <option value={1}>{t('Fill')}</option>
+              <option value={2}>{t('Smart fill')}</option>
+              <option value={3}>{t('Bucket fill')}</option>
+              <option value={4}>{t('Gap fill')}</option>
             </select>
           </label>
           <label>
@@ -520,14 +679,28 @@ function Workspace({
               <input type="checkbox" checked={precise} onChange={(e) => setPrecise(e.target.checked)} />
             </label>
           )}
+          {paintTool === 2 && field('Smart fill angle (°)', angle, setAngle, 0, 180, 1)}
+          {paintTool === 4 && field('Maximum gap area (mm²)', areaLimit, setAreaLimit, 0.01, 10000, 0.01)}
+          {paintTool === 4 &&
+            scene &&
+            reset('Fill enclosed gaps', () => {
+              const rows = scene.gaps(faceStates(), areaLimit);
+              setChanges((old) => [...old, ...rows.map((row) => ({ row, affected: [row[0]!] }))]);
+            })}
           {!fill && field('Radius (mm)', radius, setRadius)}
           <p>
             {t(
-              fill
-                ? 'Select a connected flat surface.'
-                : precise
-                  ? 'Drag to paint inside the brush.'
-                  : 'Drag to paint whole triangles within the brush.',
+              paintTool === 4
+                ? 'Pick a small region to paint it, or fill unpainted gaps surrounded by one color. Larger regions stay unchanged.'
+                : paintTool === 3
+                  ? 'Fill connected triangles of the same color.'
+                  : paintTool === 2
+                    ? 'Fill across edges up to the selected angle.'
+                    : fill
+                      ? 'Select a connected flat surface.'
+                      : precise
+                        ? 'Drag to paint inside the brush.'
+                        : 'Drag to paint whole triangles within the brush.',
             )}
           </p>
           <output>
@@ -547,6 +720,9 @@ function Workspace({
         ...base,
         action: useSvg ? 'svg' : 'text',
         content: useSvg ? svg : text,
+        rotation,
+        ...(!useSvg ? { font } : {}),
+        ...(replace >= 0 ? { replace } : {}),
         size,
         depth: relief,
         engrave,
@@ -554,17 +730,67 @@ function Workspace({
         point: anchor?.point.toArray(),
         face: anchor?.face,
       };
-      valid = !!anchor && !!edit.content?.trim();
+      valid =
+        (!!anchor || replace >= 0) &&
+        !!edit.content?.trim() &&
+        (useSvg || new TextEncoder().encode(text).length <= 256);
       panel = (
         <>
-          <p>{t('Click the surface to place the center of your design.')}</p>
+          <p>
+            {t(
+              replace < 0
+                ? 'Click the surface to place the center of your design.'
+                : 'Keep the current placement or click a new center. Rotation is relative to the current placement.',
+            )}
+          </p>
+          {!useSvg && model.volumes.some((v, i) => i !== volume && v.lettering) && (
+            <label>
+              {t('Edit text')}
+              <select
+                value={replace}
+                onChange={(event) => {
+                  const i = Number(event.target.value);
+                  setReplace(i);
+                  setAnchor(undefined);
+                  setRotation(0);
+                  const v = model.volumes[i];
+                  if (!v?.lettering) return;
+                  const info = v.lettering;
+                  setText(info.content);
+                  setFont(fonts.find((f) => f === info.font) ?? fonts[0]);
+                  setSize(info.size);
+                  setRelief(info.depth);
+                  setSurface(info.surface);
+                  setEngrave(v.type === 'negative_volume');
+                }}
+              >
+                <option value={-1}>{t('New text')}</option>
+                {model.volumes.map(
+                  (v, i) =>
+                    i !== volume &&
+                    v.lettering && (
+                      <option key={i} value={i}>
+                        {v.lettering.content}
+                      </option>
+                    ),
+                )}
+              </select>
+            </label>
+          )}
+          {!useSvg && new TextEncoder().encode(text).length > 256 && (
+            <p role="alert">{t('Text must fit within 256 UTF-8 bytes.')}</p>
+          )}
           <label>
             {t('Follow curved surface')}
             <input type="checkbox" checked={surface} onChange={(e) => setSurface(e.target.checked)} />
           </label>
           <label>
             {t('Source')}
-            <select value={Number(useSvg)} onChange={(e) => setUseSvg(Boolean(+e.target.value))}>
+            <select
+              disabled={replace >= 0}
+              value={Number(useSvg)}
+              onChange={(e) => setUseSvg(Boolean(+e.target.value))}
+            >
               <option value={0}>{t('Text')}</option>
               <option value={1}>SVG</option>
             </select>
@@ -583,10 +809,21 @@ function Workspace({
             <input
               aria-label={t('Text')}
               value={text}
-              maxLength={128}
+              maxLength={256}
               onChange={(e) => setText(e.target.value)}
             />
           )}
+          {!useSvg && (
+            <label>
+              {t('Font')}
+              <select value={font} onChange={(e) => setFont(e.target.value as typeof font)}>
+                {fonts.map((f) => (
+                  <option key={f}>{f}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {field('Rotation (°)', rotation, setRotation, -360, 360, 1)}
           {field('Size (mm)', size, setSize, 0.5)}
           {field('Depth (mm)', relief, setRelief, 0.1, 50)}
           <label>
@@ -871,62 +1108,104 @@ function Workspace({
       );
       break;
     case 'Layer height':
-      edit = { ...base, action: 'layers', profile };
+      edit =
+        layerMode === 'adaptive'
+          ? { ...base, action: 'adaptive', quality }
+          : layerMode === 'smooth'
+            ? { ...base, action: 'smooth', radius: smoothing, keep_min: keepMin }
+            : { ...base, action: 'layers', profile };
+      valid = layerMode !== 'layers' || profile.length <= 500;
       panel = (
         <>
-          <p>
-            {t(
-              'Set layer heights at increasing Z positions. Heights interpolate between rows. Clear all to restore the preset.',
-            )}
-          </p>
-          <strong>{t('Z (mm) / Layer height (mm)')}</strong>
-          {profile.length > 0 && (
-            <svg
-              viewBox="0 0 220 70"
-              role="img"
-              aria-label={t('Layer height profile')}
-              style={{ minHeight: 70, background: 'var(--orca-separator)' }}
-            >
-              <polyline
-                stroke="var(--orca-accent)"
-                fill="none"
-                strokeWidth="2"
-                points={[[0, profile[0]![1]!], ...profile, [height, profile.at(-1)![1]!]]
-                  .map(([x, y]) =>
-                    [
-                      (x! * 220) / height,
-                      68 - (y! * 64) / Math.max(0.32, ...profile.map((row) => row[1]!)),
-                    ].join(','),
-                  )
-                  .join(' ')}
-              />
-            </svg>
+          <label>
+            {t('Mode')}
+            <select value={layerMode} onChange={(e) => setLayerMode(e.target.value as typeof layerMode)}>
+              <option value="layers">{t('Manual')}</option>
+              <option value="adaptive">{t('Adaptive')}</option>
+              <option value="smooth">{t('Smooth')}</option>
+            </select>
+          </label>
+          {layerMode === 'adaptive' ? (
+            <>
+              {field('Quality', quality, setQuality, 0, 1, 0.01)}
+              <p>{t('Apply to replace the current profile with adaptive layers based on the shape.')}</p>
+            </>
+          ) : layerMode === 'smooth' ? (
+            <>
+              {field('Smoothing radius', smoothing, setSmoothing, 1, 10, 1)}
+              <label>
+                {t('Keep minimum')}
+                <input type="checkbox" checked={keepMin} onChange={(e) => setKeepMin(e.target.checked)} />
+              </label>
+              <p>{t('Smoothing uses the last applied profile. Apply manual edits first.')}</p>
+            </>
+          ) : (
+            <>
+              <p>
+                {t(
+                  'Set layer heights at increasing Z positions. Heights interpolate between rows. Clear all to restore the preset.',
+                )}
+              </p>
+              <strong>{t('Z (mm) / Layer height (mm)')}</strong>
+              {profile.length > 0 && (
+                <svg
+                  viewBox="0 0 220 70"
+                  role="img"
+                  aria-label={t('Layer height profile')}
+                  style={{ minHeight: 70, background: 'var(--orca-separator)' }}
+                >
+                  <polyline
+                    stroke="var(--orca-accent)"
+                    fill="none"
+                    strokeWidth="2"
+                    points={[
+                      [0, profile[0]![1]!],
+                      ...profile.filter((_, i) => i % Math.ceil(profile.length / 1000) === 0),
+                      [height, profile.at(-1)![1]!],
+                    ]
+                      .map(([x, y]) => [(x! * 220) / height, 68 - (y! * 64) / maxLayer].join(','))
+                      .join(' ')}
+                  />
+                </svg>
+              )}
+              {profile.length > 500 ? (
+                <p>{t('This profile is too large for manual editing. Smooth or clear it instead.')}</p>
+              ) : (
+                profile.map((row, i) => (
+                  <div className="profile-row" key={i}>
+                    {row.map((v, j) => (
+                      <input
+                        key={j}
+                        aria-label={(j ? 'Layer ' : 'Z ') + (i + 1)}
+                        type="number"
+                        min={j ? 0.02 : 0.01}
+                        max={j ? 1.5 : height}
+                        step="any"
+                        value={v}
+                        onChange={(e) =>
+                          setProfile(
+                            profile.map((r, k) =>
+                              k === i ? r.map((x, l) => (l === j ? +e.target.value : x)) : r,
+                            ),
+                          )
+                        }
+                      />
+                    ))}
+                    {reset('−', () => setProfile(profile.filter((_, k) => k !== i)))}
+                  </div>
+                ))
+              )}
+              {profile.length < 500 &&
+                (profile.at(-1)?.[0] ?? 0) < height - 0.001 &&
+                reset('Add height', () =>
+                  setProfile([
+                    ...profile,
+                    [Number((((profile.at(-1)?.[0] ?? 0) + height) / 2).toFixed(3)), 0.2],
+                  ]),
+                )}
+              {reset('Clear', () => setProfile([]))}
+            </>
           )}
-          {profile.map((row, i) => (
-            <div className="profile-row" key={i}>
-              {row.map((v, j) => (
-                <input
-                  key={j}
-                  aria-label={(j ? 'Layer ' : 'Z ') + (i + 1)}
-                  type="number"
-                  min={j ? 0.02 : 0.01}
-                  max={j ? 1.5 : height}
-                  step="any"
-                  value={v}
-                  onChange={(e) =>
-                    setProfile(
-                      profile.map((r, k) => (k === i ? r.map((x, l) => (l === j ? +e.target.value : x)) : r)),
-                    )
-                  }
-                />
-              ))}
-              {reset('−', () => setProfile(profile.filter((_, k) => k !== i)))}
-            </div>
-          ))}
-          {reset('Add height', () =>
-            setProfile([...profile, [Number((((profile.at(-1)?.[0] ?? 0) + height) / 2).toFixed(3)), 0.2]]),
-          )}
-          {reset('Clear', () => setProfile([]))}
         </>
       );
       break;

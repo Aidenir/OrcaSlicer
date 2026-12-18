@@ -6,7 +6,7 @@ import type { SceneView } from './sceneView';
 import type { ModelObject } from '../api/projects';
 import { geometry } from '../scene/geometry';
 
-export type Hit = { point: T.Vector3; face: number };
+export type Hit = { point: T.Vector3; face: number; normal?: T.Vector3 };
 export type Preview = {
   colors: Map<number, string>;
   patches: Map<number, PaintPatch[]>;
@@ -41,7 +41,82 @@ export function neighborhoods(source: T.BufferGeometry) {
   return neighbors;
 }
 
-export function stroke(g: T.BufferGeometry, neighbors: number[][], hit: Hit, radius: number, fill: boolean) {
+/** Circumcenter in the plane of three picked rim vertices. */
+export function circleCenter(a: T.Vector3, b: T.Vector3, c: T.Vector3) {
+  const u = b.clone().sub(a),
+    v = c.clone().sub(a),
+    n = u.clone().cross(v);
+  if (n.lengthSq() <= 1e-12 * u.lengthSq() * v.lengthSq()) return;
+  return a
+    .clone()
+    .addScaledVector(v.clone().cross(n), u.lengthSq() / (2 * n.lengthSq()))
+    .addScaledVector(n.clone().cross(u), v.lengthSq() / (2 * n.lengthSq()));
+}
+
+/** Fill only enclosed unpainted islands with one unambiguous surrounding state. */
+export function enclosedGaps(
+  g: T.BufferGeometry,
+  neighbors: number[][],
+  states: Map<number, number>,
+  limit: number,
+) {
+  const position = g.getAttribute('position');
+  const tri = new T.Triangle();
+  const visited = new Uint8Array(neighbors.length);
+  const rows: number[][] = [];
+  for (let seed = 0; seed < neighbors.length; seed++) {
+    if (visited[seed] || states.get(seed)) continue;
+    const region = [seed];
+    visited[seed] = 1;
+    let border = 0,
+      area = 0,
+      enclosed = true;
+    for (const f of region) {
+      const adjacent = neighbors[f]!;
+      if (adjacent.length !== 3) enclosed = false;
+      if (enclosed) {
+        tri.a.fromBufferAttribute(position, f * 3);
+        tri.b.fromBufferAttribute(position, f * 3 + 1);
+        tri.c.fromBufferAttribute(position, f * 3 + 2);
+        area += tri.getArea();
+        if (area > limit) enclosed = false;
+      }
+      for (const next of adjacent) {
+        const color = states.get(next);
+        if (color) {
+          if (color < 0 || (border && border !== color)) enclosed = false;
+          border = color;
+        } else if (!visited[next]) {
+          visited[next] = 1;
+          region.push(next);
+        }
+      }
+    }
+    if (enclosed && border) for (const f of region) rows.push([f, border]);
+  }
+  return rows;
+}
+
+export type SelectFaces = (
+  radius: number,
+  fill: boolean,
+  angle?: number,
+  states?: Map<number, number>,
+  areaLimit?: number,
+) => number[];
+
+export function stroke(
+  g: T.BufferGeometry,
+  neighbors: number[][],
+  hit: Hit,
+  radius: number,
+  fill: boolean,
+  angle?: number,
+  states?: Map<number, number>,
+  areaLimit?: number,
+) {
+  const threshold = angle === undefined ? 0.999 : Math.cos(T.MathUtils.degToRad(angle)) - 1e-6;
+  let area = 0;
   const position = g.getAttribute('position'),
     normal = g.getAttribute('normal');
   const seed = new T.Vector3().fromBufferAttribute(normal, 3 * hit.face);
@@ -55,7 +130,15 @@ export function stroke(g: T.BufferGeometry, neighbors: number[][], hit: Hit, rad
     if (seen.has(f)) continue;
     seen.add(f);
     if (fill) {
-      if (seed.dot(p.fromBufferAttribute(normal, f * 3)) < 0.999) continue;
+      if (states && (states.get(f) ?? 0) !== (states.get(hit.face) ?? 0)) continue;
+      if (angle === undefined && seed.dot(p.fromBufferAttribute(normal, f * 3)) < threshold) continue;
+      if (areaLimit !== undefined) {
+        tri.a.fromBufferAttribute(position, f * 3);
+        tri.b.fromBufferAttribute(position, f * 3 + 1);
+        tri.c.fromBufferAttribute(position, f * 3 + 2);
+        area += tri.getArea();
+        if (area > areaLimit) return [];
+      }
     } else {
       tri.a.fromBufferAttribute(position, f * 3);
       tri.b.fromBufferAttribute(position, f * 3 + 1);
@@ -63,7 +146,13 @@ export function stroke(g: T.BufferGeometry, neighbors: number[][], hit: Hit, rad
       if (tri.closestPointToPoint(hit.point, p).distanceTo(hit.point) > radius) continue;
     }
     selected.push(f);
-    queue.push(...neighbors[f]!);
+    if (fill && angle !== undefined) {
+      // Smart fill follows gradual curvature. Only reject this edge, since another path may reach the face.
+      seed.fromBufferAttribute(normal, 3 * f);
+      for (const adjacent of neighbors[f]!)
+        if (!seen.has(adjacent) && seed.dot(p.fromBufferAttribute(normal, 3 * adjacent)) >= threshold)
+          queue.push(adjacent);
+    } else queue.push(...neighbors[f]!);
   }
   return selected;
 }
@@ -76,7 +165,7 @@ export async function editScene(
   model: ModelObject,
   volume: number,
   signal: AbortSignal,
-  onPick: (hit: Hit, select: (radius: number, fill: boolean) => number[]) => void,
+  onPick: (hit: Hit, select: SelectFaces) => void,
 ) {
   const part = model.volumes[volume]!;
   const source = await geometry(part.mesh, signal);
@@ -173,14 +262,14 @@ export async function editScene(
     );
     const result = ray.intersectObject(mesh)[0];
     if (result?.faceIndex == null) return;
-    const hit = { point: result.point, face: result.faceIndex };
+    const hit = { point: result.point, face: result.faceIndex, normal: result.face?.normal };
     if (snap) {
       const vertices = [0, 1, 2].map((i) =>
         new T.Vector3().fromBufferAttribute(g.getAttribute('position'), 3 * hit.face + i),
       );
       hit.point = vertices.reduce((a, b) => (a.distanceTo(hit.point) < b.distanceTo(hit.point) ? a : b));
     }
-    onPick(hit, (radius, fill) => stroke(g, (neighbors ??= neighborhoods(source)), hit, radius, fill));
+    onPick(hit, (...args) => stroke(g, (neighbors ??= neighborhoods(source)), hit, ...args));
     return true;
   }
   // Claim only presses that hit the model. The same orbit, pan and zoom controls
@@ -297,5 +386,8 @@ export async function editScene(
     }
     render();
   }
-  return { bounds, faces: colors.count / 3, preview, texture };
+  function gaps(states: Map<number, number>, limit: number) {
+    return enclosedGaps(g, (neighbors ??= neighborhoods(source)), states, limit);
+  }
+  return { bounds, faces: colors.count / 3, preview, texture, gaps };
 }

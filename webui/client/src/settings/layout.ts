@@ -18,7 +18,6 @@ export interface LayoutOption {
 
 export interface LayoutLine {
   options?: LayoutOption[];
-  options_from?: string;
   label?: string;
   tooltip?: string;
   label_from?: string;

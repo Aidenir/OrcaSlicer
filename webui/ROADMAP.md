@@ -266,13 +266,14 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | WP | Status | Task |
 |---|---|---|
 | **M3-1** | ✅ Done. Pattern menus and selected values show desktop SVGs. Verified mouse, keyboard and touch input in Chromium. | Generated settings renderer: one field component per option type (`coFloat`, `coPercent`, `coFloatOrPercent`, `coInt`, `coBool`, `coEnum`, `coString`, vectors, points), sidetext, tooltips, simple/advanced/expert mode, search box. Desktop look via the M0-6 tokens. |
-| **M3-2** | 🟡 Partial. Generated tabs, bed geometry and G-code placeholders work. Global surface and custom preset editors are available. See M11-5 through M11-7 for remaining desktop checks. | Process / Filament / Printer tabs from `tab-layout.json`, including per-extruder pages and the custom widgets (bed shape dialog, custom G-code editor with placeholder list, plate type, etc.). |
+| **M3-2** | 🟡 Partial. Generated tabs including M3-9, bed geometry and G-code placeholders work. Global surface and custom preset editors are available. See M11-5 through M11-7 for remaining desktop checks. | Process / Filament / Printer tabs from `tab-layout.json`, including per-extruder pages and the custom widgets (bed shape dialog, custom G-code editor with placeholder list, plate type, etc.). |
 | **M3-3** | ✅ Done | ConfigManipulation port (bucket B): enable/disable + show/hide rules evaluated server-side, plus the "this change also requires …" prompts returned as structured questions the client shows as dialogs. |
 | **M3-4** | ✅ Done | Preset management: dirty markers, save / save as / delete / rename, compare presets dialog, "unsaved changes" dialog, inheritance and system-vs-user distinction, import/export bundles. |
 | **M3-5** | ✅ Done | Per-object / per-part / per-layer-range / per-plate settings (TabPrintModel, TabPrintLayer, TabPrintPlate layouts), add-setting popup by category. |
 | **M3-6** | ✅ Done | Setup wizard / printer selection: reuse `resources/web/guide` pages or rebuild them in React against `/presets/vendors`. |
 | **M3-7** | ✅ Done. Native OrcaSlicer 2.6.0-dev and Release Web exchanged printer, filament and process presets both ways. Duplicate imports preserved existing entries. Browser tests cover Bambu bundle selection and the native importer restored a bundled SVG bed. | Exchange saved printer, filament and process presets as JSON, ZIP and desktop bundles | PresetArchive, PresetBundle |
 | **M3-8** | 🟡 Partial. Automatic calculation across printer profiles, CC2 overrides and per-nozzle matrix and multiplier editing verified in Release and Chromium. Physical purge check remains. | Flush volumes as on desktop: automatic calculation, and the Flushing volumes dialog (matrix and multiplier editor). |
+| **M3-9** | ✅ Done. Chromium showed all 16 controls against a Release server and saved retraction length. A simulated second extruder wrote to its active variant. | Expand desktop Retraction and Z-Hop lists and map extruder variants | M3-2, PublishSettings |
 
 ### M4 — Preview parity (depends on M0-4, M0-5, M1-3)
 
@@ -329,15 +330,17 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 
 | WP | Status | Task | Core reused |
 |---|---|---|---|
-| **M8-1** | ✅ Done. Axis-aligned and tilted planes, pins and loose dowels. | Cut tool (planar + dowels/connectors) | `CutUtils` |
-| **M8-2** | ✅ Done | Painting: support/seam/fuzzy-skin/MMU brush & fill — client paints on a local copy of the triangle selector state, server applies strokes | `TriangleSelector`, `MultiMaterialSegmentation` (consider compiling `TriangleSelector` to WASM for brush latency) |
-| **M8-3** | ✅ Done. Flat extrusion and curved surface projection, verified by slicing embossed text on a sphere. | Text / SVG emboss | `Emboss`, `EmbossShape`, `TextConfiguration` |
-| **M8-4** | ✅ Done | Measure | `Measure` |
+| **M8-1** | ✅ Done. Axis-aligned and tilted planes, pins and loose dowels. See M8-10 for joint and orientation controls. | Cut tool (planar + dowels/connectors) | `CutUtils` |
+| **M8-2** | ✅ Done. See M8-10 for additional fill modes. | Painting: support/seam/fuzzy-skin/MMU brush & fill — client paints on a local copy of the triangle selector state, server applies strokes | `TriangleSelector`, `MultiMaterialSegmentation` (consider compiling `TriangleSelector` to WASM for brush latency) |
+| **M8-3** | ✅ Done. Flat extrusion and curved surface projection, verified by slicing embossed text on a sphere. M8-10 adds font selection and text editing. | Text / SVG emboss | `Emboss`, `EmbossShape`, `TextConfiguration` |
+| **M8-4** | ✅ Done. Includes three-point circles and perpendicular distance to a picked plane. | Measure | `Measure` |
 | **M8-5** | ✅ Done | Simplify, mesh repair, boolean | libslic3r mesh ops |
-| **M8-6** | ✅ Done | Brim ears, variable layer height, support/seam previews | libslic3r |
+| **M8-6** | ✅ Done. Adaptive and smoothing controls use the core layer profile functions. | Brim ears, variable layer height, support/seam previews | libslic3r |
 | **M8-7** | ✅ Done. Flow, pressure advance, temperature and retraction. See M11-19 and M11-20 for additional tests. | Calibration menus (flow, PA, temp towers…) | port of `CalibUtils` generation (bucket B) |
 | **M8-8** | ✅ Done. Align bounding boxes or mate two picked contacts with opposing face normals and an optional gap. | Assembly | AdvancedEdit |
 | **M8-9** | ✅ Done. Edit up to eight independent additive height maps before baking. Verified layer switching in Chromium, preview and applied mesh equivalence, undo and slicing in Release. | Texture displacement | TextureDisplacement |
+| **M8-10** | 🟡 Partial. Centered dovetail, square connectors, fit, orientation, retained halves, smart, bucket and area-limited fill, six font styles, text replacement, rotation, adaptive layers and smoothing. Planar cuts support multiple solid parts. Automatic gap fill handles enclosed unpainted islands with a single boundary color. Multipart joints and system font matching remain. | Advanced editing controls | M8-1 through M8-6 |
+| **M8-11** | ✅ Done. Release API copied a negative volume across projects and checked undo. Slice and Preview skip plates without printable instances. | Copy a single volume and filter disabled instances | ProjectService, Prepare |
 
 ### Desktop parity review
 

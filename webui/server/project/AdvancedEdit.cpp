@@ -2,12 +2,16 @@
 #include <miniz/miniz.h>
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
+#include <string>
 #include <vector>
 #include "ObjectOps.hpp"
 #include "ProjectOps.hpp"
 #include "libslic3r/Emboss.hpp"
 #include "libslic3r/CutSurface.hpp"
+#include "libslic3r/CutUtils.hpp"
+#include "libslic3r/Print.hpp"
 #include <Eigen/Geometry>
 #include "libslic3r/NSVGUtils.hpp"
 #include "libslic3r/Utils.hpp"
@@ -98,8 +102,14 @@ void emboss(ModelObject& obj, ModelVolume& part, const json& args)
         text->text  = content;
         auto& style = text->style;
         style.prop  = FontProp(float(size));
-        style.name  = "HarmonyOS Sans";
-        style.path  = "HarmonyOS_Sans_SC_Regular.ttf";
+        static const std::map<std::string, std::string> fonts = {
+            {"HarmonyOS Sans", "HarmonyOS_Sans_SC_Regular.ttf"}, {"HarmonyOS Sans Bold", "HarmonyOS_Sans_SC_Bold.ttf"},
+            {"Nanum Gothic", "NanumGothic-Regular.ttf"}, {"Nanum Gothic Bold", "NanumGothic-Bold.ttf"},
+            {"Sarabun Medium", "Sarabun-Medium.ttf"}, {"Sarabun SemiBold", "Sarabun-SemiBold.ttf"}};
+        const auto font_entry = fonts.find(args.value("font", "HarmonyOS Sans"));
+        require(font_entry != fonts.end(), "Unknown font.");
+        style.name = font_entry->first;
+        style.path = font_entry->second;
         style.type  = EmbossStyle::Type::file_path;
         Emboss::FontFileWithCache font;
         font.font_file = Emboss::create_font_file((resources_dir() + "/fonts/" + style.path).c_str());
@@ -113,17 +123,32 @@ void emboss(ModelObject& obj, ModelVolume& part, const json& args)
     center(shape.shapes_with_ids);
     auto outlines = union_with_delta(shape, 0.001 / shape.scale, 10);
     require(!outlines.empty(), "No printable outlines.");
-    const auto& point = args.at("point");
-    Vec3d anchor(number(point.at(0), -10000, 10000), number(point.at(1), -10000, 10000), number(point.at(2), -10000, 10000));
-    const auto& face     = part.mesh().its.indices[index_of(args.at("face"), part.mesh().facets_count())];
-    const auto& vertices = part.mesh().its.vertices;
-    Transform3d world    = obj.instances.front()->get_matrix() * part.get_matrix();
-    Vec3d normal         = (world.linear().inverse().transpose() *
-                            (vertices[face[1]] - vertices[face[0]]).cross(vertices[face[2]] - vertices[face[0]]).cast<double>())
-                               .normalized();
-    require(normal.allFinite() && normal.squaredNorm() > 0, "Invalid face.");
-    Transform3d local = obj.instances.front()->get_matrix().inverse() * Eigen::Translation3d(anchor) *
-                        Eigen::Quaterniond::FromTwoVectors(Vec3d::UnitZ(), normal);
+    ModelVolume* target = nullptr;
+    Transform3d local;
+    if (args.contains("replace")) {
+        target = obj.volumes[index_of(args.at("replace"), obj.volumes.size())];
+        require(!svg && target != &part && target->text_configuration && target->emboss_shape &&
+                (target->is_model_part() || target->is_negative_volume()), "Select existing text on a separate part.");
+    }
+    if (target && !args.contains("point")) {
+        local = target->get_matrix();
+        const auto& projection = target->emboss_shape->projection;
+        if (!projection.use_surface)
+            local.translate(Vec3d(0, 0, target->is_negative_volume() ? projection.depth - 0.05 : 0.05));
+    } else {
+        const auto& point = args.at("point");
+        Vec3d anchor(number(point.at(0), -10000, 10000), number(point.at(1), -10000, 10000), number(point.at(2), -10000, 10000));
+        const auto& face     = part.mesh().its.indices[index_of(args.at("face"), part.mesh().facets_count())];
+        const auto& vertices = part.mesh().its.vertices;
+        Transform3d world    = obj.instances.front()->get_matrix() * part.get_matrix();
+        Vec3d normal         = (world.linear().inverse().transpose() *
+                                (vertices[face[1]] - vertices[face[0]]).cross(vertices[face[2]] - vertices[face[0]]).cast<double>())
+                                   .normalized();
+        require(normal.allFinite() && normal.squaredNorm() > 0, "Invalid face.");
+        local = obj.instances.front()->get_matrix().inverse() * Eigen::Translation3d(anchor) *
+                            Eigen::Quaterniond::FromTwoVectors(Vec3d::UnitZ(), normal);
+    }
+    local.rotate(Eigen::AngleAxisd(number(args.value("rotation", 0.), -360, 360) * PI / 180, Vec3d::UnitZ()));
     TriangleMesh mesh;
     shape.projection.use_surface = args.value("surface", false);
     if (shape.projection.use_surface) {
@@ -150,7 +175,14 @@ void emboss(ModelObject& obj, ModelVolume& part, const json& args)
         mesh = TriangleMesh(Emboss::polygons2model(outlines, projection));
         require(!mesh.empty(), "Cannot extrude artwork.");
     }
-    auto* volume      = obj.add_volume(std::move(mesh), recessed ? ModelVolumeType::NEGATIVE_VOLUME : ModelVolumeType::MODEL_PART, false);
+    const auto type = recessed ? ModelVolumeType::NEGATIVE_VOLUME : ModelVolumeType::MODEL_PART;
+    ModelVolume* volume = target;
+    if (target) {
+        target->set_type(type);
+        replace_part_mesh(obj, *target, std::move(mesh));
+    } else {
+        volume = obj.add_volume(std::move(mesh), type, false);
+    }
     volume->set_transformation(local);
     volume->name               = svg ? "SVG" : content;
     volume->emboss_shape       = std::move(shape);
@@ -283,8 +315,11 @@ void assemble(ModelObject& obj, ModelVolume& part, const json& args)
 
 void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
 {
-    require(!part.emboss_shape && !obj.is_cut(), "Cut a plain model part.");
-    require(obj.volumes.size() == 1 && obj.instances.size() == 1, "Cut requires a single part and instance.");
+    require(obj.instances.size() == 1 && !obj.is_cut(), "Cut requires one independent instance.");
+    for (const auto* v : obj.volumes)
+        require(v->is_model_part() && !v->emboss_shape && v->texture_displacement_layers.empty() && !v->has_texture_uv(),
+                "Cut requires plain model parts.");
+    const bool multipart = obj.volumes.size() > 1;
     TriangleMesh mesh = part.mesh();
     auto* instance    = obj.instances.front();
     const int axis    = index_of(args.value("axis", json(2)), 3);
@@ -304,13 +339,69 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
     const auto bounds = obj.instance_bounding_box(0);
     const auto extent = bounds.transformed(align);
     const double z = extent.min.z() + number(args.at("height"), 0.009, extent.size().z() - 0.009);
-    require(z > box.min.z() && z < box.max.z(), "Plane misses the part.");
+    require(multipart || (z > box.min.z() && z < box.max.z()), "Plane misses the part.");
+    const auto keep = args.value("keep", "both");
+    require(keep == "both" || keep == "upper" || keep == "lower", "Invalid cut selection.");
+    const auto orientation = args.value("orientation", "auto");
+    require(orientation == "auto" || orientation == "original" || orientation == "face", "Invalid cut orientation.");
+    if (multipart || args.contains("groove")) {
+        require(!args.contains("pins") || args.at("pins").empty(), "Connectors require a single part and a planar cut.");
+        const float radius = bounds.size().norm() / 2;
+        Cut::Groove groove;
+        if (args.contains("groove")) {
+            require(!multipart, "A dovetail requires a single part.");
+            const auto& g = args.at("groove");
+            groove.depth = number(g.at("depth"), 0.25, 2 * std::min(z - box.min.z(), box.max.z() - z) - 0.01);
+            groove.width = number(g.at("width"), 0.5, box.size().x());
+            groove.flaps_angle = number(g.at("angle"), 15, 90) * PI / 180;
+            groove.width_tolerance = number(g.value("width_tolerance", 0.1), 0, groove.width / 2);
+            groove.depth_tolerance = number(g.value("depth_tolerance", 0.1), 0, groove.depth / 2);
+            require(Cut::calculate_groove_width(groove, radius) < box.size().x(), "Dovetail is wider than the part.");
+        }
+        // CutUtils expects the plane in instance-relative coordinates, without the bed offset.
+        Transform3d rotation = Transform3d::Identity();
+        rotation.linear() = align.linear().transpose();
+        Vec3d center = box.center().cast<double>();
+        center.z() = z;
+        Transform3d plane = rotation;
+        plane.translation() = rotation * center - instance->get_offset();
+        using Attr = ModelObjectCutAttribute;
+        auto attributes = Attr::KeepUpper | Attr::KeepLower | Attr::KeepPaint | Attr::InvalidateCutInfo;
+        if (orientation == "face")
+            attributes = attributes | Attr::PlaceOnCutUpper | Attr::PlaceOnCutLower;
+        Cut cutter(&obj, 0, plane, attributes);
+        const auto& pieces = multipart ? cutter.perform_with_plane() : cutter.perform_with_groove(groove, rotation, 1, 0, radius);
+        require(pieces.size() == 2 && !pieces[0]->volumes.empty() && !pieces[1]->volumes.empty(), "Cut misses the object.");
+        for (size_t i = 0; i < pieces.size(); ++i) {
+            if ((i == 0 && keep == "lower") || (i == 1 && keep == "upper"))
+                continue;
+            auto* piece = model.add_object(*pieces[i]);
+            piece->invalidate_cut();
+            piece->layer_height_profile.clear();
+            piece->brim_points.clear();
+            if (i == 0 && keep == "both")
+                piece->translate_instances(Vec3d(bounds.size().x() + 5, 0, 0));
+            piece->translate_instances(-piece->min_z() * Vec3d::UnitZ());
+        }
+        model.delete_object(&obj);
+        return;
+    }
     indexed_triangle_set top, bottom;
     cut_mesh(mesh.its, z, &top, &bottom);
     require(!top.indices.empty() && !bottom.indices.empty(), "Plane misses the part.");
     TriangleMesh upper(std::move(top)), lower(std::move(bottom));
     const auto& pins = args.at("pins");
     require(pins.is_array() && pins.size() <= 16, "At most 16 connectors.");
+    const double clearance = number(args.value("clearance", 0.15), 0, 2);
+    const double recess = number(args.value("recess", 0.2), 0, 2);
+    const bool square = args.value("square", false);
+    auto connector = [square](double r, double h) {
+        if (!square)
+            return make_cylinder(r, h, PI / 24);
+        auto block = make_cube(2 * r, 2 * r, h);
+        block.translate(-r, -r, 0);
+        return block;
+    };
     for (const auto& pin : pins) {
         double x      = number(pin.at(0), box.min.x(), box.max.x());
         double y      = number(pin.at(1), box.min.y(), box.max.y());
@@ -318,11 +409,11 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
         double h      = number(pin.at(3), 0.25, std::min(z - box.min.z(), box.max.z() - z) - 0.25);
         bool loose    = pin.at(4).get<bool>();
         auto cylinder = [&](double radius, double depth) {
-            TriangleMesh m = make_cylinder(radius, depth, PI / 24);
+            TriangleMesh m = connector(radius, depth);
             m.translate(x, y, z - depth / 2);
             return m;
         };
-        auto socket   = cylinder(r + 0.15, 2 * h + 0.4);
+        auto socket   = cylinder(r + clearance, 2 * (h + recess));
         double before = upper.volume();
         MeshBoolean::cgal::minus(upper, socket);
         require(upper.volume() < before - 0.01, "Connector misses upper part.");
@@ -331,10 +422,10 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
             MeshBoolean::cgal::minus(lower, socket);
         else
             MeshBoolean::cgal::plus(lower, cylinder(r, 2 * h));
-        require(loose ? lower.volume() < before - 0.01 : lower.volume() < before + 1.99 * PI * r * r * h, "Connector misses lower part.");
+        require(loose ? lower.volume() < before - 0.01 : lower.volume() < before + 1.99 * (square ? 4 : PI) * r * r * h, "Connector misses lower part.");
     }
     double separation = bounds.size().x() + 5;
-    if (tilt != 0.) {
+    if (orientation == "face" || (orientation == "auto" && tilt != 0.)) {
         // A tilted upper half can otherwise touch the bed at a single vertex.
         // Leave fixed pins pointing up so they cannot become the first layer.
         const bool fixed_pins = std::any_of(pins.begin(), pins.end(), [](const json& pin) { return !pin[4].get<bool>(); });
@@ -355,17 +446,21 @@ void cut(Model& model, ModelObject& obj, ModelVolume& part, const json& args)
     auto* other = model.add_object(obj);
     other->brim_points.clear();
     other->name += " (upper)";
-    other->instances.front()->set_offset(instance->get_offset() + Vec3d(separation, 0, 0));
+    other->instances.front()->set_offset(instance->get_offset() + Vec3d(keep == "both" ? separation : 0, 0, 0));
     replace_mesh(*other, *other->volumes.front(), std::move(upper));
     replace_mesh(obj, part, std::move(lower));
     for (auto* piece : {&obj, other})
         piece->translate_instances(-piece->min_z() * Vec3d::UnitZ());
+    if (keep != "both") {
+        model.delete_object(keep == "upper" ? &obj : other);
+        return;
+    }
     double x = bounds.min.x();
     for (const auto& pin : pins) {
         if (!pin[4].get<bool>())
             continue;
         double r = pin[2], h = pin[3];
-        auto* dowel = model.add_object("Dowel", "", make_cylinder(r, 2 * h, PI / 24));
+        auto* dowel = model.add_object("Dowel", "", connector(r, 2 * h));
         dowel->add_instance()->set_offset(Vec3d(x + r, bounds.max.y() + r + 5, h));
         dowel->ensure_on_bed();
         x += 2 * r + 5;
@@ -448,6 +543,21 @@ OpResult advanced_edit(const AdvancedEdit& edit, Model& model, const DynamicPrin
             }
             obj.brim_points = std::move(ears);
             obj.config.set_key_value("brim_type", new ConfigOptionEnum<BrimType>(obj.brim_points.empty() ? btNoBrim : btPainted));
+        } else if (action == "adaptive" || action == "smooth") {
+            const auto params = PrintObject::slicing_parameters(config, obj, float(obj.max_z()), Vec3d::Ones());
+            require(params.min_layer_height > 0 && params.max_layer_height >= params.min_layer_height &&
+                    params.object_print_z_uncompensated_height() > params.first_object_layer_height,
+                    "Invalid layer limits or object too short.");
+            std::vector<double> data;
+            if (action == "adaptive") {
+                data = layer_height_profile_adaptive(params, obj, float(number(a.at("quality"), 0, 1)));
+            } else {
+                const auto radius = index_of(a.at("radius"), 11);
+                require(radius > 0, "Invalid smoothing radius.");
+                PrintObject::update_layer_height_profile(obj, params, data);
+                data = smooth_height_profile(data, params, HeightProfileSmoothingParams(radius, a.value("keep_min", false)));
+            }
+            obj.layer_height_profile.set(std::move(data));
         } else if (action == "layers") {
             const auto& profile = a.at("profile");
             require(profile.is_array() && profile.size() <= 500, "Invalid profile.");
@@ -455,11 +565,12 @@ OpResult advanced_edit(const AdvancedEdit& edit, Model& model, const DynamicPrin
                 obj.layer_height_profile.clear();
             else {
                 double height = obj.instance_bounding_box(0).size().z();
-                double first  = config.opt_float("initial_layer_print_height");
+                const auto params = PrintObject::slicing_parameters(config, obj, float(obj.max_z()), Vec3d::Ones());
+                double first = params.first_object_layer_height;
                 require(height > first, "Too short for a layer profile.");
                 std::vector<double> data{0, first, first, first};
-                const double min_height = Slicing::min_layer_height_from_nozzle(config, 1);
-                const double max_height = Slicing::max_layer_height_from_nozzle(config, 1);
+                const double min_height = params.min_layer_height;
+                const double max_height = params.max_layer_height;
                 for (const auto& p : profile) {
                     double z = number(p.at(0), data[data.size() - 2], height);
                     data.push_back(z);

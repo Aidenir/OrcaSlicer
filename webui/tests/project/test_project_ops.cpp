@@ -826,6 +826,18 @@ TEST_CASE("Advanced edits validate before publishing, survive undo and feed the 
         op.update({{"op", "object.edit"}, {"object", 0}, {"volume", 0}});
         return apply(server, id, op);
     };
+    REQUIRE(edit({{"action", "adaptive"}, {"quality", 0.5}}) == OpStatus::Changed);
+    REQUIRE(scene(server, id)["objects"][0]["profile"].size() > 4);
+    CHECK(edit({{"action", "smooth"}, {"radius", 0}}) == OpStatus::Refused);
+    REQUIRE(edit({{"action", "smooth"}, {"radius", 3}, {"keep_min", true}}) == OpStatus::Changed);
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"][0]["profile"].empty());
+    REQUIRE(edit({{"action", "cut"}, {"height", 10}, {"groove", {{"width", 8}, {"depth", 2}, {"angle", 60}}}}) == OpStatus::Changed);
+    CHECK(scene(server, id)["objects"].size() == 2);
+    REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+    CHECK(edit({{"action", "text"}, {"content", "Test"}, {"size", 5}, {"depth", 1}, {"engrave", false},
+                {"font", "unknown"}, {"face", 0}, {"point", {0, 0, 0}}}) == OpStatus::Refused);
     for (const char* channel : {"support", "seam", "fuzzy", "material"}) {
         REQUIRE(edit({{"action", "paint"}, {"channel", channel}, {"faces", {{0, 1}, {1, 1}}}}) == OpStatus::Changed);
         CHECK(scene(server, id)["objects"][0]["volumes"][0]["painting"][channel] == json::array({{0, 1}, {1, 1}}));
@@ -877,6 +889,16 @@ TEST_CASE("Mesh operations and emboss create new geometry and undo restores the 
             edit({{"action", type}, {"size", 5}, {"depth", 1}, {"engrave", true}, {"face", 0}, {"point", {x, y, 10}}, {"content", content}}) ==
             OpStatus::Changed);
         CHECK(scene(server, id)["objects"][0]["volumes"][1]["type"] == "negative_volume");
+        if (std::string(type) == "text") {
+            REQUIRE(edit({{"action", "text"}, {"replace", 1}, {"content", "New"}, {"size", 6}, {"font", "Sarabun Medium"},
+                          {"depth", 2}, {"engrave", false}}) == OpStatus::Changed);
+            const auto volumes = scene(server, id)["objects"][0]["volumes"];
+            REQUIRE(volumes.size() == 2);
+            CHECK(volumes[1]["lettering"]["content"] == "New");
+            CHECK(volumes[1]["lettering"]["font"] == "Sarabun Medium");
+            CHECK(volumes[1]["type"] == "part");
+            REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
+        }
         REQUIRE(server.projects.undo(id, false, error) == OpStatus::Changed);
     }
     for (auto action : {"union", "intersect", "subtract"}) {

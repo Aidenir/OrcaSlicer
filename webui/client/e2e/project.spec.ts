@@ -250,6 +250,17 @@ async function dropFiles(page: Page, selector: string, files: { name: string; te
 
 test.use({ locale: 'en-US' });
 
+test('advanced editing disables slicing when every instance is non-printable', async ({ page }) => {
+  const server = await fakeServer(page);
+  const cube = object('cube.stl', 125, 125, 0);
+  cube.instances[0]!.printable = false;
+  server.project.objects.push(cube);
+  await page.goto('/');
+  await expect(page.getByRole('img', { name: /250 × 250 × 250 mm/ })).toHaveAttribute('data-objects', '1');
+  await expect(page.getByRole('button', { name: 'Slice plate', exact: true })).toBeDisabled();
+  expect(server.sliceRequests()).toBe(0);
+});
+
 test('imports models, slices the plate and downloads its G-code', async ({ page }) => {
   const server = await fakeServer(page);
   await page.goto('/');
@@ -4330,4 +4341,24 @@ test('Orca Cloud preview leaves local profiles alone until import and expires cl
   await expect(modal.getByText('Sign in again.')).toBeVisible();
   await expect(modal.getByLabel(/Access token/)).toHaveValue('');
   expect(imports).toBe(0);
+});
+
+test('advanced editing exposes dovetail fit and adaptive layer quality', async ({ page }) => {
+  const server = await fakeServer(page);
+  server.project.objects.push(object('cube.stl', 125, 125, 0));
+  await page.goto('/');
+  await openMenuOnCube(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Cut', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Cut mode' }).selectOption('1');
+  await expect(page.getByText(/plane marks the center/)).toBeVisible();
+  await page.screenshot({ path: 'test-results/dovetail.png' });
+  await page.getByRole('button', { name: 'Variable layer height', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Variable layer height' });
+  await panel.getByRole('combobox').selectOption('adaptive');
+  await panel.getByRole('spinbutton', { name: 'Quality' }).fill('0.8');
+  await panel.getByRole('button', { name: 'Apply' }).click();
+  expect(server.ops).toEqual([
+    expect.objectContaining({ op: 'object.edit', action: 'adaptive', quality: 0.8 }),
+  ]);
 });

@@ -45,7 +45,8 @@ export function SliceButtons() {
   const [printMode, setPrintMode] = useRemembered<PrintMode>('orca.printMode', 'export_gcode');
 
   const objects = project.data?.objects ?? [];
-  const filled = (index: number) => objects.some((o) => o.instances.some((i) => i.plate === index));
+  const filled = (index: number) =>
+    objects.some((o) => o.instances.some((i) => i.plate === index && i.printable));
   const plates = (project.data?.plates ?? []).map((p) => p.index).filter(filled);
   const running = job?.state === 'running';
   const sliced = result?.state === 'done' && !result.stale;

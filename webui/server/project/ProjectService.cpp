@@ -708,6 +708,12 @@ std::optional<json> ProjectService::scene(const std::string& id) const
                                {"filament", v->config.has("extruder") ? v->config.extruder() : 0},
                                // ObjectList::is_splittable(false) with the part selected: Split to parts applies
                                {"splittable", v->is_splittable()}});
+            if (v->text_configuration && v->emboss_shape) {
+                const auto& text = *v->text_configuration;
+                const auto& projection = v->emboss_shape->projection;
+                volumes.back()["lettering"] = {{"content", text.text}, {"font", text.style.name}, {"size", text.style.prop.size_in_mm},
+                                               {"depth", projection.depth - 0.05}, {"surface", projection.use_surface}};
+            }
         }
         json instances = json::array();
         for (size_t i = 0; i < object->instances.size(); ++i) {
@@ -1451,9 +1457,14 @@ void ProjectService::add_routes(HttpServer& server)
 
     // Keep bounded, immutable model snapshots. Browser tabs use separate random keys.
     // The source can be edited, closed or undone without invalidating the copied meshes.
+    struct Clip {
+        std::string key;
+        std::shared_ptr<const Model> model;
+        int volume;
+    };
     struct Clipboard {
         std::mutex mutex;
-        std::deque<std::pair<std::string, std::shared_ptr<const Model>>> entries;
+        std::deque<Clip> entries;
     };
     server.route("POST", "/api/v1/projects/{id}/clipboard",
         [this, scene_response, clips = std::make_shared<Clipboard>()](const HttpRequest& req) {
@@ -1476,13 +1487,13 @@ void ProjectService::add_routes(HttpServer& server)
             if (body.value("revision", json()) != project->revision)
                 return HttpResponse::error(409, "stale", "The project changed. Select the objects again.");
             if (action == "paste") {
-                std::shared_ptr<const Model> copy;
+                Clip clip{};
                 {
                     std::lock_guard guard(clips->mutex);
                     for (const auto& entry : clips->entries)
-                        if (entry.first == key) copy = entry.second;
+                        if (entry.key == key) clip = entry;
                 }
-                if (!copy)
+                if (!clip.model)
                     return HttpResponse::error(409, "expired", "The clipboard expired. Copy the objects again.");
                 const auto plate = body.value("plate", json());
                 if (!plate.is_number_integer() || plate < 0 || plate >= project->plates ||
@@ -1490,7 +1501,28 @@ void ProjectService::add_routes(HttpServer& server)
                     return HttpResponse::error(422, "invalid_plate", "Choose an unlocked plate.");
                 auto before = project->snapshot("Paste");
                 try {
-                    if (paste_objects(*copy, project->model, project->plates, plate.get<int>(), config, error) != OpResult::Changed)
+                    if (clip.volume >= 0) {
+                        const auto target = body.value("target", json());
+                        if (!target.is_number_integer() || target < 0 || target >= project->model.objects.size())
+                            return HttpResponse::error(422, "op_refused", "Choose one destination object.");
+                        auto& dst = *project->model.objects[target.get<size_t>()];
+                        const auto& src = *clip.model->objects.front();
+                        const auto& part = *src.volumes[clip.volume];
+                        const auto layout = plate_layout(config, project->plates);
+                        if (dst.instances.empty() || dst.is_cut() ||
+                            plate_of(dst.instance_bounding_box(0), layout) != plate.get<int>())
+                            return HttpResponse::error(422, "op_refused", "Choose a plain object on the active plate.");
+                        if (part.extruder_id() > int(filament_count(config)))
+                            return HttpResponse::error(422, "op_refused", "Add the missing filament before pasting.");
+                        // Keep size and orientation relative to the source instance, including mirrored parts.
+                        const auto from = src.instances.front()->get_transformation().get_matrix_no_offset();
+                        const auto to = dst.instances.front()->get_transformation().get_matrix_no_offset();
+                        auto* added = dst.add_volume(part);
+                        added->set_new_unique_id();
+                        added->set_transformation(to.inverse() * from * part.get_matrix());
+                        dst.invalidate_bounding_box();
+                        dst.ensure_on_bed();
+                    } else if (paste_objects(*clip.model, project->model, project->plates, plate.get<int>(), config, error) != OpResult::Changed)
                         return HttpResponse::error(422, "op_refused", error);
                 } catch (const std::exception&) {
                     project->restore(before);
@@ -1506,6 +1538,15 @@ void ProjectService::add_routes(HttpServer& server)
                 const auto& indices = std::get<DeleteObjects>(*op).objects;
                 if (indices.back() >= project->model.objects.size())
                     return HttpResponse::error(422, "op_refused", "Invalid object selection.");
+                int volume = -1;
+                if (body.contains("volume")) {
+                    const auto& v = body.at("volume");
+                    const auto& src = *project->model.objects[indices.front()];
+                    if (action != "copy" || indices.size() != 1 || src.instances.empty() || src.is_cut() ||
+                        !v.is_number_integer() || v < 0 || v >= src.volumes.size())
+                        return HttpResponse::error(422, "op_refused", "Choose one part to copy.");
+                    volume = v.get<int>();
+                }
                 auto copy = std::make_shared<Model>();
                 for (auto index : indices)
                     copy->add_object(*project->model.objects[index]);
@@ -1513,8 +1554,8 @@ void ProjectService::add_routes(HttpServer& server)
                     std::lock_guard guard(clips->mutex);
                     auto& entries = clips->entries;
                     entries.erase(std::remove_if(entries.begin(), entries.end(),
-                        [&](const auto& item) { return item.first == key; }), entries.end());
-                    entries.emplace_back(key, std::move(copy));
+                        [&](const auto& item) { return item.key == key; }), entries.end());
+                    entries.push_back({key, std::move(copy), volume});
                     if (entries.size() > 8) entries.pop_front();
                 }
                 if (action == "cut") {

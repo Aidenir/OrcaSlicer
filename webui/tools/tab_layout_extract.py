@@ -319,6 +319,17 @@ class Scope:
         self.returned = None
 
 
+def printer_options(function: str):
+    """Expand the ordered PublishablePrinterOption lists used by TabPrinter."""
+    source = strip_comments((ROOT / "src/libslic3r/PublishSettings.cpp").read_text(encoding="utf-8"))
+    match = re.search(rf"\b{re.escape(function)}\s*\(\s*\)\s*\{{\s*static const "
+                      r"std::vector<PublishablePrinterOption> options\s*=\s*\{([^;]+)\};", source)
+    entry = re.compile(r'\{\s*"([a-z0-9_]+)"\s*,\s*"([^"]+)"\s*\}\s*,?')
+    if not match or not entry.search(match[1]) or entry.sub("", match[1]).strip():
+        raise ExtractError(f"Cannot expand {function} in PublishSettings.cpp")
+    return entry.findall(match[1])
+
+
 class Interpreter:
     """Runs a tab's build functions over a model of the tab: the page list (m_pages) in order, and
     the pages, groups and lines the calls create. Both branches of every `if` are taken, so lines
@@ -500,11 +511,8 @@ class Interpreter:
             if m[2] not in self.range_vars:
                 return self.error(stmt, f"'{m[2]}' is not a range-for variable")
             if g := self.group(m[1], stmt):
-                entry = self.add_line(g, [])
-                del entry["options"]
-                entry["options_from"] = self.range_vars[m[2]]
-                if (index := self.index(m[3])) is not None:
-                    entry["index"] = index
+                for key, wiki in printer_options(self.range_vars[m[2]]):
+                    self.add_line(g, [self.option_ref(key, self.index(m[3]))], wiki)
         elif m := P_GET_OPTION.match(t):
             sc.options[m[1]] = self.option_ref(m[3], self.index(m[4]))
         elif m := P_OPTION_CTOR.match(t):

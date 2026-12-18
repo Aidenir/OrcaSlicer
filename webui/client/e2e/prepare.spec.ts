@@ -409,6 +409,29 @@ test.describe('prepare', () => {
     await page.screenshot({ path: 'test-results/custom-bed.png' });
   });
 
+  test('uses the active nozzle variant for second extruder retraction', async ({ page }) => {
+    await fakeServer(page);
+    const configs = fakeConfigs();
+    Object.assign(configs.printer, { variant_keys: ['retraction_length'], variant_indices: [0, 3] });
+    configs.printer.values.retraction_length = '0.8,0.7,0.6,1.3';
+    await fakeSettings(page, configs);
+    await page.goto('/');
+    await combo(page, 'Printer').hover();
+    await page.getByRole('button', { name: 'Click to edit preset' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Printer settings' });
+    await dialog.getByRole('tab', { name: 'Extruder 2' }).click();
+    const length = dialog.getByRole('textbox', { name: 'Length', exact: true });
+    await expect(length).toHaveValue('1.3');
+    const patch = page.waitForRequest((r) => r.method() === 'PATCH');
+    await length.fill('1.1');
+    await length.press('Enter');
+    expect((await patch).postDataJSON().changes[0]).toMatchObject({
+      key: 'retraction_length',
+      index: 3,
+      value: '1.1',
+    });
+  });
+
   test('edits bed dimensions, the second extruder and a G-code placeholder', async ({ page }) => {
     await fakeServer(page);
     await page.goto('/');

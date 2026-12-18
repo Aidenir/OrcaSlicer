@@ -10,6 +10,11 @@ desktop and follow it through upstream merges. Each option's type, label and lim
 python3 webui/tools/tab_layout_extract.py --schema build/webui/config-schema.json --output tab-layout.json
 ```
 
+The printer extruder page expands the Retraction and Z-Hop lists in
+`src/libslic3r/PublishSettings.cpp` into individual indexed options. For keys in
+`variant_keys`, the printer config maps the physical extruder to its setting index
+through `variant_indices`.
+
 The extractor reads the build functions statement by statement. Layout calls are followed; known
 behaviour (change handlers, validation callbacks) is skipped by the patterns in
 `webui/tools/tab_layout_overrides.json`. Any other statement, an undescribed custom widget, or (with
@@ -49,7 +54,6 @@ msgids; icons name SVGs in `resources/images`.
 | Field | Meaning |
 |---|---|
 | `options` | The settings on the line, left to right: `key`, and where the desktop gives one, `index` (an element of a vector setting: a number, or `"extruder"` for the extruder selected on the page). `hints` carries layout hints set for this line only (`full_width`, `is_code`, `multiline`, `height`, `width`). `gui_only` marks a stand-in that is not a setting (`extruders_count`, `imex_pre_slice_warnings`). |
-| `options_from` | Instead of `options`: the name of a libslic3r function in `src/libslic3r/PublishSettings.hpp` that lists the line's settings, one line each (`publishable_printer_retraction_options`). The server expands it. |
 | `label`, `tooltip` | A multi-option line's own label and tooltip. Without them, a line shows its single option's label. |
 | `label_option`, `tooltip_option` | The label or tooltip is the named option's own. |
 | `label_from` | `full_label`: the line is labelled with its option's `full_label`. |
