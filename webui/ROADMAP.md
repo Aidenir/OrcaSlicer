@@ -285,6 +285,7 @@ Saved printer controls require `--bambu-controls`. Sending an archive to storage
 | **M4-4** | ✅ Done | Vertical layer slider (with custom G-code markers: colour change, pause, custom) and horizontal move slider; adding a colour change re-slices as desktop does. |
 | **M4-5** | ✅ Done. Print actions use the configured queue. Multi-plate export packages separate sliced 3MFs in a ZIP. See M5 for Bambu. | Slice info panel: print time per mode, filament/cost, warnings; "export G-code / print plate / print all" actions. |
 | **M4-6** | ✅ Done | Also render the object meshes (shells) in preview, ghosted, like desktop. |
+| **M4-7** | 🟡 Partial. Touch-first devices use a 1.5× canvas cap without multisampling. Physical phone memory and frame times remain unverified. | Reduce Preview framebuffer cost while keeping all toolpaths and slider precision on rotation. |
 
 ### M5 — Bambu: print from the web (depends on M1-3, M0-10; parallel with M2–M4)
 

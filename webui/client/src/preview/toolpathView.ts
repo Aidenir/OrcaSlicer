@@ -71,17 +71,22 @@ export class ToolpathView {
   constructor(host: HTMLElement, module: VGCodeModule) {
     this.host = host;
     this.canvas = document.createElement('canvas');
-    // libvgcode creates the context, and finds the canvas by a selector.
+    // libvgcode finds the canvas by a selector.
     this.canvas.id = `toolpath-canvas-${++canvases}`;
     this.canvas.className = 'plate-canvas';
     host.appendChild(this.canvas);
+    // WebGL fixes multisampling on the first getContext call. On touch devices create
+    // the shared context before libvgcode requests its default antialiased one.
+    const touch = matchMedia('(pointer: coarse)').matches;
+    if (touch)
+      this.canvas.getContext('webgl2', { alpha: false, depth: true, stencil: true, antialias: false });
     this.viewer = new module.VGCodeViewer(`#${this.canvas.id}`);
     // The moves slider walks the top layer's moves, as the desktop's default ("seq_top_layer_only").
     if (!this.viewer.isTopLayerOnly()) this.viewer.toggleTopLayerOnly();
-    // The context libvgcode made: the same canvas gives the same context.
+    // Three and libvgcode draw into the same depth buffer.
     const context = this.canvas.getContext('webgl2')!;
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, context });
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(touch ? Math.min(window.devicePixelRatio, 1.5) : window.devicePixelRatio);
     this.scene.add(this.plates, new THREE.AmbientLight(0xffffff, Math.PI));
     this.markerScene.add(
       new THREE.AmbientLight(0xffffff, 1.2),

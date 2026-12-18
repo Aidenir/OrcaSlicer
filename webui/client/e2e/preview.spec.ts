@@ -869,3 +869,41 @@ test('inspects standalone G-code and selects a sliced 3MF plate without slicing'
   await expect(dialog.getByRole('alert')).toBeVisible();
   expect(sent).toHaveLength(3);
 });
+
+test.describe('Preview rendering on touch devices', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+
+  test('limits drawing resolution across rotation without dropping toolpaths', async ({ page }) => {
+    const server = await fakePreviewServer(page);
+    await page.route('**/api/v1/projects/1/project.3mf', (route) =>
+      route.fulfill({ body: Buffer.from(zipSync({ '3D/3dmodel.model': strToU8('<model/>') })) }),
+    );
+    await page.goto('/preview');
+    const host = await toolpathCanvas(page);
+    const canvas = host.locator('canvas.plate-canvas');
+    for (const [width, height] of [
+      [390, 844],
+      [844, 390],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(host).toHaveAttribute('data-vertices', '31367');
+      await expect
+        .poll(() =>
+          canvas.evaluate((el: HTMLCanvasElement) => {
+            const gl = el.getContext('webgl2')!;
+            return {
+              antialias: gl.getContextAttributes()?.antialias,
+              sized:
+                gl.drawingBufferWidth === Math.floor(el.clientWidth * 1.5) &&
+                gl.drawingBufferHeight === Math.floor(el.clientHeight * 1.5),
+              landscape: el.clientWidth > el.clientHeight,
+            };
+          }),
+        )
+        .toEqual({ antialias: false, sized: true, landscape: width > height });
+      expect(await colouredShare(page)).toBeGreaterThan(0.001);
+      await page.screenshot({ path: 'test-results/preview-touch-' + width + '.png' });
+    }
+    expect(server.state.toolpathRequests).toBe(1);
+  });
+});

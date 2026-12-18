@@ -771,6 +771,11 @@ Drag empty space to orbit. Pan and zoom with two fingers or use the four-arrow b
 to pan one-handed. **Reset view** fits the plates and looks down from a higher
 angle on narrow portrait screens. Prepare and Preview share the camera. Both draw the printable surface and grid above the vendor bed model.
 
+On devices with a touchscreen as the primary pointer, Preview draws the 3D canvas
+at up to 1.5 device pixels per CSS pixel and disables multisample antialiasing.
+This reduces graphics memory use on high-density screens. Fine edges may look
+less smooth. Layer data, G-code and the resolution of the controls stay unchanged.
+
 **Settings** opens on Process in Prepare. Switch to Filament or Printer and back
 without losing your process search. In Preview, Settings opens on Summary with
 slice warnings, estimates and material use. The layer height and first layer
