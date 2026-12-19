@@ -1,5 +1,5 @@
 // Only top-level app navigation gets a fallback. No API interception or stale assets.
-// `base` is where the client is served from: '/', or a sub-path such as '/api/ingress/orca/'.
+// `base` is where the client is served from: '/', or a sub-path such as '/sub/'.
 const base = new URL(self.registration.scope).pathname;
 self.addEventListener('fetch', (event) => {
   const request = event.request;

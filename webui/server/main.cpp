@@ -122,7 +122,7 @@ int main(int argc, char** argv)
         ("datadir", po::value<std::string>(), "User data directory: presets, projects, settings. Default: the per-user config directory's OrcaSlicer-web.")
         ("extensions-socket", po::value<std::string>()->default_value(""), "Private Unix socket of the isolated extension manager.")
         ("pages-socket", po::value<std::string>()->default_value(""), "Private Unix socket of a trusted Python Pages worker.")
-        ("allow-framing", "Let a page on the same origin show the web UI in a frame (X-Frame-Options SAMEORIGIN instead of DENY), for example a Home Assistant panel.")
+        ("allow-same-origin-framing", "Let a page on the same origin show the web UI in a frame (frame-ancestors 'self' and X-Frame-Options SAMEORIGIN instead of 'none' and DENY). Enable only if you trust every app on that origin.")
         ("bambu-controls", "Enable physical controls, camera and print submission for managed printers on a trusted network.")
         ("bambu-printers", "Allow trusted web clients to manage read-only Bambu LAN monitors and install the optional network plugin.")
         ("bambu-monitor", po::value<std::string>(), "Read-only LAN status from a private Bambu configuration file.")
@@ -160,7 +160,7 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
     http.threads  = args["http-threads"].as<int>();
-    http.allow_framing = args.count("allow-framing") > 0;
+    http.allow_same_origin_framing = args.count("allow-same-origin-framing") > 0;
     http.max_body = std::size_t(512) << 20; // a model or project upload
     http.on_error = [](const std::string& message) { BOOST_LOG_TRIVIAL(warning) << "http: " << message; };
 

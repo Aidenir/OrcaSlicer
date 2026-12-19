@@ -40,6 +40,7 @@ struct Reply
     std::string body;
     std::string cookie;
     std::string frame_options;
+    std::string csp;
 };
 
 // One request over a fresh connection to the server on 127.0.0.1.
@@ -73,7 +74,7 @@ inline Reply fetch(uint16_t port, http::verb method, const std::string& target, 
     stream.socket().shutdown(tcp::socket::shutdown_both, ec);
     return {res.result_int(), std::string(res[http::field::content_type]), std::string(res[http::field::allow]),
             std::string(res[http::field::content_length]), res.body(), std::string(res[http::field::set_cookie]),
-            std::string(res["X-Frame-Options"])};
+            std::string(res["X-Frame-Options"]), std::string(res["Content-Security-Policy"])};
 }
 
 // A WebSocket connection to the server, read synchronously with a deadline.

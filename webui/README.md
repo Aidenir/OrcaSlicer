@@ -115,7 +115,7 @@ Then open <http://127.0.0.1:8080>. Options (`orca-server --help`):
 | `--listen host:port` | `127.0.0.1:8080`. Listen on other addresses only on a network you trust. |
 | `--datadir dir` | `OrcaSlicer-web` in the per-user config directory (`~/.config` on Linux, `%APPDATA%` on Windows). It has the desktop's datadir layout, so it can also point at the desktop's datadir, but not while the desktop app is running. |
 | `--resources dir` | `resources` beside the binary's directory, else the source tree's. |
-| `--allow-framing` | Sends `X-Frame-Options: SAMEORIGIN` instead of `DENY`, so a page on the same origin (a Home Assistant panel, for example) can show the web UI in a frame. Off by default. |
+| `--allow-same-origin-framing` | Lets pages of the same origin show the web UI in a frame (`frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`, instead of `'none'` and `DENY`), for example behind a reverse proxy that serves several apps. Any page with the same scheme, host and port can frame it, including other add-ons served under other paths. Enable it only if you trust every app on that origin. Off by default. |
 | `--bambu-controls` | Enables `--bambu-printers` plus camera, device commands and print submission for saved printers. Off by default. |
 | `--bambu-printers` | Allow trusted users to save and remove read-only Bambu LAN monitors and install the optional network plugin. Off by default. |
 | `--bambu-monitor file` | Read-only LAN reports for one Bambu printer using MQTT over TLS. Disabled by default. |

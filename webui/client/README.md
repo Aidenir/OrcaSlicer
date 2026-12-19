@@ -42,6 +42,12 @@ npm run dev
 
 ## Look
 
+`e2e/framing.spec.ts` needs real servers and is skipped without them. Build the client for a sub-path
+(`ORCA_BASE=/sub/ npm run build`, or the image with `--build-arg ORCA_BASE=/sub/`), start two orca-servers
+on it, one with `--allow-same-origin-framing` and one without, and run
+`ORCA_FRAMING_URL=http://127.0.0.1:8081 ORCA_NOFRAMING_URL=http://127.0.0.1:8082 npx playwright test e2e/framing.spec.ts`.
+It checks that the browser blocks a same-origin parent by default, allows it with the option, and blocks a parent on another port either way.
+
 Colours, icons and fonts come from the desktop's sources, so the client follows the desktop when
 upstream changes them:
 
