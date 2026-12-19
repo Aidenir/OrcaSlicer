@@ -590,7 +590,9 @@ select the files again with **Reload All**. For **Replace all with 3D files**,
 choose one file per model part and check the proposed order before confirming. Each successful
 file replacement is a separate undo step.
 
-On supported 256 mm Bambu beds, Prepare and Preview display the selected bed type's
+Prepare and Preview use the selected Elegoo printer's plate model and texture.
+On 256 mm Centauri plates, **A** marks the textured side and **B** the smooth side.
+Custom bed assets take precedence. On supported 256 mm Bambu beds, both views display the selected bed type's
 desktop markings. Use plate settings to change the surface. **Export all sliced file**
 downloads a ZIP with a sliced 3MF for each plate. **Send** and **Send all** open
 upload-only review without starting a print.

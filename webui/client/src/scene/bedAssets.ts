@@ -51,13 +51,10 @@ export function decorateBed(
       : undefined;
   const center = box.getCenter(new THREE.Vector2());
   const size = box.getSize(new THREE.Vector2());
+  const standard256 = !custom.custom_model && !custom.custom_texture && size.x === 256 && size.y === 256;
+  const centauri = standard256 && key.startsWith('Elegoo/Elegoo Centauri');
   const art =
-    !custom.custom_texture &&
-    !custom.custom_model &&
-    key.startsWith('BBL/') &&
-    assets.bed_model === 'BBL/bbl-3dp-X1.stl' &&
-    size.x === 256 &&
-    size.y === 256
+    standard256 && key.startsWith('BBL/') && assets.bed_model === 'BBL/bbl-3dp-X1.stl'
       ? decals[bedType]
       : undefined;
   if (model) {
@@ -72,7 +69,7 @@ export function decorateBed(
         const offset = { ...bedSurfaceOffset, polygonOffsetUnits: bedSurfaceOffset.polygonOffsetUnits + 2 };
         const mesh = new THREE.Mesh(
           g,
-          art
+          art || centauri
             ? new THREE.MeshBasicMaterial({ color: surface, ...offset })
             : new THREE.MeshStandardMaterial({ color: 0x555859, roughness: 0.9, ...offset }),
         );
@@ -124,5 +121,11 @@ export function decorateBed(
       height,
     );
     decal(icons + 'bbl_bed_' + bottom + '_bottom' + suffix + '.svg', box.min.x + 148, box.min.y - 4, 148, 12);
-  } else if (image) decal(image, center.x, center.y, size.x, size.y);
+  } else if (image) {
+    decal(image, center.x, center.y, size.x, size.y);
+    if (centauri && (bedType === 'textured_plate' || bedType === 'hot_plate')) {
+      const side = bedType === 'textured_plate' ? 'A' : 'B';
+      decal(root + 'Elegoo/centauri-' + side + '.svg', center.x, center.y - 5, 256, 266);
+    }
+  }
 }

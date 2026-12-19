@@ -3356,6 +3356,50 @@ test('Elegoo signs in once and serves the same account to ordinary browsers', as
   }
 });
 
+test.describe('Elegoo beds', () => {
+  test.use({ deviceScaleFactor: 2, colorScheme: 'dark' });
+  for (const [name, asset, width, side] of [
+    ['Centauri Carbon 2', 'centuri_carbon', 256, 'A'],
+    ['Centauri Carbon', 'centuri_carbon', 256, 'B'],
+    ['Neptune 4', 'neptune4', 230, ''],
+  ] as const) {
+    test('loads the model and texture for ' + name, async ({ page }) => {
+      const model = { vendor: 'Elegoo', id: 'Elegoo ' + name, name: 'Elegoo ' + name, cover: false };
+      const server = await fakeServer(page, {
+        ...PRESETS,
+        printer: { ...PRESETS.printer, model, selected: model.name + ' 0.4 nozzle' },
+        bed: {
+          ...PRESETS.bed,
+          area: [
+            [0, 0],
+            [width, 0],
+            [width, width],
+            [0, width],
+          ],
+          height: 256,
+        },
+      });
+      Object.assign(server.project.plates[0]!, { bed_type: side === 'B' ? 'hot_plate' : 'textured_plate' });
+      const base = '**/beds/Elegoo/elegoo_' + asset + '_buildplate_';
+      const responses = Promise.all(
+        [
+          base + 'model.stl',
+          base + 'texture.svg',
+          ...(side ? ['**/beds/Elegoo/centauri-' + side + '.svg'] : []),
+        ].map((url) => page.waitForResponse(url)),
+      );
+      await page.goto(side === 'B' ? '/preview' : '/prepare');
+      for (const response of await responses) {
+        expect(response.ok()).toBe(true);
+        expect(await response.finished()).toBeNull();
+        if (response.url().endsWith('.svg')) expect(await response.text()).toMatch(/<svg[^>]+width="\d+"/);
+      }
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator('.plate-canvas').screenshot({ path: 'test-results/' + asset + side + '.png' });
+    });
+  }
+});
+
 test('Bambu plate stays uniform above the vendor mesh as the camera tilts', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await fakeServer(page, {
