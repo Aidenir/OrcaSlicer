@@ -52,6 +52,7 @@ COPY resources/handy_models resources/handy_models
 COPY resources/profiles resources/profiles
 COPY resources/fonts resources/fonts
 COPY src/slic3r/GUI src/slic3r/GUI
+COPY src/libslic3r/PublishSettings.cpp src/libslic3r/PublishSettings.cpp
 RUN cd webui/client && npm ci && npm run build
 
 # --- The image -------------------------------------------------------------------------------------
