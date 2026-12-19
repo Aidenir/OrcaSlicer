@@ -76,6 +76,7 @@ public:
         std::size_t                          max_body = 64u << 20;
         std::chrono::seconds                 timeout{30}; // to read a request, or to write a reply
         std::size_t                          max_queued = 1024; // per WebSocket connection
+        bool                                 allow_framing = false; // let a page on the same origin show this one in a frame, such as Home Assistant's ingress
         std::function<void(const std::string&)> on_error; // connection-level failures, for the log
     };
 

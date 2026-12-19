@@ -52,6 +52,10 @@ COPY resources/handy_models resources/handy_models
 COPY resources/profiles resources/profiles
 COPY resources/fonts resources/fonts
 COPY src/slic3r/GUI src/slic3r/GUI
+COPY src/libslic3r/PublishSettings.cpp src/libslic3r/PublishSettings.cpp
+# Pass --build-arg ORCA_BASE=/orca/ to serve the client from a sub-path.
+ARG ORCA_BASE=/
+ENV ORCA_BASE=$ORCA_BASE
 RUN cd webui/client && npm ci && npm run build
 
 # --- The image -------------------------------------------------------------------------------------
