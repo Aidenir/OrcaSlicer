@@ -409,7 +409,10 @@ BeastResponse HttpServer::Impl::handle(BeastRequest&& request) const
     res.set("X-Content-Type-Options", "nosniff");
     // The API's answers are live state; the client's files change with every build of it.
     res.set(http::field::cache_control, is_api ? "no-store" : "no-cache");
-    res.set("X-Frame-Options", "DENY");
+    // No page may frame the UI, unless the operator allows pages of the same origin. The CSP is the
+    // current way to say it; X-Frame-Options is kept for older browsers.
+    res.set("X-Frame-Options", options.allow_same_origin_framing ? "SAMEORIGIN" : "DENY");
+    res.set("Content-Security-Policy", options.allow_same_origin_framing ? "frame-ancestors 'self'" : "frame-ancestors 'none'");
     for (const auto& [name, value] : reply.headers)
         res.set(name, value);
     res.keep_alive(request.keep_alive());

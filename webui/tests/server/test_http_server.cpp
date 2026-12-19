@@ -41,7 +41,7 @@ struct RunningServer
     webui_test::TempDir         www;
     std::unique_ptr<HttpServer> server;
 
-    explicit RunningServer(std::size_t max_body = 1u << 20)
+    explicit RunningServer(std::size_t max_body = 1u << 20, bool allow_same_origin_framing = false)
     {
         www.write("index.html", "<!DOCTYPE html><title>t</title>");
         www.write("app.js", "console.log(1);");
@@ -50,6 +50,7 @@ struct RunningServer
         options.port        = 0;
         options.static_root = www.path;
         options.max_body    = max_body;
+        options.allow_same_origin_framing = allow_same_origin_framing;
         server              = std::make_unique<HttpServer>(options);
         server->route("GET", "/api/v1/ping", [](const HttpRequest& req) {
             return HttpResponse::json(200, nlohmann::json{{"pong", true}, {"query", req.query}}.dump());
@@ -86,6 +87,18 @@ TEST_CASE("A registered route answers with its handler's reply", "[HttpServer]")
     const auto json = nlohmann::json::parse(reply.body);
     CHECK(json["pong"] == true);
     CHECK(json["query"] == "x=1");
+}
+
+TEST_CASE("Pages refuse to be framed unless framing is allowed", "[HttpServer]")
+{
+    RunningServer closed;
+    CHECK(fetch(closed.port(), http::verb::get, "/").frame_options == "DENY");
+    CHECK(fetch(closed.port(), http::verb::get, "/").csp == "frame-ancestors 'none'");
+    CHECK(fetch(closed.port(), http::verb::get, "/api/v1/ping").frame_options == "DENY");
+    RunningServer open(1u << 20, true);
+    CHECK(fetch(open.port(), http::verb::get, "/").frame_options == "SAMEORIGIN");
+    CHECK(fetch(open.port(), http::verb::get, "/").csp == "frame-ancestors 'self'");
+    CHECK(fetch(open.port(), http::verb::get, "/api/v1/ping").frame_options == "SAMEORIGIN");
 }
 
 TEST_CASE("A handler receives the request body and content type", "[HttpServer]")

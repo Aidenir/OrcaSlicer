@@ -28,6 +28,6 @@ createRoot(document.getElementById('root')!).render(
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker
-    .register('/sw.js')
+    .register(`${import.meta.env.BASE_URL}sw.js`)
     .catch((error: unknown) => console.warn('Offline page unavailable', error));
 }

@@ -12,7 +12,7 @@ test('standalone start page has install icons and an offline retry without cachi
     const sizes = await Promise.all(
       data.icons.map(async (icon: { src: string }) => {
         const image = new Image();
-        image.src = icon.src;
+        image.src = new URL(icon.src, link.href).href;
         await image.decode();
         return [image.naturalWidth, image.naturalHeight];
       }),
@@ -20,7 +20,7 @@ test('standalone start page has install icons and an offline retry without cachi
     // Vite development deliberately leaves registration to this test.
     await navigator.serviceWorker.register('/sw.js');
     await navigator.serviceWorker.ready;
-    return { start: data.start_url, display: data.display, sizes };
+    return { start: new URL(data.start_url, link.href).pathname, display: data.display, sizes };
   });
   expect(manifest).toEqual({
     start: '/home',
