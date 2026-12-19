@@ -409,7 +409,7 @@ BeastResponse HttpServer::Impl::handle(BeastRequest&& request) const
     res.set("X-Content-Type-Options", "nosniff");
     // The API's answers are live state; the client's files change with every build of it.
     res.set(http::field::cache_control, is_api ? "no-store" : "no-cache");
-    res.set("X-Frame-Options", "DENY");
+    res.set("X-Frame-Options", options.allow_framing ? "SAMEORIGIN" : "DENY");
     for (const auto& [name, value] : reply.headers)
         res.set(name, value);
     res.keep_alive(request.keep_alive());
