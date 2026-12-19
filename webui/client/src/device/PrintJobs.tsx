@@ -261,6 +261,8 @@ export function PrintJobs({ device }: { device: Device }) {
   );
 }
 
+const noSkippedObjects: readonly number[] = [];
+
 export function SkipObjects({ device }: { device: Device }) {
   const { t } = useT();
   const { id, state } = device;
@@ -268,7 +270,7 @@ export function SkipObjects({ device }: { device: Device }) {
   const row = jobs.data?.find((r) => r.name === state.uploaded_name && r.status === 'running');
   const [open, setOpen] = useState(false);
   const [ids, setIds] = useState<number[]>([]);
-  const skipped = state.skipped_objects ?? [];
+  const skipped = state.skipped_objects ?? noSkippedObjects;
   const selection = ids.filter((i) => !skipped.includes(i));
   const canvas = useRef<HTMLCanvasElement>(null);
   const [map, setMap] = useState<ImageData>();

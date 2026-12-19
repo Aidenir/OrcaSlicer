@@ -2,12 +2,12 @@ import { BackgroundAlerts } from './BackgroundAlerts';
 import { PrinterInterfaces } from './PrinterInterfaces';
 import { PrintJobs, SkipObjects } from './PrintJobs';
 import { useWithCloud, isCloud } from './elegooLink';
-import { amsSlotLabel } from '../prepare/ams';
+import { amsSlotLabel, trayInk } from '../prepare/ams';
 import { FirmwareRefresh } from './BambuSettings';
 import { CentauriFiles } from './CentauriFiles';
 import { PrinterFiles } from './PrinterFiles';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, unwrap } from '../api/client';
 import type { operations } from '../api/schema.gen';
 import { useT } from '../i18n/store';
@@ -97,7 +97,15 @@ function PrinterAlerts({ device, showEmpty = false }: { device: Devices[number];
   );
 }
 
-function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => void }) {
+function Monitor({
+  device,
+  refresh,
+  children,
+}: {
+  device: Devices[number];
+  refresh: () => void;
+  children?: ReactNode;
+}) {
   const { t } = useT();
   const { state, revision, model_id: model, simulated } = device;
   const [missing, setMissing] = useState(false);
@@ -116,6 +124,7 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
     STOPPED: t('Stopped'),
   };
   const status = state.gcode_state ?? '';
+  const row = state.uploads?.find((item) => item.thumbnail && item.name === state.uploaded_name);
   const playing = status === 'RUNNING' || status === 'PREPARE';
   const actions: Action[] = playing
     ? ['pause', 'stop']
@@ -156,30 +165,10 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
           )}
         </section>
       )}
-      {state.wifi_dbm != null && (
-        <span>
-          {t('Wi-Fi')} · {state.wifi_dbm} dBm
-        </span>
-      )}
-      {state.speed_percent != null && (
-        <span>
-          {t('Speed')} · {state.speed_percent}%
-        </span>
-      )}
-      {state.stage != null && (
-        <span>
-          {t('Stage')} · {state.stage}
-        </span>
-      )}
-      {state.firmware && (
-        <span>
-          {t('Firmware')} · {state.firmware}
-        </span>
-      )}
       <section className="progress-panel">
-        {state.uploads
-          ?.filter((row) => row.thumbnail && row.name === state.uploaded_name)
-          .map((row) => (
+        {device.controls && <h2>{t('Printing progress')}</h2>}
+        <div className="device-overview">
+          {row && (
             <img
               key={row.slice}
               width={90}
@@ -199,10 +188,8 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
                 '/thumbnail'
               }
             />
-          ))}
-        {device.controls && <h2>{t('Printing progress')}</h2>}
-        <div className="device-overview">
-          {!missing && device.transport !== 'moonraker' && device.transport !== 'centauri' && (
+          )}
+          {!row && !missing && device.transport !== 'moonraker' && device.transport !== 'centauri' && (
             <img
               className="device-model"
               src={'/api/v1/bambu/models/' + encodeURIComponent(model) + '/image'}
@@ -210,7 +197,12 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
               onError={() => setMissing(true)}
             />
           )}
-          <div>
+          <div className="device-job">
+            {state.uploaded_name && (playing || status === 'PAUSE') && (
+              <strong className="job-name" title={state.uploaded_name}>
+                {state.uploaded_name}
+              </strong>
+            )}
             <div className="device-heading">
               <h2>
                 {state.connection && state.connection !== 'online'
@@ -246,8 +238,33 @@ function Monitor({ device, refresh }: { device: Devices[number]; refresh: () => 
             )}
             {control.error && <p role="alert">{control.error.message}</p>}
           </div>
+          {children}
         </div>
       </section>
+      {(state.wifi_dbm != null || state.speed_percent != null || state.stage != null || state.firmware) && (
+        <div className="device-readings">
+          {state.wifi_dbm != null && (
+            <span>
+              {t('Wi-Fi')} · {state.wifi_dbm} dBm
+            </span>
+          )}
+          {state.speed_percent != null && (
+            <span>
+              {t('Speed')} · {state.speed_percent}%
+            </span>
+          )}
+          {state.stage != null && (
+            <span>
+              {t('Stage')} · {state.stage}
+            </span>
+          )}
+          {state.firmware && (
+            <span>
+              {t('Firmware')} · {state.firmware}
+            </span>
+          )}
+        </div>
+      )}
       {device.controls &&
         ['direct', 'plugin'].includes(device.transport ?? '') &&
         state.connection === 'online' &&
@@ -347,10 +364,15 @@ function Filament({
                     {slot && state.active_tray === (unit >= 128 ? unit : slot.slot) && (
                       <small>{t('Active')}</small>
                     )}
-                    <span className="device-spool" style={{ backgroundColor: slot?.color }} />
+                    <span
+                      className="device-spool"
+                      style={{ backgroundColor: slot?.color, color: trayInk(slot?.color) }}
+                    >
+                      {device.controls && <strong>{slot?.type ?? '—'}</strong>}
+                    </span>
                     <div>
                       {amsSlotLabel(unit * 4 + offset)}
-                      <strong>{slot?.type ?? '—'}</strong>
+                      {!device.controls && <strong>{slot?.type ?? '—'}</strong>}
                     </div>
                     {slot?.remaining !== undefined && <span>{slot.remaining}%</span>}
                   </div>
@@ -514,7 +536,11 @@ export function DevicePage() {
                     <Filament device={device} selected={selected} select={select} />
                   )}
                 >
-                  <Monitor device={device} refresh={() => void devices.refetch()} />
+                  {(actions) => (
+                    <Monitor device={device} refresh={() => void devices.refetch()}>
+                      {actions}
+                    </Monitor>
+                  )}
                 </DeviceControls>
               ) : (
                 <Monitor key={device.id} device={device} refresh={() => void devices.refetch()} />

@@ -3702,6 +3702,11 @@ test('Bambu saved jobs, discovery, mapping and object skipping', async ({ page }
   );
   page.on('dialog', (d) => d.accept());
   await page.goto('/device');
+  const progress = page.locator('.progress-panel');
+  await expect(progress.getByText(device.state.uploaded_name)).toBeVisible();
+  await expect(progress.getByRole('button', { name: 'Pause' })).toBeEnabled();
+  await expect(progress.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
+  await expect(page.locator('.device-spool').first()).toHaveText('PLA');
   await page.getByRole('button', { name: 'Add printer' }).click();
   await page.getByRole('button', { name: '192.168.10.8' }).click();
   await expect(page.getByLabel('IP address', { exact: true })).toHaveValue('192.168.10.8');

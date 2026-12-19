@@ -1,6 +1,6 @@
 .managed .live-device {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(415px, 3fr);
+  grid-template-columns: minmax(0, 5fr) minmax(436px, 3fr);
   gap: 8px;
   grid-column: 1/-1;
   align-items: start;
@@ -24,8 +24,8 @@
   margin: 0;
   padding: 0 12px;
   min-height: 32px;
-  background: color-mix(in srgb, var(--orca-window-bg) 65%, var(--orca-panel-bg));
-  font-weight: 500;
+  background: var(--orca-panel-bg);
+  font-weight: 600;
   font-size: 13px;
 }
 .live-device .device-heading strong {
@@ -76,7 +76,7 @@
 .live-device .camera-frame[hidden] {
   display: none;
 }
-.managed .live-device .camera-preview:not(.bambu),
+.managed .live-device .camera-preview,
 .live-device .camera-empty {
   display: flex;
   flex-direction: column;
@@ -85,7 +85,9 @@
   gap: 8px;
 }
 .managed .live-device .camera-preview.bambu {
-  background: center/cover url('/app-icons/live-stream.png');
+  background:
+    linear-gradient(#0003, #0003),
+    center/cover url('/app-icons/live-stream.png');
 }
 .live-device .camera-bar button {
   display: flex;
@@ -99,16 +101,16 @@
   color: var(--orca-accent);
 }
 .live-device .device-overview {
-  padding: 18px 24px;
-  min-height: 120px;
+  padding: 16px;
+  flex-wrap: wrap;
 }
 .live-device .device-model {
   width: 17%;
-  height: 100px;
+  height: 80px;
 }
 .live-device .device-overview h2 {
   font-size: 14px;
-  color: var(--orca-accent);
+  color: var(--orca-text);
 }
 .live-device .device-overview progress {
   margin: 6px 0;
@@ -121,17 +123,17 @@
 }
 .control-grid {
   display: grid;
-  grid-template-columns: minmax(190px, 1fr) minmax(161px, 1fr);
-  margin: 12px;
-  border: 1px solid var(--orca-separator-strong);
+  grid-template-columns: minmax(220px, 1.2fr) minmax(158px, 1fr);
+  margin: 0 8px;
+  border-top: 1px solid var(--orca-separator);
   font-size: 12px;
 }
 .instrument-list {
-  padding: 10px;
+  padding: 10px 8px;
   display: grid;
-  gap: 10px;
+  gap: 8px;
   align-content: start;
-  border-right: 1px solid var(--orca-separator-strong);
+  border-right: 1px solid var(--orca-separator);
 }
 .instrument-list :is(form, label, .sensor),
 .control-row,
@@ -149,12 +151,12 @@
   min-width: 0;
   flex-wrap: wrap;
 }
-.instrument-list label span {
+.instrument-list .sensor-label {
   margin-right: auto;
 }
 .instrument-list input {
   box-sizing: border-box;
-  width: 48px;
+  width: 42px;
   padding: 3px;
   appearance: textfield;
 }
@@ -200,7 +202,7 @@
   padding: 10px 4px;
 }
 .jog {
-  width: min(96%, 180px);
+  width: min(96%, 150px);
   aspect-ratio: 1;
   position: relative;
   border-radius: 50%;
@@ -261,6 +263,7 @@
   flex-direction: column;
   text-align: center;
   padding: 8px 3px;
+  justify-content: flex-start;
   gap: 3px;
   overflow-wrap: anywhere;
 }
@@ -268,9 +271,17 @@
   margin: 0;
 }
 #printer-filament .device-spool {
-  width: 55%;
-  height: 12px;
-  border-radius: 3px;
+  width: min(80%, 68px);
+  min-height: 60px;
+  height: auto;
+  display: grid;
+  place-items: center;
+  padding: 5px 2px;
+  border: 1px solid var(--orca-input-border);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 4px #ffffff42,
+    inset 0 -4px #0002;
 }
 #printer-filament .device-trays strong {
   font-size: 13px;
@@ -278,8 +289,7 @@
 .printer-bar {
   display: flex;
   align-items: flex-start;
-  background: var(--orca-accent);
-  color: white;
+  border-bottom: 1px solid var(--orca-separator);
 }
 .device-page .printer-menu {
   flex: 1;
@@ -354,7 +364,8 @@
 }
 .device-nav button:hover,
 .device-nav button[aria-current] {
-  background: color-mix(in srgb, var(--orca-accent) 22%, transparent);
+  background: var(--orca-panel-bg);
+  box-shadow: inset 3px 0 var(--orca-accent);
 }
 .device-page aside .plugin-info {
   margin: 0;
@@ -368,6 +379,7 @@
 }
 @media (min-width: 801px) and (hover: hover) {
   .device-page {
+    background: color-mix(in srgb, var(--orca-window-bg) 82%, var(--orca-text));
     padding: 0;
   }
   .device-layout {
@@ -460,7 +472,8 @@
 }
 .bambu-settings details {
   padding: 10px 12px;
-  border-top: 1px solid var(--orca-border);
+  margin: 0;
+  border-top: 1px solid var(--orca-separator);
   overflow-wrap: anywhere;
 }
 .bambu-settings summary {
@@ -486,4 +499,115 @@
   width: 100%;
   text-align: left;
   table-layout: fixed;
+}
+.camera-preview.bambu .play-video {
+  margin-top: 24%;
+}
+[data-theme='dark'] .printer-menu img {
+  filter: brightness(0) invert(0.9);
+}
+.play-video {
+  display: grid;
+  place-items: center;
+  width: clamp(40px, 4vw, 62px);
+  aspect-ratio: 1;
+  background: #101015d9;
+  border-radius: 50%;
+  box-shadow: 0 2px 12px #0005;
+}
+.play-video::before {
+  content: '';
+  border-block: 11px solid transparent;
+  border-left: 17px solid white;
+  margin-left: 5px;
+}
+.camera-preview:hover .play-video {
+  background: var(--orca-accent);
+}
+.camera-bar {
+  border-top: 1px solid var(--orca-separator);
+}
+.device-readings,
+.live-device .job-speed,
+.job-buttons,
+.sensor-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sensor-target {
+  white-space: nowrap;
+  gap: 3px;
+}
+.device-readings,
+.live-device .job-speed {
+  background: var(--orca-window-bg);
+  padding: 8px 12px;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.device-readings {
+  color: var(--orca-text-soft);
+  font-size: 12px;
+  justify-content: space-between;
+}
+.device-overview .device-job {
+  flex: 1 1 210px;
+  min-width: 0;
+}
+.job-name {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.job-buttons {
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.live-device .job-buttons button {
+  padding-inline: 14px;
+}
+.live-device .job-buttons .stop-print {
+  border-color: var(--orca-error);
+}
+.live-device .job-buttons .stop-print:enabled:hover {
+  background: var(--orca-error);
+}
+.device-online::before {
+  display: inline-block;
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1aa552;
+  margin-right: 6px;
+}
+#printer-filament .device-trays > div:has(small) {
+  background: color-mix(in srgb, var(--orca-accent) 18%, var(--orca-panel-bg));
+  border-bottom: 3px solid var(--orca-accent);
+}
+#printer-filament .device-trays small {
+  order: 1;
+  font-weight: 600;
+}
+#printer-filament .device-trays strong {
+  margin: 0;
+}
+#printer-filament > .control-row {
+  font-size: 12px;
+}
+.live-device .device-heading + fieldset > small {
+  padding-bottom: 10px;
+  color: var(--orca-text-soft);
+}
+@media (max-width: 520px) {
+  .live-device .job-buttons {
+    width: 100%;
+  }
+  .job-buttons button {
+    flex: 1;
+  }
 }

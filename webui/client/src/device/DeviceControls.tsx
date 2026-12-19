@@ -89,12 +89,8 @@ function Camera({ id, bambu }: { id: string; bambu: boolean }) {
             setPlaying(true);
           }}
         >
-          {!bambu && (
-            <>
-              <Icon name="monitor_play" size={64} />
-              {t('View live video')}
-            </>
-          )}
+          <span className="play-video" aria-hidden="true" />
+          {!bambu && t('View live video')}
         </button>
       )}
       <div className="camera-bar">
@@ -124,7 +120,7 @@ export function DeviceControls({
 }: {
   device: Device;
   refresh: () => void;
-  children: ReactNode;
+  children: (actions: ReactNode) => ReactNode;
   filament: (selected: string, select: (slot: string) => void) => ReactNode;
 }) {
   const { t } = useT();
@@ -197,54 +193,58 @@ export function DeviceControls({
       <div id="printer-status">
         {controls.camera &&
           (isCloud(id) ? online && <CloudCamera id={id} /> : <Camera id={id} bambu={!cc && !moon} />)}
-        {children}
+        {children(
+          (running || paused) && (
+            <fieldset className="job-buttons" disabled={!online || busy}>
+              {paused ? (
+                <button
+                  disabled={state.local_resume_only}
+                  onClick={() => void send('resume', undefined, t('Resume the print on this printer?'))}
+                >
+                  {t('Resume')}
+                </button>
+              ) : (
+                <button onClick={() => void send('pause')}>{t('Pause')}</button>
+              )}
+              <button
+                className="stop-print"
+                onClick={() => void send('stop', undefined, t('Stop this print? It cannot be resumed.'))}
+              >
+                {t('Stop')}
+              </button>
+              {paused && state.local_resume_only && <span>{t('Resume on the printer screen.')}</span>}
+            </fieldset>
+          ),
+        )}
+        {running && (
+          <fieldset disabled={!online || busy} className="control-row job-speed">
+            <strong>{t('Speed')}</strong>
+            {(moon
+              ? ['50%', '100%', '125%', '150%']
+              : cc
+                ? [t('Silent'), t('Balanced'), t('Sport'), t('Ludicrous')]
+                : [t('Silent'), t('Standard'), t('Sport'), t('Ludicrous')]
+            ).map((label, index) => (
+              <button
+                key={index}
+                aria-pressed={!moon ? state.speed_mode === index : undefined}
+                onClick={() => void send('speed', index + 1)}
+              >
+                {label}
+              </button>
+            ))}
+          </fieldset>
+        )}
       </div>
       <div id="printer-controls">
         <section>
           <div className="device-heading">
             <strong>{t('Control')}</strong>
-            <span>{online ? t('Online') : t('Waiting for printer reports')}</span>
+            <span className={online ? 'device-online' : undefined}>
+              {online ? t('Online') : t('Waiting for printer reports')}
+            </span>
           </div>
           <fieldset disabled={busy || !online}>
-            {(running || paused) && (
-              <div className="control-row">
-                {paused ? (
-                  <button
-                    disabled={state.local_resume_only}
-                    onClick={() => void send('resume', undefined, t('Resume the print on this printer?'))}
-                  >
-                    {t('Resume')}
-                  </button>
-                ) : (
-                  <button onClick={() => void send('pause')}>{t('Pause')}</button>
-                )}
-                <button
-                  onClick={() => void send('stop', undefined, t('Stop this print? It cannot be resumed.'))}
-                >
-                  {t('Stop')}
-                </button>
-                {paused && state.local_resume_only && <span>{t('Resume on the printer screen.')}</span>}
-              </div>
-            )}
-            {running && (
-              <div className="control-row">
-                <strong>{t('Speed')}</strong>
-                {(moon
-                  ? ['50%', '100%', '125%', '150%']
-                  : cc
-                    ? [t('Silent'), t('Balanced'), t('Sport'), t('Ludicrous')]
-                    : [t('Silent'), t('Standard'), t('Sport'), t('Ludicrous')]
-                ).map((label, index) => (
-                  <button
-                    key={index}
-                    aria-pressed={!moon ? state.speed_mode === index : undefined}
-                    onClick={() => void send('speed', index + 1)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
             {!cc && (
               <div className="control-row">
                 <strong>
@@ -295,18 +295,21 @@ export function DeviceControls({
                     >
                       <label>
                         <Icon name={icon} size={19} />
-                        <span>{label}</span> {actual ?? '—'} /
-                        <input
-                          type="number"
-                          name="value"
-                          min={0}
-                          aria-label={label + ' (°C)'}
-                          max={controls[action]}
-                          step={1}
-                          placeholder={String(target ?? '—')}
-                          required
-                        />
-                        °C
+                        <span className="sensor-label">{label}</span>{' '}
+                        <span className="sensor-target">
+                          {actual ?? '—'} /
+                          <input
+                            type="number"
+                            name="value"
+                            min={0}
+                            aria-label={label + ' (°C)'}
+                            max={controls[action]}
+                            step={1}
+                            placeholder={String(target ?? '—')}
+                            required
+                          />
+                          °C
+                        </span>
                       </label>
                       <button>{t('Set')}</button>
                     </form>
@@ -446,46 +449,6 @@ export function DeviceControls({
               </label>
             </section>
           )}
-          {state.remote_dry &&
-            state.dryers?.map((d) => {
-              const configured =
-                !!d.material && d.hours >= 1 && d.hours <= 24 && d.temperature >= 35 && d.temperature <= 65;
-              return (
-                <div className="control-row" key={d.id}>
-                  <span>
-                    {d.id >= 128 ? 'AMS HT ' + (d.id - 127) : 'AMS ' + (d.id + 1)} ·{' '}
-                    {configured && (
-                      <>
-                        {d.material} · {d.temperature} °C ·{' '}
-                      </>
-                    )}
-                    {d.minutes > 0
-                      ? d.minutes + ' min'
-                      : configured
-                        ? d.hours + ' h'
-                        : t('Set drying material, temperature and duration on the printer.')}
-                  </span>
-                  <button
-                    disabled={!idle || busy || d.blocked || d.minutes !== 0 || !configured}
-                    onClick={() =>
-                      void send(
-                        'dry',
-                        d.id,
-                        t('Check that all spools are suitable for the displayed settings. Start drying?'),
-                      )
-                    }
-                  >
-                    {t('Start drying')}
-                  </button>
-                  <button
-                    disabled={!online || busy || d.minutes <= 0}
-                    onClick={() => void send('stop_drying', d.id, t('Stop drying this AMS?'))}
-                  >
-                    {t('Stop drying')}
-                  </button>
-                </div>
-              );
-            })}
           <fieldset disabled={!idle || busy}>
             {!!slots?.length && (
               <div className="control-row">
@@ -583,6 +546,46 @@ export function DeviceControls({
               </details>
             )}
           </fieldset>
+          {state.remote_dry &&
+            state.dryers?.map((d) => {
+              const configured =
+                !!d.material && d.hours >= 1 && d.hours <= 24 && d.temperature >= 35 && d.temperature <= 65;
+              return (
+                <div className="control-row" key={d.id}>
+                  <span>
+                    {d.id >= 128 ? 'AMS HT ' + (d.id - 127) : 'AMS ' + (d.id + 1)} ·{' '}
+                    {configured && (
+                      <>
+                        {d.material} · {d.temperature} °C ·{' '}
+                      </>
+                    )}
+                    {d.minutes > 0
+                      ? d.minutes + ' min'
+                      : configured
+                        ? d.hours + ' h'
+                        : t('Set drying material, temperature and duration on the printer.')}
+                  </span>
+                  <button
+                    disabled={!idle || busy || d.blocked || d.minutes !== 0 || !configured}
+                    onClick={() =>
+                      void send(
+                        'dry',
+                        d.id,
+                        t('Check that all spools are suitable for the displayed settings. Start drying?'),
+                      )
+                    }
+                  >
+                    {t('Start drying')}
+                  </button>
+                  <button
+                    disabled={!online || busy || d.minutes <= 0}
+                    onClick={() => void send('stop_drying', d.id, t('Stop drying this AMS?'))}
+                  >
+                    {t('Stop drying')}
+                  </button>
+                </div>
+              );
+            })}
           {!cc && !moon && <BambuSettings device={device} busy={busy} idle={idle} send={send} />}
         </div>
         {error && <p role="alert">{error}</p>}

@@ -183,7 +183,7 @@ Use `--bambu-controls` in place of `--bambu-printers` only on a trusted network.
 **Anyone who can reach the server can view cameras, move or heat a printer and start or stop jobs.**
 Leave the server in monitoring mode when you only need status and AMS checks.
 
-Open **Device** and select a printer. On desktop, printing progress is below the camera.
+Open **Device** and select a printer. Printing progress, the active file and pause, resume or stop controls sit below the camera. The highlighted AMS slot shows which material is feeding the printer.
 Temperature, fan, light, movement and AMS controls are on the right. Expand **Fan** to adjust
 individual fans. Available controls depend on the printer profile, reports and current job.
 Confirm the homing reminder once for all three axes. It resets when you switch printers,
