@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "Skrivaren måste rapportera alla tre RFID-inställningarna innan de kan ändras.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "Skrivaren vägrade LAN åtkomst. Kontrollera åtkomstkoden och firmware behörigheter, sedan starta om bildskärmen.",
     "The spool color is unknown.": "Spolens färg är okänd.",
+    "Theme": "Tema",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Dessa filer finns på servern. Välj plug-in när du lägger till en skrivare för att använda den.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Denna webbläsare håller upp till tre revideringar per projekt och totalt tio exemplar. Återställ öppnar ett nytt projekt med den aktuella skrivaren och förinställningarna.",
     "This printer is already saved.": "Den här skrivaren är redan sparad.",

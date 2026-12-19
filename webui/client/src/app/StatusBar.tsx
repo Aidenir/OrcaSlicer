@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { PasswordDialog } from './Access';
 import { DarkModeToggle } from './TopBar';
+import { palettes, useThemePreference } from './theme';
 import { useCompact } from './useCompact';
 import { useSaveState, useDrafts } from '../api/recovery';
 import { useCurrentProject } from '../api/projects';
@@ -140,11 +141,26 @@ export function StatusBar() {
 
 export function AppearancePreferences() {
   const { t } = useT();
+  const palette = useThemePreference((s) => s.palette);
   const languages = useI18n((state) => state.languages);
   const language = useI18n((state) => state.language);
   const setLanguage = useI18n((state) => state.setLanguage);
   return (
     <>
+      <div className="palette-options" role="radiogroup" aria-label={t('Theme')}>
+        {palettes.map((name) => (
+          <label key={name}>
+            <input
+              type="radio"
+              name="palette"
+              value={name}
+              checked={palette === name}
+              onChange={() => useThemePreference.setState({ palette: name })}
+            />
+            <span data-palette={name}>{name}</span>
+          </label>
+        ))}
+      </div>
       <label>
         {t('Language')}
         <select

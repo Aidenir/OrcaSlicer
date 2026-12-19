@@ -229,25 +229,25 @@ body {
   place-items: center;
   width: 26px;
   padding: 0;
-  background: #009688;
+  background: var(--action-color, #009688);
   border-radius: 14px 0 0 14px;
 }
 
 .split-button-main {
   min-width: 120px;
   padding: 0 18px 0 14px;
-  background: #009688;
+  background: var(--action-color, #009688);
   border-radius: 0 14px 14px 0;
 }
 
 .split-button-arrow:hover,
 .split-button-main:hover:not(:disabled) {
-  background: #26a69a;
+  background: var(--action-hover, #26a69a);
 }
 
 .split-button-arrow:active,
 .split-button-main:active:not(:disabled) {
-  background: #00897b;
+  background: var(--action-color, #00897b);
 }
 
 .split-button-main:disabled {
@@ -265,7 +265,7 @@ body {
   flex-direction: column;
   min-width: calc(100% - 28px);
   padding: 4px 0;
-  background: #00675b;
+  background: var(--action-color, #00675b);
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
 }
 
@@ -335,7 +335,7 @@ body {
   }
 }
 @media (min-width: 761px) and (max-width: 1080px) and (pointer: fine) {
-  .topbar-tab img {
+  .topbar-tab:not([data-tab='home']) img {
     display: none;
   }
 }
@@ -381,4 +381,10 @@ body {
 
 .failure-notice button:hover {
   text-decoration: underline;
+}
+.topbar-tab[data-tab='home'] {
+  flex: 0 0 50px;
+}
+.preferences-button img {
+  filter: brightness(0) invert(1);
 }

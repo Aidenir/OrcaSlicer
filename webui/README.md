@@ -541,7 +541,15 @@ are excluded. Large ranges can take time and memory to convert in the browser.
 
 ### Desktop menus and shortcuts
 
-**OrcaSlicer → Preferences** controls language, appearance and display units for
+The Home icon opens your projects. Open **Preferences** from the sliders in the
+top bar or the **OrcaSlicer** menu. Choose **Orca** (default teal), **Bamboo**
+(green) or **Elegoo** (blue) independently of dark mode. On phones, use the
+OrcaSlicer menu for theme, dark mode and language.
+
+The filament picker shows two columns on desktop. Select the numbered square
+to change colour, the preset name to switch material, or **•••** to edit the preset.
+
+**Preferences** controls language, appearance and display units for
 object positions and sizes in this browser. Project coordinates remain in millimetres.
 Reset clears remembered primitive sizes and CANVAS tray preset choices. Unsaved
 changes still require confirmation. Under **Keyboard shortcuts**, search by action

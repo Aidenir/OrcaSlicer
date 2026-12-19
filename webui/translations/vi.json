@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "Máy in cần phải báo cáo cả ba thiết lập RAID trước khi thay đổi chúng.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "Máy in từ chối truy cập LAN. Hãy kiểm tra mã truy cập và quyền phần mềm công ty, rồi khởi chạy lại màn hình.",
     "The spool color is unknown.": "Không biết màu ống dẫn.",
+    "Theme": "Chủ đề",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Những tập tin này nằm trên máy phục vụ. Hãy chọn bổ sung khi thêm máy in để dùng nó.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Trình duyệt này giữ cho ba bản sửa đổi trên mỗi dự án và tổng cộng mười bản. Phục hồi mở ra một dự án mới với các dự án hiện thời, với thiết lập sẵn.",
     "This printer is already saved.": "Máy in này đã được lưu.",

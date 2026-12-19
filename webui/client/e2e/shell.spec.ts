@@ -69,6 +69,29 @@ test.describe('shell', () => {
     await expect(page.getByRole('link', { name: 'Prepare' })).toHaveCount(0);
   });
 
+  test('keeps the palette independent of dark mode and labels the Home icon', async ({ page }) => {
+    await serverUp(page);
+    await page.goto('/');
+    const home = page.getByRole('link', { name: 'Home' });
+    await expect(home).toHaveText('');
+    await expect(home.locator('img')).toBeVisible();
+    await page.getByRole('button', { name: 'Preferences' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Preferences' });
+    await expect(dialog.getByRole('radio', { name: 'Orca' })).toBeChecked();
+    const tab = page.locator('.topbar-tab[aria-current]');
+    for (const [name, color] of [
+      ['Bamboo', 'rgb(26, 165, 82)'],
+      ['Elegoo', 'rgb(0, 89, 187)'],
+    ] as const) {
+      await dialog.getByRole('radio', { name }).check();
+      await expect(tab).toHaveCSS('background-color', color);
+    }
+    await dialog.getByRole('switch').click();
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(tab).toHaveCSS('background-color', 'rgb(0, 89, 187)');
+  });
+
   test('switches to the dark theme and remembers it', async ({ page }) => {
     await serverUp(page);
     await page.goto('/');

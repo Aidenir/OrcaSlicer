@@ -89,3 +89,19 @@
   --orca-panel-bg-end: #37363b;
   --orca-sidebar-bg: var(--orca-window-bg);
 }
+
+[data-palette='Bamboo'] {
+  --orca-accent: #1aa552;
+  --orca-accent-hover: #168442;
+}
+[data-palette='Elegoo'] {
+  --orca-accent: #0059bb;
+  --orca-accent-hover: #1673d4;
+}
+:root:is([data-palette='Bamboo'], [data-palette='Elegoo']) {
+  --action-color: var(--orca-accent);
+  --action-hover: var(--orca-accent-hover);
+  --orca-topbar-tab-selected: var(--orca-accent);
+  --orca-dropdown-checked-bg: color-mix(in srgb, var(--orca-accent) 32%, var(--orca-window-bg));
+  --orca-dropdown-focused-bg: color-mix(in srgb, var(--orca-accent) 15%, var(--orca-window-bg));
+}

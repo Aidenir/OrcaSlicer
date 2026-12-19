@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "Tiskárna musí před změnou nahlásit všechna tři nastavení RFID.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "Tiskárna odmítla přístup LAN. Zkontrolujte přístupový kód a oprávnění firmwaru a poté restartujte monitor.",
     "The spool color is unknown.": "Barva cívky není známa.",
+    "Theme": "Motiv",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Tyto soubory jsou na serveru. Vyberte plug- in při přidání tiskárny k použití.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Tento prohlížeč udržuje až tři revize na projekt a celkem deset kopií. Obnovení nového projektu s aktuální tiskárnou a přednastavením.",
     "This printer is already saved.": "Tato tiskárna je již uložena.",

@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "Принтер необхідно повідомити всі три налаштування RFID до їх зміни.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "Принтер відмовився від доступу до локальних мереж. Перевірте код доступу та дозволи прошивки, після чого перезавантажте монітор.",
     "The spool color is unknown.": "Колір басфору невідомий.",
+    "Theme": "Тема",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Ці файли на сервері. Виберіть плагін при додаванні принтера для його використання.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Цей браузер зберігає до трьох версій на проект та десять примірників. Відновлює новий проект з струмовим принтером та пресетами.",
     "This printer is already saved.": "Цей принтер вже збережений.",

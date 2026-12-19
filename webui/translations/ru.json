@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "Принтер должен сообщить обо всех трех настройках RFID, прежде чем они могут быть изменены.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "Принтер отказался от доступа к локальной сети. Проверьте код доступа и разрешения прошивки, а затем перезагрузите монитор.",
     "The spool color is unknown.": "Цвет катушки неизвестен.",
+    "Theme": "Тема",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Эти файлы находятся на сервере. Выберите плагин при добавлении принтера для его использования.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Этот браузер сохраняет до трех доработок на проект и десять копий в общей сложности. Восстановление открывает новый проект с текущим принтером и предустановками.",
     "This printer is already saved.": "Данный принтер уже сохранен.",

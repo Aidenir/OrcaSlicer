@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "Inprimagailuak hiru RFID ezarpenen berri eman behar du aldatu aurretik.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "Inprimagailuak ez zuen LAN sarbidetza ukatu. Egiaztatu sarbide-kodea eta firmware-baimenak, eta berrabiarazi monitorea.",
     "The spool color is unknown.": "Ilara-kolorea ezezaguna da.",
+    "Theme": "Gaia",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Fitxategi hauek zerbitzarian daude. Hautatu plugin-a inprimagailu bat gehitzeko.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Arakatzaileak hiru berrikuspen ditu proiektuko eta hamar kopia guztira. Leheneratuak proiektu berri bat irekitzen du uneko inprimagailuarekin eta aurrezarpenekin.",
     "This printer is already saved.": "Inprimagailua dagoeneko gorde da.",

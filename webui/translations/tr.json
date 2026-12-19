@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "Yazıcı, değiştirilebilmeden önce üç RFID ayarını rapor etmelidir.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "Yazıcı LAN erişimi reddetti. erişim kodunu ve firmware izinlerini kontrol edin, ardından monitörü yeniden başlatın.",
     "The spool color is unknown.": "Renkler bilinmeyen bir renktir.",
+    "Theme": "Tema",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Bu dosyalar sunucu üzerinde. kullanmak için bir yazıcı eklediğinizde eklentiyi seçin.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Bu tarayıcı proje başına üç revizyona ve toplam on kopyaya devam ediyor. geri yükleme mevcut yazıcı ve presets ile yeni bir proje açıyor.",
     "This printer is already saved.": "Bu yazıcı zaten kurtarıldı.",

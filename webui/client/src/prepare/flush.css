@@ -2,11 +2,17 @@
   margin-left: 0;
 }
 .filament-section .flush-button {
+  background: var(--orca-accent);
+  color: white;
+  border-radius: 12px;
   width: auto;
   height: auto;
   padding: 4px 8px;
   font-size: var(--orca-font-12);
   border-color: var(--orca-input-border);
+}
+.filament-section .flush-button:hover {
+  background: var(--orca-accent-hover);
 }
 dialog.flush-dialog[open] {
   height: auto;

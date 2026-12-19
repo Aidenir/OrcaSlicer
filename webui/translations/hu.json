@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "A nyomtatónak három RFID beállítást kell jelenteni, mielőtt módosíthatók.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "A nyomtató elutasította a LAN-hozzáférést. Ellenőrizze a hozzáférési kódot és a firmware engedélyeket, majd indítsa újra a monitorot.",
     "The spool color is unknown.": "A szőnyeg színe ismeretlen.",
+    "Theme": "Téma",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Ezeket a fájlokat a szerveren találjuk. Válassza ki a plug-int, amikor nyomtatót ad hozzá annak használatához.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Ez a böngésző tartja legfeljebb három felülvizsgálat projekt és tíz másolat összesen. helyreállítása megnyit egy új projekt a jelenlegi nyomtató és előzetes.",
     "This printer is already saved.": "A nyomtató már megmentett.",

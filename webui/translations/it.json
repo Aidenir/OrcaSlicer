@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "La stampante deve riportare tutte e tre le impostazioni RFID prima di poterle cambiare.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "La stampante ha rifiutato l'accesso alla rete LAN. Controllare il codice di accesso e le autorizzazioni del firmware, quindi riavviare il monitor.",
     "The spool color is unknown.": "Il colore della bobina è sconosciuto.",
+    "Theme": "Tema",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Questi file sono sul server. Selezionare il plug-in quando si aggiunge una stampante per utilizzarlo.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Questo browser mantiene fino a tre revisioni per progetto e dieci copie in totale. Ripristino apre un nuovo progetto con la stampante corrente e preset.",
     "This printer is already saved.": "Questa stampante è già salvata.",

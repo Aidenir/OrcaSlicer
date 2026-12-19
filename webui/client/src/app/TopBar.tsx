@@ -45,7 +45,7 @@ const TAB_ICONS: Record<TabId, IconName> = {
 };
 
 /** The logo opens the app's menu, which holds the language, as the desktop's main menu holds it. */
-function AppMenu() {
+function AppMenu({ openPreferences }: { openPreferences: () => void }) {
   const keys = useShortcuts();
   const { t } = useT();
   const project = useProject().data;
@@ -60,7 +60,6 @@ function AppMenu() {
   const [inspect, setInspect] = useState(false);
   const [migrate, setMigrate] = useState(false);
   const [mesh, setMesh] = useState(false);
-  const [preferences, setPreferences] = useState(false);
   const [pages, setPages] = useState<'plugins' | 'sync'>();
   const [password, setPassword] = useState(false);
   const [diagnostics, setDiagnostics] = useState(false);
@@ -119,7 +118,6 @@ function AppMenu() {
       {inspect && <InspectGcode close={() => setInspect(false)} />}
       {migrate && <FilamentMigration close={() => setMigrate(false)} />}
       {mesh && project && <MeshExport project={project} close={() => setMesh(false)} />}
-      {preferences && <Preferences close={() => setPreferences(false)} />}
       {pages && <PluginPages sync={pages === 'sync'} close={() => setPages(undefined)} />}
       {password && <PasswordDialog onClose={() => setPassword(false)} />}
       {diagnostics && <Diagnostics onClose={() => setDiagnostics(false)} />}
@@ -256,7 +254,7 @@ function AppMenu() {
             },
             {
               label: t('Preferences'),
-              onSelect: () => setPreferences(true),
+              onSelect: openPreferences,
             },
             { label: t('Plugin pages'), onSelect: () => setPages('plugins') },
             {
@@ -318,6 +316,7 @@ export function DarkModeToggle() {
 }
 
 export function TopBar() {
+  const [settings, setSettings] = useState(false);
   const { t } = useT();
   const current = useTab();
   const compact = useCompact();
@@ -348,7 +347,7 @@ export function TopBar() {
         </>
       )}
       <header className="topbar">
-        {!compact && <AppMenu />}
+        {!compact && <AppMenu openPreferences={() => setSettings(true)} />}
         {!compact && <UndoRedo />}
         <nav className="topbar-tabs">
           {TABS.map((tab) => (
@@ -358,11 +357,12 @@ export function TopBar() {
               className="topbar-tab"
               aria-label={label(tab)}
               data-tab={tab}
+              title={label(tab)}
               aria-current={tab === current ? 'page' : undefined}
               onClick={follow(tab)}
             >
               <Icon name={TAB_ICONS[tab]} size={20} />
-              <span>{label(tab)}</span>
+              {tab !== 'home' && <span>{label(tab)}</span>}
             </a>
           ))}
         </nav>
@@ -371,7 +371,20 @@ export function TopBar() {
         <div className="plate-actions">
           <SliceButtons />
         </div>
-        {!compact && <DarkModeToggle />}
+        {!compact && (
+          <>
+            <DarkModeToggle />
+            <button
+              className="topbar-icon-button preferences-button"
+              title={t('Preferences')}
+              aria-label={t('Preferences')}
+              onClick={() => setSettings(true)}
+            >
+              <Icon name="settings" size={18} />
+            </button>
+            {settings && <Preferences close={() => setSettings(false)} />}
+          </>
+        )}
       </div>
     </div>
   );

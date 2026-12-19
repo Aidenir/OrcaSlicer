@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "印表機必須報告所有三個 RFID 設定,然後才能更改.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "印表機拒絕 LAN 訪問。 請檢查訪問碼和韌體許可權, 然後重新啟動監視器 。",
     "The spool color is unknown.": "池地顏色不詳.",
+    "Theme": "主題",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "這些檔案都在伺服器上。 在新增印表機時選擇外掛 。",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "此瀏覽器每個工程最多有3個修改, 共10個副本。 恢復當前印表機和預設的開啟新工程 。",
     "This printer is already saved.": "此印表機已經儲存 。",

@@ -2027,3 +2027,57 @@ dialog.assignments {
   max-height: 25%;
   overflow: auto;
 }
+
+.filament-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+  gap: 5px 10px;
+  position: relative;
+}
+.filament-grid .preset-row {
+  min-width: 0;
+}
+.filament-grid .filament-swatch {
+  border-radius: 1px;
+  text-shadow: none;
+  font-size: 13px;
+}
+.filament-grid .preset-action {
+  width: 22px;
+  color: var(--orca-text-soft);
+}
+.filament-grid .preset-action span {
+  display: grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  font: 9px/1 sans-serif;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.filament-combo .preset-combo-box {
+  gap: 3px;
+  padding-right: 3px;
+  border-radius: 1px;
+  font-size: var(--orca-font-12);
+}
+.filament-combo .preset-combo-arrow {
+  order: -1;
+}
+/* Keep the list as wide as the sidebar and anchor it under the selected row. */
+.filament-grid .filament-combo {
+  position: static;
+}
+.filament-combo .preset-combo-list {
+  top: auto;
+  margin-top: 2px;
+}
+@media (pointer: coarse) {
+  .filament-grid {
+    grid-template-columns: 1fr;
+  }
+  .filament-grid :is(.filament-swatch, .preset-action) {
+    width: 38px;
+    height: 38px;
+  }
+}

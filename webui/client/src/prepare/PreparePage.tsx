@@ -25,6 +25,7 @@ import { RemoveFilament } from './RemoveFilament';
 import { FilamentAssignments } from './FilamentAssignments';
 import { PlateArea } from './PlateArea';
 import { PresetArchiveDialog } from './PresetArchiveDialog';
+import { trayInk } from './ams';
 import { PresetCombo } from './PresetCombo';
 import { PrinterCard } from './PrinterCard';
 import { PrinterDialog } from './PrinterDialog';
@@ -273,45 +274,50 @@ export function PreparePage({ preview = false }: { preview?: boolean }) {
               {resize.error.message}
             </p>
           )}
-          {state?.filament.selected.map((name, slot) => (
-            <div className="preset-row" key={slot}>
-              <button
-                type="button"
-                className="filament-swatch"
-                disabled={busy}
-                style={{ background: state.filament.colors[slot] }}
-                aria-label={t('Filament %d colour', slot + 1)}
-                onClick={() => setAssign(slot)}
-              >
-                {slot + 1}
-              </button>
-              <PresetCombo
-                label={`${t('Filament')} ${slot + 1}`}
-                className="filament-combo"
-                trays={() => copy.groups(state.filament, slot)}
-                actions={[{ label: t('Add/Remove filament'), onSelect: () => setCatalog(true) }]}
-                presets={state.filament.presets}
-                selected={name}
-                dirty={name === filament?.selected && state.filament.dirty}
-                disabled={busy}
-                byVendor
-                onSelect={(next) => select.selectPreset(next, slot)}
-              />
-              <button
-                type="button"
-                className="preset-action"
-                disabled={busy}
-                aria-label={t('Filament settings') + ' ' + (slot + 1)}
-                onClick={() => {
-                  if (slot !== (state.filament.editing ?? 0))
-                    select.selectPreset(name, slot, () => setFilamentSettings(true));
-                  else setFilamentSettings(true);
-                }}
-              >
-                <Icon name="edit" size={16} />
-              </button>
-            </div>
-          ))}
+          <div className="filament-grid">
+            {state?.filament.selected.map((name, slot) => (
+              <div className="preset-row" key={slot}>
+                <button
+                  type="button"
+                  className="filament-swatch"
+                  disabled={busy}
+                  style={{
+                    background: state.filament.colors[slot],
+                    color: trayInk(state.filament.colors[slot]),
+                  }}
+                  aria-label={t('Filament %d colour', slot + 1)}
+                  onClick={() => setAssign(slot)}
+                >
+                  {slot + 1}
+                </button>
+                <PresetCombo
+                  label={`${t('Filament')} ${slot + 1}`}
+                  className="filament-combo"
+                  trays={() => copy.groups(state.filament, slot)}
+                  actions={[{ label: t('Add/Remove filament'), onSelect: () => setCatalog(true) }]}
+                  presets={state.filament.presets}
+                  selected={name}
+                  dirty={name === filament?.selected && state.filament.dirty}
+                  disabled={busy}
+                  byVendor
+                  onSelect={(next) => select.selectPreset(next, slot)}
+                />
+                <button
+                  type="button"
+                  className="preset-action"
+                  disabled={busy}
+                  aria-label={t('Filament settings') + ' ' + (slot + 1)}
+                  onClick={() => {
+                    if (slot !== (state.filament.editing ?? 0))
+                      select.selectPreset(name, slot, () => setFilamentSettings(true));
+                    else setFilamentSettings(true);
+                  }}
+                >
+                  <span aria-hidden="true">•••</span>
+                </button>
+              </div>
+            ))}
+          </div>
         </section>
 
         {state && (

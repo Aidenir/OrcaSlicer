@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "La impressora ha d' informar de tots tres paràmetres RFID abans de poder canviar- se.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "La impressora ha refusat l' accés LAN. Comproveu els permisos del codi d' accés i del microprogramari, i reinicieu el monitor.",
     "The spool color is unknown.": "El color de la cua és desconegut.",
+    "Theme": "Tema",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Aquests fitxers estan al servidor. Seleccioneu el connector en el que s' afegirà una impressora per a usar- la.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Aquest navegador manté tres revisions per projecte i deu còpies en total. Restaurar Obre un nou projecte amb la impressora actual i els ambients.",
     "This printer is already saved.": "Aquesta impressora ja està desada.",

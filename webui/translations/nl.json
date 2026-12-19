@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "De printer moet alle drie de RFID-instellingen rapporteren voordat ze gewijzigd kunnen worden.",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "De printer weigerde toegang tot LAN. Controleer de toegangscode en firmwaremachtigingen en herstart de monitor.",
     "The spool color is unknown.": "De spoolkleur is onbekend.",
+    "Theme": "Thema",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "Deze bestanden staan op de server. Selecteer de plug-in bij het toevoegen van een printer om deze te gebruiken.",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "Deze browser houdt maximaal drie revisies per project en tien kopieën in totaal. Restore opent een nieuw project met de huidige printer en presets.",
     "This printer is already saved.": "Deze printer is al opgeslagen.",

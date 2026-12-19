@@ -19,52 +19,57 @@ export function Preferences({ close }: { close: () => void }) {
     <dialog ref={ref} onClose={close} className="printer-dialog preferences" aria-label={t('Preferences')}>
       <WindowTitle title={t('Preferences')} onClose={close} />
       <section>
-        <strong>
-          {t('Preferences')} · {window.location.host}
-        </strong>
-        <AppearancePreferences />
-        <label>
-          <input
-            type="checkbox"
-            checked={backgroundSlice}
-            onChange={(e) => usePreferences.setState({ backgroundSlice: e.target.checked })}
-          />
-          {t('Slice the active plate after 5 seconds without edits in Prepare')}
-        </label>
-        <label>
-          {t('Units')}
-          <select
-            value={imperial ? 'in' : 'mm'}
-            onChange={(e) => usePreferences.setState({ imperial: e.target.value === 'in' })}
-          >
-            <option value="mm">{t('Metric')} (mm)</option>
-            <option value="in">{t('Imperial')} (in)</option>
-          </select>
-        </label>
-        <label>
-          {t('Add primitive')} · {t('Filament')}
-          <button
-            className="dialog-button"
-            disabled={reset}
-            onClick={() => {
-              try {
-                for (const key of Object.keys(localStorage))
-                  if (key.startsWith('primitive_size.') || key.startsWith('canvas-tray-preset:'))
-                    localStorage.removeItem(key);
-                setReset(true);
-              } catch {
-                setBlocked(true);
-              }
-            }}
-          >
-            {t('Reset')}
-          </button>
-        </label>
+        <div className="preferences-group">
+          <h3>{t('Theme')}</h3>
+          <AppearancePreferences />
+        </div>
+        <div className="preferences-group">
+          <h3>
+            {t('General')} <small>{window.location.host}</small>
+          </h3>
+          <label>
+            {t('Slice the active plate after 5 seconds without edits in Prepare')}
+            <input
+              type="checkbox"
+              checked={backgroundSlice}
+              onChange={(e) => usePreferences.setState({ backgroundSlice: e.target.checked })}
+            />
+          </label>
+          <label>
+            {t('Units')}
+            <select
+              value={imperial ? 'in' : 'mm'}
+              onChange={(e) => usePreferences.setState({ imperial: e.target.value === 'in' })}
+            >
+              <option value="mm">{t('Metric')} (mm)</option>
+              <option value="in">{t('Imperial')} (in)</option>
+            </select>
+          </label>
+          <label>
+            {t('Add primitive')} · {t('Filament')}
+            <button
+              className="dialog-button"
+              disabled={reset}
+              onClick={() => {
+                try {
+                  for (const key of Object.keys(localStorage))
+                    if (key.startsWith('primitive_size.') || key.startsWith('canvas-tray-preset:'))
+                      localStorage.removeItem(key);
+                  setReset(true);
+                } catch {
+                  setBlocked(true);
+                }
+              }}
+            >
+              {t('Reset')}
+            </button>
+          </label>
+        </div>
         <p>
           {t('Project')} · {t('Plate type')} / {t('Printer')} / {t('Filament')} / {t('Process')}
         </p>
         {blocked && <p role="alert">{t('Error')}</p>}
-        <details>
+        <details className="preferences-group">
           <summary>{t('Keyboard shortcuts')}</summary>
           <label>
             <input

@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "プリンターは変更される前に3つのRFID設定をすべて報告しなければなりません。",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "プリンターは、LANアクセスを拒否しました。アクセスコードとファームウェアの許可を確認し、モニターを再起動します。",
     "The spool color is unknown.": "スプールカラーは不明です。",
+    "Theme": "テーマ",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "これらのファイルはサーバー上にあります。 プリンタを追加するときにプラグインを選択します。",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "これにより、プロジェクトごとに3つのリビジョンと10個のコピーがすべて保存されます。 再ストアは、現在のプリンタとプリセットで新しいプロジェクトを開きます。",
     "This printer is already saved.": "このプリンターは既に保存されています。",

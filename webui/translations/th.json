@@ -446,6 +446,7 @@
     "The printer must report all three RFID settings before they can be changed.": "เครื่องพิมพ์จะต้องรายงานการตั้งค่า RFID ทั้งสามก่อนที่จะสามารถเปลี่ยนได้",
     "The printer refused LAN access. Check the access code and firmware permissions, then restart the monitor.": "เครื่องพิมพ์ปฏิเสธการเข้าถึง LANC โปรดตรวจสอบรหัสผ่านและสิทธิ์ของเครื่องคอมพิวเตอร์ จากนั้นให้เริ่มการทํางานของจอใหม่",
     "The spool color is unknown.": "ไม่ทราบสีของสระ",
+    "Theme": "ธีม",
     "These files are on the server. Select the plug-in when adding a printer to use it.": "แฟ้มเหล่านี้อยู่บนเซิร์ฟเวอร์ เลือกปลั๊กอินเข้าไปเมื่อมีการเพิ่มเครื่องพิมพ์เพื่อใช้งาน",
     "This browser keeps up to three revisions per project and ten copies in total. Restore opens a new project with the current printer and presets.": "เบราว์เซอร์นี้ยังคงเก็บรุ่นของโครงการต่อๆ ไปได้ 3 รุ่น และรวมทั้งหมด 10 เล่ม การเรียกคืนจะเปิดโครงการใหม่ด้วยเครื่องพิมพ์และชุดสําเร็จรูปปัจจุบัน",
     "This printer is already saved.": "เครื่องพิมพ์นี้ถูกบันทึกแล้ว",

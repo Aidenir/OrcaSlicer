@@ -1,3 +1,4 @@
+import { trayInk } from './ams';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { groupPresets, type PresetSummary } from '../api/presets';
@@ -281,10 +282,4 @@ export function PresetCombo({
       )}
     </div>
   );
-}
-
-function trayInk(color?: string) {
-  if (!color) return;
-  const channel = (i: number) => parseInt(color.slice(i, i + 2), 16);
-  return 0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5) > 140 ? '#111' : '#fff';
 }

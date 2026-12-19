@@ -1004,6 +1004,16 @@ test('flushing volumes keep directions distinct and preview the multiplier', asy
   });
   await page.goto('/');
   const header = page.locator('.filament-section header');
+  await expect(combo(page, 'Filament 1')).toBeVisible();
+  const first = await combo(page, 'Filament 1').boundingBox();
+  const second = combo(page, 'Filament 2');
+  await expect(second).toBeVisible();
+  expect((await second.boundingBox())!.y).toBe(first!.y);
+  await second.click();
+  const list = page.getByRole('listbox', { name: 'Filament 2' });
+  await expect(list).toBeInViewport();
+  expect((await list.boundingBox())!.width).toBeGreaterThan(first!.width * 2);
+  await second.press('Escape');
   const flush = header.getByRole('button', { name: 'Flushing volumes' });
   await expect(flush).toBeVisible();
   await page.screenshot({ path: 'test-results/filament-header.png' });
