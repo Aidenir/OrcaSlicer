@@ -328,6 +328,50 @@ test('chooses what the slice and print buttons do from their menus', async ({ pa
   await expect(printing).toBeHidden();
 });
 
+test('Slice all skips empty plates and keeps going after a rejected plate', async ({ page }) => {
+  const server = await fakeServer(page);
+  for (const index of [1, 2, 3]) {
+    server.project.plates.push({ ...server.project.plates[0]!, index, offset: [300 * index, 0] });
+    const cube = object('cube.stl', 125 + 300 * index, 125, 3 * index);
+    cube.instances[0]!.plate = index;
+    server.project.objects.push(cube);
+  }
+  const requests: number[] = [];
+  const done = new Set<number>();
+  await page.route('**/api/v1/projects/1/plates/*/slice', (route) => {
+    const n = Number(route.request().url().split('/').at(-2));
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: done.has(n) ? { ...RESULT, plate: n - 1 } : { state: 'none' } });
+    requests.push(n);
+    return n === 3
+      ? route.fulfill({ status: 409, json: { message: 'Cannot start this slice.' } })
+      : route.fulfill({ status: 202, json: { job: String(n) } });
+  });
+  await page.goto('/');
+  await page.getByRole('group', { name: 'Slice plate' }).getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Slice all' }).click();
+  await page.getByRole('button', { name: 'Slice all', exact: true }).click();
+  await expect.poll(() => requests).toEqual([2, 3, 4]);
+  const last = { id: '4', info: { project: '1', plate: 3 } };
+  await server.emit({ seq: 1, type: 'job.started', data: job('running', 35, '', last) });
+  done.add(2);
+  await server.emit({
+    seq: 2,
+    type: 'job.finished',
+    data: job('done', 100, '', { id: '2', info: { project: '1', plate: 1 } }),
+  });
+  const selected = page.getByRole('button', { name: 'Plate 2', exact: true });
+  await expect(selected).toHaveAttribute('aria-current', 'true');
+  await expect(selected.getByTitle('Slice complete')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Slicing plate 4: 35%' })).toBeDisabled();
+  await expect(page.getByLabel('Plate 3', { exact: true })).toContainText('Review');
+  done.add(4);
+  await server.emit({ seq: 3, type: 'job.finished', data: job('done', 100, '', last) });
+  await expect(page.getByTitle('Slice complete')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Slice all', exact: true })).toBeEnabled();
+  expect(requests).toEqual([2, 3, 4]);
+});
+
 test('shows why a slice failed', async ({ page }) => {
   const server = await fakeServer(page);
   server.project.objects.push(object('cube.stl', 125, 125, 0));

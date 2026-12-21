@@ -8,11 +8,12 @@ import {
   useSlicePlate,
   useSliceResult,
 } from '../api/projects';
+import { useJobs } from '../api/jobs';
+import { format } from '../i18n/format';
 import { navigate } from '../app/routes';
 import { useT } from '../i18n/store';
 import { PrintDialog } from './PrintDialog';
 import { SplitButton } from './SplitButton';
-import { useSliceJob } from './slicing';
 
 type SliceMode = 'plate' | 'all';
 type PrintMode =
@@ -38,7 +39,16 @@ export function SliceButtons() {
   const project = useProject();
   const slice = useSlicePlate();
   const archive = useExportSlicedPlate();
-  const job = useSliceJob(id, plate);
+  // The selected plate can finish while the server is still working through Slice all.
+  const job = useJobs((state) => {
+    let active;
+    for (const candidate of Object.values(state.jobs)) {
+      const info = candidate.info as { project?: string };
+      if (candidate.kind !== 'slice' || candidate.state !== 'running' || info.project !== id) continue;
+      if (!active || candidate.percent > active.percent) active = candidate;
+    }
+    return active;
+  });
   const result = useSliceResult(id, plate).data;
   const [sliceMode, setSliceMode] = useRemembered<SliceMode>('orca.sliceMode', 'plate');
   const [review, setReview] = useState<{ plate: number | null; sendOnly: boolean }>();
@@ -48,7 +58,12 @@ export function SliceButtons() {
   const filled = (index: number) =>
     objects.some((o) => o.instances.some((i) => i.plate === index && i.printable));
   const plates = (project.data?.plates ?? []).map((p) => p.index).filter(filled);
-  const running = job?.state === 'running';
+  const running = job !== undefined;
+  const progress =
+    job &&
+    (plates.length > 1
+      ? format(t('Slicing plate %1%: %2%'), (job.info as { plate: number }).plate + 1, job.percent + '%')
+      : `${t('Slicing')} ${job.percent}%`);
   const sliced = result?.state === 'done' && !result.stale;
   // Paths beyond the plate keep the desktop from printing or exporting the plate.
   const printable = sliced && result.printable !== false;
@@ -58,7 +73,12 @@ export function SliceButtons() {
     // Plater::priv::on_action_slice_plate(): the desktop shows the Preview while it slices.
     navigate('preview');
     // The server slices one plate at a time; it queues the others.
-    for (const index of mode === 'all' ? plates : [plate]) await slice.mutateAsync({ id, plate: index });
+    const targets = mode === 'all' ? plates : [plate];
+    if (!targets.includes(plate) && targets.length) useCurrentProject.getState().setPlate(targets[0]!);
+    for (const index of targets) {
+      // useSlicePlate records each rejection for Review. Still submit the remaining plates.
+      await slice.mutateAsync({ id, plate: index }).catch(() => undefined);
+    }
   };
   const runPrint = (mode: PrintMode) => {
     if (id === undefined) return;
@@ -97,8 +117,8 @@ export function SliceButtons() {
         ]}
         mode={sliceMode}
         onMode={setSliceMode}
-        onRun={(mode) => void runSlice(mode).catch(() => undefined)}
-        label={running ? `${t('Slicing')} ${job.percent}%` : undefined}
+        onRun={(mode) => void runSlice(mode)}
+        label={progress}
         isDisabled={(mode) =>
           id === undefined ||
           running ||

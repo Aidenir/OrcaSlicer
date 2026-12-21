@@ -529,6 +529,15 @@ On phones the page requests a fixed scale and uses larger form text to avoid zoo
 focus. Pinch inside the 3D view to zoom the camera. Browser accessibility settings can
 override page zoom limits.
 
+### Slicing several plates
+
+Choose **Slice all** from the Slice menu, then press **Slice all** on the toolbar.
+On a phone, tap **Slice all** once in the action sheet. Each plate with printable
+objects gets its own slice. The toolbar follows the active job and a checkmark
+appears on each finished thumbnail. Choose **Review** on a failed plate to inspect
+the error. Select a thumbnail to see that plate’s toolpaths and **Summary**.
+You can switch the **View** dropdown to **Filament**, **Line Type** or another view.
+
 ### Geometry exports
 
 Choose **File → Export STL / DRC / 3MF** to download combined geometry, a ZIP

@@ -84,7 +84,12 @@ function PlateBadge({ id, plate, filled }: { id: string | undefined; plate: numb
         <span className="plate-badge-pill plate-badge-review">{t('Review')}</span>
       </>
     );
-  if (result?.state === 'done' && !result.stale) return null;
+  if (result?.state === 'done' && !result.stale)
+    return (
+      <span className="plate-badge-pill" title={t('Slice complete')}>
+        ✓
+      </span>
+    );
   return (
     <>
       <span className="plate-badge-dim" />
@@ -166,10 +171,8 @@ export function PreviewArea({
   const [view, setView] = useState<ToolpathView>();
   // Bumped when the viewer changes, so the legend reads it again.
   const [, setVersion] = useState(0);
-  // The default view type last applied: Filament for a print of several filaments, else Line Type,
-  // applied again only when that choice changes, so a view type picked by hand stays
-  // (GCodeViewer::apply_default_view_type).
-  const defaultView = useRef('');
+  // Keep manual view changes when loading more pages of the same slice.
+  const lastSlice = useRef<string | undefined>(undefined);
   const [sliders, setSliders] = useState<Sliders>();
   // The sliders as they were, for the next toolpaths to keep their place.
   const lastSliders = useRef<Sliders>(undefined);
@@ -288,24 +291,27 @@ export function PreviewArea({
     mutate({ id: id!, plate });
   }, [autoSlice, key, id, plate, mutate]);
 
-  const onView = useCallback((loaded: ToolpathView | undefined) => {
-    if (loaded?.hasToolpaths) {
-      const multi = loaded.viewer.getUsedExtrudersIds().length > 1;
-      if (defaultView.current !== String(multi)) {
-        defaultView.current = String(multi);
-        loaded.viewer.setViewType(multi ? ViewType.ColorPrint : ViewType.FeatureType);
-      }
-      // New toolpaths show the same layers when the print is as high, else all of them, up to the last
-      // move (Preview::update_layers_slider).
-      const zs = Array.from(loaded.viewer.getLayersZs());
-      const times = cumulativeTimes(loaded.viewer.getLayersEstimatedTimes());
-      const last = lastSliders.current;
-      const layers = keptRange(last?.layers, last?.zs ?? [], zs);
-      setSliders(applySliders(loaded, zs, times, layers, LAST_MOVE, false));
-    } else setSliders(undefined);
-    setView(loaded);
-    setVersion((v) => v + 1);
-  }, []);
+  const sliceKey = token ?? shellKey;
+  const onView = useCallback(
+    (loaded: ToolpathView | undefined) => {
+      if (loaded?.hasToolpaths) {
+        if (lastSlice.current !== sliceKey) {
+          lastSlice.current = sliceKey;
+          loaded.viewer.setViewType(ViewType.Summary);
+        }
+        // New toolpaths show the same layers when the print is as high, else all of them, up to the last
+        // move (Preview::update_layers_slider).
+        const zs = Array.from(loaded.viewer.getLayersZs());
+        const times = cumulativeTimes(loaded.viewer.getLayersEstimatedTimes());
+        const last = lastSliders.current;
+        const layers = keptRange(last?.layers, last?.zs ?? [], zs);
+        setSliders(applySliders(loaded, zs, times, layers, LAST_MOVE, false));
+      } else setSliders(undefined);
+      setView(loaded);
+      setVersion((v) => v + 1);
+    },
+    [sliceKey],
+  );
   const moveSliders = useCallback(
     (layers: LayerRange, move: number) => {
       if (view && sliders)

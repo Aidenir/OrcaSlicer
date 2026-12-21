@@ -43,6 +43,12 @@ test('slices a plate that has objects but no slice, as the desktop does on showi
   await server.finish();
   await expect(page.locator('.toolpath-view')).toHaveAttribute('data-vertices', '31367');
   await expect(thumb).not.toContainText('%');
+  const view = page.getByRole('combobox', { name: 'View' });
+  await expect(view).toHaveValue('0');
+  await view.selectOption({ label: 'Filament' });
+  Object.assign(server.state.result, { slice_id: 'next' });
+  await server.finish();
+  await expect(view).toHaveValue('0');
   expect(await colouredShare(page)).toBeGreaterThan(bare + 0.004);
   expect(server.state.sliceRequests).toBe(1);
 });
@@ -145,8 +151,9 @@ test('the legend lists the line types with their time and filament, and hides on
   await page.goto('/preview');
   await toolpathCanvas(page);
   const legend = page.locator('.preview-legend');
-  // One filament: Line Type, as the desktop's default.
-  await expect(legend.getByRole('combobox', { name: 'View' })).toHaveValue('1');
+  const view = legend.getByRole('combobox', { name: 'View' });
+  await expect(view).toHaveValue('0');
+  await view.selectOption({ label: 'Line Type' });
   await expect(legend.getByRole('columnheader', { name: 'Line Type' })).toBeVisible();
   const infill = legend.getByRole('row').filter({ hasText: 'Sparse infill' });
   await expect(infill).toContainText('1.21m');
