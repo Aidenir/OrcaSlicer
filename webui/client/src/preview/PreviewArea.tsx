@@ -4,7 +4,7 @@ import { UndoRedo } from '../app/UndoRedo';
 import { useCompact } from '../app/useCompact';
 import { CameraButtons } from '../scene/CameraButtons';
 import { useIsMutating } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   SLICE_PLATE,
@@ -219,8 +219,10 @@ export function PreviewArea({
   // Read once: a pointer change mid-session must not restart the download or drop the Full detail entry.
   const [{ maxBytes, overviewAbove }] = useState(devicePreviewLimits);
   const allowFull = total <= maxBytes;
-  const lightweight =
-    !allowFull || total > overviewAbove || (total > MAX_PREVIEW_BYTES && fullAttempt.interrupted(token));
+  // Asked once per slice, before this view starts its own attempt: the attempt's marker would otherwise
+  // read as a crash on the next render and flip the view to the overview and back.
+  const crashed = useMemo(() => fullAttempt.interrupted(token), [token]);
+  const lightweight = !allowFull || total > overviewAbove || (total > MAX_PREVIEW_BYTES && crashed);
   const initial = lightweight && pages?.length ? 'overview' : 'full';
   const section = token && choice?.token === token ? choice.section : initial;
   const full = section === 'full';
