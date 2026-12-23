@@ -1,8 +1,66 @@
 import { useEffect, useState } from 'react';
 import type { SliceResult } from './projects';
 
-// OVGC v1. The viewer also needs space for its decoded vertices and GPU buffers.
+// OVGC v1. The viewer also needs space for its decoded vertices and GPU buffers: about four times the
+// file in the browser, and WebAssembly memory ends at 4 GiB.
 export const MAX_PREVIEW_BYTES = 192 * 1024 * 1024;
+export const MID_PREVIEW_BYTES = 256 * 1024 * 1024;
+export const MAX_DESKTOP_PREVIEW_BYTES = 512 * 1024 * 1024;
+const OVERVIEW_ABOVE_BYTES = 12 * 1024 * 1024;
+
+/**
+ * How much of a slice this device loads at once. Phones and tablets (a finger is the primary pointer)
+ * and browsers that report under 4 GB of memory keep the cautious limits: an overview above 12 MiB
+ * and no full detail above 192 MiB. Other devices start in full detail: up to 512 MiB when the browser
+ * reports 8 GB (its largest value), up to 256 MiB when it reports less or nothing (Firefox, Safari).
+ * The window's size does not matter: a narrow panel on a desktop monitor has the same memory as a
+ * wide one.
+ */
+export function previewLimits(touch: boolean, memoryGB?: number) {
+  if (touch || (memoryGB !== undefined && memoryGB < 4))
+    return { maxBytes: MAX_PREVIEW_BYTES, overviewAbove: OVERVIEW_ABOVE_BYTES };
+  return {
+    maxBytes: memoryGB !== undefined && memoryGB >= 8 ? MAX_DESKTOP_PREVIEW_BYTES : MID_PREVIEW_BYTES,
+    overviewAbove: Infinity,
+  };
+}
+
+export function devicePreviewLimits() {
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  return previewLimits(matchMedia('(pointer: coarse)').matches, memory);
+}
+
+// A slice above the cautious limit that was being loaded in full detail when the tab died. The tab
+// cannot catch its own kill, so the next visit to that slice starts in the overview instead.
+const FULL_ATTEMPT_KEY = 'orca-full-detail-attempt';
+const storage = {
+  set: (token: string) => {
+    try {
+      sessionStorage.setItem(FULL_ATTEMPT_KEY, token);
+    } catch {
+      // Storage may be unavailable; the guard then does nothing.
+    }
+  },
+  get: () => {
+    try {
+      return sessionStorage.getItem(FULL_ATTEMPT_KEY);
+    } catch {
+      return null;
+    }
+  },
+  clear: () => {
+    try {
+      sessionStorage.removeItem(FULL_ATTEMPT_KEY);
+    } catch {
+      // See set.
+    }
+  },
+};
+export const fullAttempt = {
+  started: (token: string | undefined) => token && storage.set(token),
+  finished: () => storage.clear(),
+  interrupted: (token: string | undefined) => !!token && storage.get() === token,
+};
 const MAX_CHUNK_BYTES = 2 * 1024 * 1024;
 const VERTEX_BYTES = 76;
 
@@ -142,6 +200,7 @@ export function useToolpaths(
   result: SliceResult | undefined,
   section: PreviewSection = 'full',
   recover?: () => void,
+  limit = MAX_PREVIEW_BYTES,
 ): Progress | undefined {
   const token = result?.slice_id;
   const total = result?.toolpaths_size;
@@ -176,7 +235,7 @@ export function useToolpaths(
             ends,
             controller.signal,
             show,
-            MAX_PREVIEW_BYTES,
+            limit,
             !!size,
           )
         : downloadSection(
@@ -192,6 +251,6 @@ export function useToolpaths(
       if (/memory|allocation|array buffer/i.test(error)) recover?.();
     });
     return () => controller.abort();
-  }, [key, url, total, token, ends, section, size, recover]);
+  }, [key, url, total, token, ends, section, size, recover, limit]);
   return key ? (state?.key === key ? state : { percent: 0 }) : undefined;
 }

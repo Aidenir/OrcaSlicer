@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { downloadToolpaths, completeLayers } from './toolpathStream';
+import {
+  downloadToolpaths,
+  completeLayers,
+  previewLimits,
+  MAX_PREVIEW_BYTES,
+  MAX_DESKTOP_PREVIEW_BYTES,
+  MID_PREVIEW_BYTES,
+  fullAttempt,
+} from './toolpathStream';
 
 function fixture() {
   const bytes = new Uint8Array(40 + 76 * 6);
@@ -76,4 +84,34 @@ it('skips the download when the view is discarded in the same turn', async () =>
   controller.abort();
   await expect(task).rejects.toMatchObject({ name: 'AbortError' });
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('keeps the cautious preview limits on touch devices and small-memory browsers', () => {
+  const cautious = { maxBytes: MAX_PREVIEW_BYTES, overviewAbove: 12 * 1024 * 1024 };
+  expect(previewLimits(true, 8)).toEqual(cautious);
+  expect(previewLimits(false, 2)).toEqual(cautious);
+});
+it('opens large previews in full detail on other devices, whatever the window size', () => {
+  expect(previewLimits(false, 8)).toEqual({ maxBytes: MAX_DESKTOP_PREVIEW_BYTES, overviewAbove: Infinity });
+  expect(MAX_DESKTOP_PREVIEW_BYTES).toBeGreaterThan(402 * 1024 * 1024);
+});
+it('allows less when the browser reports 4 GB or does not report its memory', () => {
+  const middle = { maxBytes: MID_PREVIEW_BYTES, overviewAbove: Infinity };
+  expect(previewLimits(false, 4)).toEqual(middle);
+  expect(previewLimits(false, undefined)).toEqual(middle);
+});
+it('remembers a full-detail load that did not finish, for that slice only', () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
+  fullAttempt.finished();
+  expect(fullAttempt.interrupted('a')).toBe(false);
+  fullAttempt.started('a');
+  expect(fullAttempt.interrupted('a')).toBe(true);
+  expect(fullAttempt.interrupted('b')).toBe(false);
+  fullAttempt.finished();
+  expect(fullAttempt.interrupted('a')).toBe(false);
 });

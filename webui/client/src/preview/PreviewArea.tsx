@@ -15,7 +15,13 @@ import {
   useSlicePlate,
   useSliceResult,
 } from '../api/projects';
-import { MAX_PREVIEW_BYTES, useToolpaths, type PreviewSection } from '../api/toolpathStream';
+import {
+  MAX_PREVIEW_BYTES,
+  devicePreviewLimits,
+  fullAttempt,
+  useToolpaths,
+  type PreviewSection,
+} from '../api/toolpathStream';
 import { useT } from '../i18n/store';
 import { PlateList } from '../prepare/PlateList';
 import { useSliceJob } from '../prepare/slicing';
@@ -210,9 +216,11 @@ export function PreviewArea({
   const [choice, setChoice] = useState<{ token: string | undefined; section: PreviewSection }>();
   const [seek, setSeek] = useState<{ token: string; layer: number }>();
   const [retries, setRetries] = useState(0);
-  const allowFull = total <= MAX_PREVIEW_BYTES;
+  // Read once: a pointer change mid-session must not restart the download or drop the Full detail entry.
+  const [{ maxBytes, overviewAbove }] = useState(devicePreviewLimits);
+  const allowFull = total <= maxBytes;
   const lightweight =
-    !allowFull || ((compact || matchMedia('(pointer: coarse)').matches) && total > 12 * 1024 * 1024);
+    !allowFull || total > overviewAbove || (total > MAX_PREVIEW_BYTES && fullAttempt.interrupted(token));
   const initial = lightweight && pages?.length ? 'overview' : 'full';
   const section = token && choice?.token === token ? choice.section : initial;
   const full = section === 'full';
@@ -224,7 +232,15 @@ export function PreviewArea({
     setChoice({ token, section: 'overview' });
     setRetries((n) => n + 1);
   }, [pages, token, overview]);
-  const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined, section, recover);
+  const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined, section, recover, maxBytes);
+  const risky = full && !!token && total > MAX_PREVIEW_BYTES;
+  const loaded = !!toolpaths?.complete;
+  useEffect(() => {
+    if (!risky || loaded) return;
+    fullAttempt.started(token);
+    // Leaving the page or the section normally is not a crash.
+    return fullAttempt.finished;
+  }, [risky, loaded, token]);
   const shellObjects = shells && sliced && full ? project.data?.objects : undefined;
   useEffect(() => {
     view?.setShells(shellObjects ?? [], plate, colors, () => setShellError(shellKey));
