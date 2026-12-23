@@ -138,19 +138,24 @@ it('unpacks a chunk whose length is not a whole number of vertices', async () =>
   await unpackChunk(await pack(bytes), out);
   expect(out).toEqual(bytes);
 });
-it('asks for packed chunks, four at a time, and accepts packed and plain ones in any order', async () => {
+it('asks for packed chunks in growing spans and accepts packed and plain ones', async () => {
   const data = fixture();
-  const ends = [40 + 76, 40 + 76 * 3, data.length];
+  const ends = [40 + 76, 40 + 76 * 3, 40 + 76 * 4, data.length];
   const urls: string[] = [];
   vi.stubGlobal('fetch', async (url: string) => {
     urls.push(url);
-    const index = Number(/\/(\d)\?pack=1$/.exec(url)![1]);
-    const part = data.slice(ends[index - 1] ?? 0, ends[index]);
-    // The middle chunk arrives unpacked, as the server does when packing does not help.
-    return new Response(index === 1 ? part : await pack(part));
+    const [, first, count] = /\/(\d)\?pack=1(?:&count=(\d+))?$/.exec(url)!;
+    const last = Number(first) + Number(count ?? 1) - 1;
+    const part = data.slice(ends[Number(first) - 1] ?? 0, ends[last]);
+    // The first span arrives unpacked, as the server does when packing does not help.
+    return new Response(first === '0' ? part : await pack(part));
   });
   const show = vi.fn();
   await downloadToolpaths('/preview', data.length, 'abc', ends, new AbortController().signal, show);
-  expect(urls.sort()).toEqual(['/preview/abc/0?pack=1', '/preview/abc/1?pack=1', '/preview/abc/2?pack=1']);
+  expect(urls.sort()).toEqual([
+    '/preview/abc/0?pack=1',
+    '/preview/abc/1?pack=1&count=2',
+    '/preview/abc/3?pack=1',
+  ]);
   expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ complete: true, bytes: data }));
 });

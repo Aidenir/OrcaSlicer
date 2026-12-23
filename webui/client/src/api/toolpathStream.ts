@@ -116,9 +116,10 @@ async function readInto(url: string, target: Uint8Array, signal: AbortSignal) {
 }
 
 const PACK_VERTEX_BYTES = 76;
-// Chunks fetched at once. The first request of each costs a round trip (about a second through Home
-// Assistant and Cloudflare), so one at a time leaves the connection idle most of the time.
-const PARALLEL_CHUNKS = 4;
+// Spans requested at once, and chunks in the longest span. Behind a reverse proxy or
+// an ingress a request costs a fixed delay whatever its size, so the count of requests is what costs.
+const PARALLEL_SPANS = 4;
+const MAX_SPAN_CHUNKS = 16;
 
 // Undoes the server's `pack=1`: a zlib stream of the byte planes of the whole vertices, then the rest.
 export async function unpackChunk(body: Uint8Array, target: Uint8Array) {
@@ -189,25 +190,47 @@ export async function downloadToolpaths(
   let offset = 0,
     threshold = 0;
   let partial: Uint8Array | undefined;
-  // Chunks are fetched a few ahead and shown in order. A failure or an abort stops the rest.
+  // Chunks are asked for in spans, a few spans ahead, and shown in order. The first spans are short so the
+  // first picture comes quickly; later ones are long because each request costs a round trip. A failure or
+  // an abort stops the rest.
+  const spans: { first: number; count: number; begin: number; end: number }[] = [];
+  for (let i = 0; i < chunks.length;) {
+    let count = 1;
+    if (ends) {
+      const want = Math.min(MAX_SPAN_CHUNKS, 2 ** spans.length);
+      while (count < want && i + count < chunks.length && chunks[i + count]! <= limit) count++;
+    }
+    spans.push({ first: i, count, begin: chunks[i - 1] ?? 0, end: chunks[i + count - 1]! });
+    i += count;
+  }
   const inner = new AbortController();
   const stop = () => inner.abort();
   signal.addEventListener('abort', stop);
   const jobs = new Map<number, Promise<void>>();
   const fetchAhead = (from: number) => {
-    for (let i = from; i < Math.min(chunks.length, from + PARALLEL_CHUNKS); i++) {
-      const end = chunks[i]!;
-      if (jobs.has(i) || end > limit) continue;
-      const part = buffer.subarray(chunks[i - 1] ?? 0, end);
+    for (let i = from; i < Math.min(spans.length, from + PARALLEL_SPANS); i++) {
+      const span = spans[i]!;
+      if (jobs.has(i) || span.end > limit) continue;
+      const part = buffer.subarray(span.begin, span.end);
       const job = ends
-        ? readPacked(url + '/' + encodeURIComponent(token!) + '/' + i + '?pack=1', part, inner.signal)
+        ? readPacked(
+            url +
+              '/' +
+              encodeURIComponent(token!) +
+              '/' +
+              span.first +
+              '?pack=1' +
+              (span.count > 1 ? '&count=' + span.count : ''),
+            part,
+            inner.signal,
+          )
         : readInto(url, part, inner.signal);
       job.catch(() => undefined);
       jobs.set(i, job);
     }
   };
   try {
-    for (const [index, end] of chunks.entries()) {
+    for (const [index, { end }] of spans.entries()) {
       signal.throwIfAborted();
       if (end > limit) {
         const bytes = completeLayers(buffer.subarray(0, offset), total);

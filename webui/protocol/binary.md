@@ -85,6 +85,8 @@ ingress inflates it, so the whole preview would cross the network unpacked). Whe
 is a zlib stream and the `X-Orca-Pack: shuffle76-zlib` header is set, with no `Content-Encoding`.
 Inflated, it holds the byte planes of the whole 76-byte vertices (byte 0 of every vertex, then byte 1,
 and so on) followed by the remaining bytes. A body as long as the chunk is the chunk itself.
+`?pack=1&count=N` (2 to 16) sends chunks `i` to `i+N-1` as one such body, because every request through a
+proxy costs a round trip. The client asks for 1, 2, 4, 8 and then 16 chunks at a time.
 
 The sampled overview has `preview_overview_size` bytes and one synthetic layer.
 A page has `size` bytes including `preview_header_size` bytes of metadata. Its
