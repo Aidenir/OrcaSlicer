@@ -238,8 +238,12 @@ export function PreviewArea({
   useEffect(() => {
     if (!risky || loaded) return;
     fullAttempt.started(token);
-    // Leaving the page or the section normally is not a crash.
-    return fullAttempt.finished;
+    // Leaving or reloading the page, or leaving the section, is not a crash: only a killed tab skips these.
+    addEventListener('pagehide', fullAttempt.finished);
+    return () => {
+      removeEventListener('pagehide', fullAttempt.finished);
+      fullAttempt.finished();
+    };
   }, [risky, loaded, token]);
   const shellObjects = shells && sliced && full ? project.data?.objects : undefined;
   useEffect(() => {
