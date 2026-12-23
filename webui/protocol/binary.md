@@ -80,6 +80,12 @@ The section is `overview` or a zero-based page index. Each response is a standal
 OVGC stream. Both section and chunk routes support `?deflate=1` for HTTP deflate
 compression when smaller. Sizes and offsets always refer to decoded bytes.
 
+A chunk also supports `?pack=1`, for paths where a proxy undoes HTTP compression (Home Assistant's
+ingress inflates it, so the whole preview would cross the network unpacked). When smaller, the body
+is a zlib stream and the `X-Orca-Pack: shuffle76-zlib` header is set, with no `Content-Encoding`.
+Inflated, it holds the byte planes of the whole 76-byte vertices (byte 0 of every vertex, then byte 1,
+and so on) followed by the remaining bytes. A body as long as the chunk is the chunk itself.
+
 The sampled overview has `preview_overview_size` bytes and one synthetic layer.
 A page has `size` bytes including `preview_header_size` bytes of metadata. Its
 `first` and `last` are inclusive zero-based layer IDs. The page starts at vertex

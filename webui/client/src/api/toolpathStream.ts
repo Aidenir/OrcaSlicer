@@ -115,6 +115,43 @@ async function readInto(url: string, target: Uint8Array, signal: AbortSignal) {
   }
 }
 
+const PACK_VERTEX_BYTES = 76;
+// Chunks fetched at once. The first request of each costs a round trip (about a second through Home
+// Assistant and Cloudflare), so one at a time leaves the connection idle most of the time.
+const PARALLEL_CHUNKS = 4;
+
+// Undoes the server's `pack=1`: a zlib stream of the byte planes of the whole vertices, then the rest.
+export async function unpackChunk(body: Uint8Array, target: Uint8Array) {
+  const planes = new Uint8Array(
+    await new Response(
+      new Blob([body as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate')),
+    ).arrayBuffer(),
+  );
+  if (planes.length !== target.length) throw new Error('Corrupt toolpath chunk.');
+  const rows = Math.floor(target.length / PACK_VERTEX_BYTES);
+  for (let c = 0; c < PACK_VERTEX_BYTES; c++) {
+    const plane = c * rows;
+    for (let r = 0, at = c; r < rows; r++, at += PACK_VERTEX_BYTES) target[at] = planes[plane + r]!;
+  }
+  target.set(planes.subarray(rows * PACK_VERTEX_BYTES), rows * PACK_VERTEX_BYTES);
+}
+
+async function readPacked(url: string, target: Uint8Array, signal: AbortSignal) {
+  const response = await fetch(url, { signal });
+  if (!response.ok)
+    throw new Error(
+      response.status === 409
+        ? 'Slice replaced while loading the preview.'
+        : 'Cannot download toolpaths (HTTP ' + response.status + ').',
+    );
+  const body = new Uint8Array(await response.arrayBuffer());
+  // A body as long as the chunk is the chunk itself: the server did not pack it (it was not smaller, or
+  // it is an older server that ignores the query). Anything longer is wrong, anything shorter is packed.
+  if (body.length === target.length) target.set(body);
+  else if (body.length > target.length) throw new Error('Oversized toolpath chunk.');
+  else await unpackChunk(body, target).catch(() => Promise.reject(new Error('Incomplete toolpath chunk.')));
+}
+
 type Progress = {
   bytes?: Uint8Array;
   percent: number;
@@ -131,7 +168,6 @@ export async function downloadToolpaths(
   signal: AbortSignal,
   show: (progress: Progress) => void,
   limit = MAX_PREVIEW_BYTES,
-  compress = false,
 ) {
   if (!Number.isSafeInteger(total) || total < 32) throw new Error('Invalid toolpath size.');
   const chunks = ends ?? [total];
@@ -153,31 +189,54 @@ export async function downloadToolpaths(
   let offset = 0,
     threshold = 0;
   let partial: Uint8Array | undefined;
-  for (const [index, end] of chunks.entries()) {
-    signal.throwIfAborted();
-    if (end > limit) {
-      const bytes = completeLayers(buffer.subarray(0, offset), total);
-      if (!bytes) throw new Error('No complete layer fits the preview memory limit.');
-      show({ bytes, percent: Math.floor((100 * offset) / total), limited: true });
-      return;
+  // Chunks are fetched a few ahead and shown in order. A failure or an abort stops the rest.
+  const inner = new AbortController();
+  const stop = () => inner.abort();
+  signal.addEventListener('abort', stop);
+  const jobs = new Map<number, Promise<void>>();
+  const fetchAhead = (from: number) => {
+    for (let i = from; i < Math.min(chunks.length, from + PARALLEL_CHUNKS); i++) {
+      const end = chunks[i]!;
+      if (jobs.has(i) || end > limit) continue;
+      const part = buffer.subarray(chunks[i - 1] ?? 0, end);
+      const job = ends
+        ? readPacked(url + '/' + encodeURIComponent(token!) + '/' + i + '?pack=1', part, inner.signal)
+        : readInto(url, part, inner.signal);
+      job.catch(() => undefined);
+      jobs.set(i, job);
     }
-    const part = ends
-      ? url + '/' + encodeURIComponent(token!) + '/' + index + (compress ? '?deflate=1' : '')
-      : url;
-    await readInto(part, buffer.subarray(offset, end), signal);
-    signal.throwIfAborted();
-    offset = end;
-    if (!index) layout(buffer.subarray(0, end), total);
-    if (end === total) {
-      show({ bytes: buffer, percent: 100, complete: true });
-      return;
+  };
+  try {
+    for (const [index, end] of chunks.entries()) {
+      signal.throwIfAborted();
+      if (end > limit) {
+        const bytes = completeLayers(buffer.subarray(0, offset), total);
+        if (!bytes) throw new Error('No complete layer fits the preview memory limit.');
+        show({ bytes, percent: Math.floor((100 * offset) / total), limited: true });
+        return;
+      }
+      fetchAhead(index);
+      await jobs.get(index);
+      jobs.delete(index);
+      signal.throwIfAborted();
+      offset = end;
+      if (!index) layout(buffer.subarray(0, end), total);
+      if (end === total) {
+        show({ bytes: buffer, percent: 100, complete: true });
+        return;
+      }
+      // Only reload libvgcode at geometric intervals, never once per network packet.
+      if (end >= threshold && end <= 32 * 1024 * 1024) {
+        partial = completeLayers(buffer.subarray(0, end), total) ?? partial;
+        threshold = end * 2;
+      }
+      show({ bytes: partial, percent: Math.floor((100 * end) / total) });
     }
-    // Only reload libvgcode at geometric intervals, never once per network packet.
-    if (end >= threshold && end <= 32 * 1024 * 1024) {
-      partial = completeLayers(buffer.subarray(0, end), total) ?? partial;
-      threshold = end * 2;
-    }
-    show({ bytes: partial, percent: Math.floor((100 * end) / total) });
+  } catch (error) {
+    stop();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', stop);
   }
 }
 
@@ -228,16 +287,7 @@ export function useToolpaths(
     };
     const task =
       section === 'full'
-        ? downloadToolpaths(
-            url + 'toolpaths',
-            total ?? 0,
-            token,
-            ends,
-            controller.signal,
-            show,
-            limit,
-            !!size,
-          )
+        ? downloadToolpaths(url + 'toolpaths', total ?? 0, token, ends, controller.signal, show, limit)
         : downloadSection(
             url + 'preview/' + encodeURIComponent(token!) + '/' + section + '?deflate=1',
             size ?? 0,

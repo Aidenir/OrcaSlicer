@@ -548,8 +548,8 @@ test('renders complete layers while the final preview block is still in flight',
   const wait = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/toolpaths/abc/0', (route) => route.fulfill({ body: CUBE_TOOLPATHS.subarray(0, end) }));
-  await page.route('**/toolpaths/abc/1', async (route) => {
+  await page.route('**/toolpaths/abc/0*', (route) => route.fulfill({ body: CUBE_TOOLPATHS.subarray(0, end) }));
+  await page.route('**/toolpaths/abc/1*', async (route) => {
     await wait;
     await route.fulfill({ body: CUBE_TOOLPATHS.subarray(end) });
   });

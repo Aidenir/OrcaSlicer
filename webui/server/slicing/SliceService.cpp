@@ -12,6 +12,7 @@
 #include "project/ProjectService.hpp"
 #include "ToolpathExport.hpp"
 #include "ToolpathFormat.hpp"
+#include "PreviewPack.hpp"
 #include <boost/filesystem/directory.hpp>
 #include <miniz/miniz.h>
 #include <openssl/evp.h>
@@ -1004,12 +1005,18 @@ std::string SliceService::queue_print(const std::string& project, const json& pl
     });
 }
 
-static HttpResponse read_preview(const SliceService::Result& result, uint64_t start, uint64_t end, bool compress = false)
+static HttpResponse read_preview(const SliceService::Result& result, uint64_t start, uint64_t end, bool compress = false, bool pack = false)
 {
     boost::nowide::ifstream in(result.toolpath_path, std::ios::binary);
     std::string bytes(end - start, '\0');
     if (!in.seekg(start).read(bytes.data(), bytes.size()))
         return HttpResponse::error(500, "io_error", "Cannot read the preview.");
+    if (pack && pack_preview(bytes)) {
+        // Not a Content-Encoding: a proxy such as Home Assistant's ingress would inflate it again.
+        HttpResponse response{200, "application/octet-stream", std::move(bytes), {{"Cache-Control", "no-store"}}};
+        response.headers.emplace_back("X-Orca-Pack", "shuffle76-zlib");
+        return response;
+    }
     return preview_response(std::move(bytes), compress);
 }
 
@@ -1254,7 +1261,7 @@ void SliceService::add_routes(HttpServer& server)
                      const size_t i = std::stoul(text);
                      if (i >= result->chunk_ends.size())
                          return HttpResponse::error(404, "not_found", "No such preview chunk.");
-                     return read_preview(*result, i ? result->chunk_ends[i - 1] : 0, result->chunk_ends[i], req.query == "deflate=1");
+                     return read_preview(*result, i ? result->chunk_ends[i - 1] : 0, result->chunk_ends[i], req.query == "deflate=1", req.query == "pack=1");
                  }));
 
     server.route("GET", "/api/v1/projects/{id}/plates/{plate}/toolpaths", plate_route([this](const std::string& project, int plate) {

@@ -2417,6 +2417,7 @@ paths:
       - { name: slice, in: path, required: true, schema: { type: string } }
       - { name: chunk, in: path, required: true, schema: { type: integer, minimum: 0 } }
       - { name: deflate, in: query, schema: { type: integer, enum: [1] } }
+      - { name: pack, in: query, schema: { type: integer, enum: [1] } }
     get:
       operationId: getToolpathChunk
       summary: One zero-based byte chunk from the identified slice.

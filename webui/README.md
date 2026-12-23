@@ -830,7 +830,9 @@ The numbers on the slider refer to the whole print. A very dense layer can
 span several ranges. The overview skips segments, so use a range to inspect
 walls and gaps. **Full detail** loads the entire preview for layer-code editing,
 the legend and OBJ export. It is available for previews up to 192 MiB on those devices and up to
-256 or 512 MiB on others. It needs about four times the download in browser memory. If the viewer runs out of
+256 or 512 MiB on others. Each chunk of the download is packed on the server (about 7 times smaller), so it crosses the
+network at about a seventh of its size, even behind a proxy that undoes HTTP compression. It needs about four times the
+unpacked size in browser memory. If the viewer runs out of
 memory or loses its graphics context in detail mode it retries in Overview.
 Printing and G-code downloads always use the complete slice.
 

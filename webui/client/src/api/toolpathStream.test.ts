@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   downloadToolpaths,
+  unpackChunk,
   completeLayers,
   previewLimits,
   MAX_PREVIEW_BYTES,
@@ -114,4 +115,42 @@ it('remembers a full-detail load that did not finish, for that slice only', () =
   expect(fullAttempt.interrupted('b')).toBe(false);
   fullAttempt.finished();
   expect(fullAttempt.interrupted('a')).toBe(false);
+});
+
+// What the server's pack_preview does: the byte planes of the whole 76-byte vertices, then the rest, as zlib.
+async function pack(bytes: Uint8Array) {
+  const rows = Math.floor(bytes.length / 76);
+  const planes = new Uint8Array(bytes.length);
+  for (let c = 0; c < 76; c++) for (let r = 0; r < rows; r++) planes[c * rows + r] = bytes[r * 76 + c]!;
+  planes.set(bytes.subarray(rows * 76), rows * 76);
+  const zipped = new Blob([planes]).stream().pipeThrough(new CompressionStream('deflate'));
+  return new Uint8Array(await new Response(zipped).arrayBuffer());
+}
+function sample(length: number) {
+  const bytes = new Uint8Array(length);
+  for (let i = 0; i < length; i++) bytes[i] = (i * 7 + (i % 76) * 13) & 0xff;
+  return bytes;
+}
+
+it('unpacks a chunk whose length is not a whole number of vertices', async () => {
+  const bytes = sample(76 * 50 + 31);
+  const out = new Uint8Array(bytes.length);
+  await unpackChunk(await pack(bytes), out);
+  expect(out).toEqual(bytes);
+});
+it('asks for packed chunks, four at a time, and accepts packed and plain ones in any order', async () => {
+  const data = fixture();
+  const ends = [40 + 76, 40 + 76 * 3, data.length];
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    urls.push(url);
+    const index = Number(/\/(\d)\?pack=1$/.exec(url)![1]);
+    const part = data.slice(ends[index - 1] ?? 0, ends[index]);
+    // The middle chunk arrives unpacked, as the server does when packing does not help.
+    return new Response(index === 1 ? part : await pack(part));
+  });
+  const show = vi.fn();
+  await downloadToolpaths('/preview', data.length, 'abc', ends, new AbortController().signal, show);
+  expect(urls.sort()).toEqual(['/preview/abc/0?pack=1', '/preview/abc/1?pack=1', '/preview/abc/2?pack=1']);
+  expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ complete: true, bytes: data }));
 });
