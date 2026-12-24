@@ -114,7 +114,11 @@ it('remembers a full-detail load that did not finish, for that slice only', () =
   expect(fullAttempt.interrupted('a')).toBe(true);
   expect(fullAttempt.interrupted('b')).toBe(false);
   fullAttempt.finished();
-  expect(fullAttempt.interrupted('a')).toBe(false);
+  expect(fullAttempt.interrupted('a')).toBe(false); // A failure the page caught outlives the end of the attempt.
+  fullAttempt.failed('a');
+  fullAttempt.finished();
+  expect(fullAttempt.interrupted('a')).toBe(true);
+  expect(fullAttempt.interrupted('b')).toBe(false);
 });
 
 // What the server's pack_preview does: the byte planes of the whole 76-byte vertices, then the rest, as zlib.

@@ -229,6 +229,7 @@ export function PreviewArea({
   const overview = section === 'overview';
   const recover = useCallback(() => {
     if (!pages?.length || overview) return;
+    fullAttempt.failed(token);
     setSeek(undefined);
     resetVGCode();
     setChoice({ token, section: 'overview' });

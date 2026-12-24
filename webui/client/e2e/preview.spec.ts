@@ -1007,6 +1007,27 @@ test.describe('Large previews on a desktop browser in a narrow panel', () => {
     await expect(detail.locator('option[value=full]')).toHaveCount(1);
   });
 
+  test('open a slice in the overview after a full-detail load was cut short', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'deviceMemory', { value: 8 });
+      sessionStorage.setItem('orca-full-detail-attempt', 'big');
+    });
+    const server = await fakePreviewServer(page);
+    Object.assign(server.state.result, {
+      slice_id: 'big',
+      toolpaths_size: 300 * 1024 * 1024,
+      preview_overview_size: CUBE_TOOLPATHS.length,
+      preview_pages: [{ first: 0, last: 99, begin: 0, size: CUBE_TOOLPATHS.length }],
+    });
+    await page.route('**/plates/1/preview/big/*', (route) =>
+      route.fulfill({ body: CUBE_TOOLPATHS, contentType: 'application/octet-stream' }),
+    );
+    await page.goto('/preview');
+    const detail = page.getByRole('combobox', { name: 'Preview detail' });
+    await expect(detail).toHaveValue('overview');
+    await expect(detail.locator('option[value=full]')).toHaveCount(1);
+  });
+
   test('keep the overview above the 512 MiB limit', async ({ page }) => {
     await page.addInitScript(() => Object.defineProperty(navigator, 'deviceMemory', { value: 8 }));
     const server = await fakePreviewServer(page);

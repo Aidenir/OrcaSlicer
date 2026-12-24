@@ -30,36 +30,40 @@ export function devicePreviewLimits() {
   return previewLimits(matchMedia('(pointer: coarse)').matches, memory);
 }
 
-// A slice above the cautious limit that was being loaded in full detail when the tab died. The tab
-// cannot catch its own kill, so the next visit to that slice starts in the overview instead.
+// A slice above the cautious limit that was being loaded in full detail when the tab died, or whose full
+// detail the viewer could not hold. The tab cannot catch its own kill, so the next visit to that slice
+// starts in the overview instead. Leaving the page ends an attempt but does not clear a failure.
 const FULL_ATTEMPT_KEY = 'orca-full-detail-attempt';
+const FULL_FAILED_KEY = 'orca-full-detail-failed';
 const storage = {
-  set: (token: string) => {
+  set: (key: string, token: string) => {
     try {
-      sessionStorage.setItem(FULL_ATTEMPT_KEY, token);
+      sessionStorage.setItem(key, token);
     } catch {
       // Storage may be unavailable; the guard then does nothing.
     }
   },
-  get: () => {
+  get: (key: string) => {
     try {
-      return sessionStorage.getItem(FULL_ATTEMPT_KEY);
+      return sessionStorage.getItem(key);
     } catch {
       return null;
     }
   },
-  clear: () => {
+  clear: (key: string) => {
     try {
-      sessionStorage.removeItem(FULL_ATTEMPT_KEY);
+      sessionStorage.removeItem(key);
     } catch {
       // See set.
     }
   },
 };
 export const fullAttempt = {
-  started: (token: string | undefined) => token && storage.set(token),
-  finished: () => storage.clear(),
-  interrupted: (token: string | undefined) => !!token && storage.get() === token,
+  started: (token: string | undefined) => token && storage.set(FULL_ATTEMPT_KEY, token),
+  finished: () => storage.clear(FULL_ATTEMPT_KEY),
+  failed: (token: string | undefined) => token && storage.set(FULL_FAILED_KEY, token),
+  interrupted: (token: string | undefined) =>
+    !!token && (storage.get(FULL_ATTEMPT_KEY) === token || storage.get(FULL_FAILED_KEY) === token),
 };
 const MAX_CHUNK_BYTES = 2 * 1024 * 1024;
 const VERTEX_BYTES = 76;
@@ -146,8 +150,9 @@ async function readPacked(url: string, target: Uint8Array, signal: AbortSignal) 
         : 'Cannot download toolpaths (HTTP ' + response.status + ').',
     );
   const body = new Uint8Array(await response.arrayBuffer());
-  // A body as long as the chunk is the chunk itself: the server did not pack it (it was not smaller, or
-  // it is an older server that ignores the query). Anything longer is wrong, anything shorter is packed.
+  // A body as long as the chunk is the chunk itself: the server did not pack it (it was not smaller).
+  // Anything longer is wrong, anything shorter is packed. The client is served by the same server, so one
+  // that ignores `pack` or `count` is not expected.
   if (body.length === target.length) target.set(body);
   else if (body.length > target.length) throw new Error('Oversized toolpath chunk.');
   else await unpackChunk(body, target).catch(() => Promise.reject(new Error('Incomplete toolpath chunk.')));
