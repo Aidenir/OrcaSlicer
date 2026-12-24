@@ -3,13 +3,16 @@
 #include "events/JobRegistry.hpp"
 
 #include <algorithm>
+#include <boost/log/trivial.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <curl/curl.h>
 #include <fstream>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <openssl/evp.h>
+#include <chrono>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 namespace Slic3r { namespace Web {
@@ -27,13 +30,26 @@ size_t receive(char* data, size_t size, size_t count, void* dest)
 
 // Only the fixed printer endpoints are allowed. Never put the token, URL or
 // printer response in a job error, even if the device returns an HTML page.
-json request(const std::string& url, const std::vector<std::string>& headers, const char* data = nullptr, size_t size = 0)
+// The printer answers 429 when upload chunks arrive too fast; wait and send the same chunk again.
+// The printer only accepts the chunks of one upload over a single connection (a new connection
+// per chunk gets 429, then checksum error 9004), so uploads pass the same `shared` handle to every chunk.
+using Handle = std::unique_ptr<CURL, decltype(&curl_easy_cleanup)>;
+
+Handle make_handle()
 {
     static const auto init = curl_global_init(CURL_GLOBAL_DEFAULT);
-    std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> handle(curl_easy_init(), curl_easy_cleanup);
+    Handle handle(curl_easy_init(), curl_easy_cleanup);
     if (init != CURLE_OK || !handle)
         throw std::runtime_error("HTTP unavailable.");
-    auto* curl = handle.get();
+    return handle;
+}
+
+json request(const std::string& url, const std::vector<std::string>& headers, const char* data = nullptr, size_t size = 0, JobContext* ctx = nullptr, CURL* shared = nullptr)
+{
+    Handle own(nullptr, curl_easy_cleanup);
+    if (!shared)
+        own = make_handle();
+    auto* curl = shared ? shared : own.get();
     std::string response;
     curl_slist* raw = nullptr;
     for (const auto& field : headers)
@@ -52,14 +68,34 @@ json request(const std::string& url, const std::vector<std::string>& headers, co
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(size));
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, data);
     }
-    const auto rc = curl_easy_perform(curl);
+    CURLcode rc = CURLE_OK;
     long status = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
-    if (rc != CURLE_OK || status < 200 || status >= 300)
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        response.clear();
+        rc = curl_easy_perform(curl);
+        status = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        if (rc != CURLE_OK || status != 429)
+            break;
+        for (int i = 0; i < 6; ++i) {
+            if (ctx)
+                ctx->throw_if_cancelled();
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        }
+    }
+    if (rc == CURLE_OK && status == 429)
+        throw std::runtime_error("The Centauri printer is limiting uploads. Try again in a minute.");
+    if (rc != CURLE_OK || status < 200 || status >= 300) {
+        BOOST_LOG_TRIVIAL(warning) << "Centauri request failed: curl " << int(rc) << ", http " << status;
         throw std::runtime_error("Cannot reach the Centauri printer. Check LAN mode and access code.");
+    }
     const auto result = json::parse(response, nullptr, false);
     if (!result.is_object() || !result.contains("error_code") || result.at("error_code") != 0)
-        throw std::runtime_error("The Centauri printer refused the request.");
+    {
+        const auto code = result.is_object() && result.contains("error_code") ? result.at("error_code").dump() : "no reply";
+        BOOST_LOG_TRIVIAL(warning) << "Centauri request refused: error_code " << code;
+        throw std::runtime_error("The Centauri printer refused the request (error " + code + ").");
+    }
     return result;
 }
 }
@@ -77,6 +113,7 @@ void centauri_upload(const std::filesystem::path& config, const std::string& pat
     auto token = printer.at("access_code").get<std::string>();
     if (centauri_identify(ip, token) != printer.at("serial"))
         throw std::runtime_error("Printer identity changed.");
+    auto connection = make_handle();
     boost::nowide::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file || file.tellg() <= 0)
         throw std::runtime_error("No sliced file.");
@@ -102,7 +139,7 @@ void centauri_upload(const std::filesystem::path& config, const std::string& pat
             request("http://" + ip + "/upload", {"Content-Type: application/octet-stream", "Expect:",
                 "X-File-Name: " + name, "X-File-MD5: " + hash, "X-Token: " + token,
                 "Content-Range: bytes " + std::to_string(pos) + "-" + std::to_string(pos + size - 1) + "/" + std::to_string(total)},
-                buffer.data(), size);
+                buffer.data(), size, &ctx, connection.get());
         }
         if (!pass) {
             unsigned char bytes[EVP_MAX_MD_SIZE];
