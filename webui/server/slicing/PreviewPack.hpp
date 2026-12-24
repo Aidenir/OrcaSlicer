@@ -39,7 +39,8 @@ inline bool pack_preview(std::string& bytes)
 
 /// The query of a toolpath chunk request: `deflate=1` compresses it for HTTP, `pack=1` packs it, and
 /// `count=N` (1 to 16, only with `pack=1`) sends the N chunks from the requested one in one body. The
-/// pairs may come in any order; others are ignored.
+/// pairs may come in any order; others are ignored. When both `pack` and `deflate` are given, `pack` wins, and a
+/// chunk that packing does not shrink is sent as it is (compressed for HTTP if `deflate` was asked).
 struct PreviewQuery
 {
     bool   valid    = true;

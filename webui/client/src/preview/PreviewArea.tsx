@@ -237,12 +237,13 @@ export function PreviewArea({
   }, [pages, token, overview]);
   const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined, section, recover, maxBytes);
   const risky = full && !!token && total > MAX_PREVIEW_BYTES;
-  // Loaded once the viewer holds it: the file is decoded into memory after the download, and that can kill the tab too.
+  // Loaded once the viewer holds it: the file is decoded into memory after the download, and that can kill the
+  // tab too. A tab killed while drawing the first frame is not covered.
   const loaded = !!toolpaths?.complete && !!view?.hasToolpaths;
   useEffect(() => {
     if (!risky) return;
     if (loaded) {
-      fullAttempt.loaded();
+      fullAttempt.loaded(token);
       return;
     }
     fullAttempt.started(token);

@@ -62,7 +62,10 @@ export const fullAttempt = {
   started: (token: string | undefined) => token && storage.set(FULL_ATTEMPT_KEY, token),
   finished: () => storage.clear(FULL_ATTEMPT_KEY),
   failed: (token: string | undefined) => token && storage.set(FULL_FAILED_KEY, token),
-  loaded: () => storage.clear(FULL_FAILED_KEY),
+  // A full-detail load that works ends that slice's failure, and no other slice's.
+  loaded: (token: string | undefined) => {
+    if (storage.get(FULL_FAILED_KEY) === token) storage.clear(FULL_FAILED_KEY);
+  },
   interrupted: (token: string | undefined) =>
     !!token && (storage.get(FULL_ATTEMPT_KEY) === token || storage.get(FULL_FAILED_KEY) === token),
 };

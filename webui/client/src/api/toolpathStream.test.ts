@@ -119,6 +119,11 @@ it('remembers a full-detail load that did not finish, for that slice only', () =
   fullAttempt.finished();
   expect(fullAttempt.interrupted('a')).toBe(true);
   expect(fullAttempt.interrupted('b')).toBe(false);
+  // Another slice loading fine does not end it; its own load does.
+  fullAttempt.loaded('b');
+  expect(fullAttempt.interrupted('a')).toBe(true);
+  fullAttempt.loaded('a');
+  expect(fullAttempt.interrupted('a')).toBe(false);
 });
 
 // What the server's pack_preview does: the byte planes of the whole 76-byte vertices, then the rest, as zlib.
@@ -178,7 +183,6 @@ it('asks for single compressed chunks when the browser cannot unpack', async () 
   await downloadToolpaths('/preview', data.length, 'abc', ends, new AbortController().signal, show);
   expect(urls.sort()).toEqual([0, 1, 2, 3].map((i) => '/preview/abc/' + i + '?deflate=1'));
   expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ complete: true, bytes: data }));
-  vi.unstubAllGlobals();
 });
 
 it('reports the first failed span and stops asking for the rest', async () => {
@@ -197,5 +201,4 @@ it('reports the first failed span and stops asking for the rest', async () => {
     downloadToolpaths('/preview', data.length, 'abc', ends, new AbortController().signal, vi.fn()),
   ).rejects.toThrow('Slice replaced while loading the preview.');
   expect(signals.every((s) => s.aborted)).toBe(true);
-  vi.unstubAllGlobals();
 });
