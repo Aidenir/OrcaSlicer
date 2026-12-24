@@ -62,6 +62,7 @@ export const fullAttempt = {
   started: (token: string | undefined) => token && storage.set(FULL_ATTEMPT_KEY, token),
   finished: () => storage.clear(FULL_ATTEMPT_KEY),
   failed: (token: string | undefined) => token && storage.set(FULL_FAILED_KEY, token),
+  loaded: () => storage.clear(FULL_FAILED_KEY),
   interrupted: (token: string | undefined) =>
     !!token && (storage.get(FULL_ATTEMPT_KEY) === token || storage.get(FULL_FAILED_KEY) === token),
 };
@@ -94,14 +95,19 @@ export function completeLayers(bytes: Uint8Array, total: number) {
   return partial;
 }
 
-async function readInto(url: string, target: Uint8Array, signal: AbortSignal) {
-  const response = await fetch(url, { signal });
-  if (!response.ok || !response.body)
+function checkResponse(response: Response) {
+  if (!response.ok)
     throw new Error(
       response.status === 409
         ? 'Slice replaced while loading the preview.'
         : 'Cannot download toolpaths (HTTP ' + response.status + ').',
     );
+}
+
+async function readInto(url: string, target: Uint8Array, signal: AbortSignal) {
+  const response = await fetch(url, { signal });
+  checkResponse(response);
+  if (!response.body) throw new Error('Cannot download toolpaths (no body).');
   const reader = response.body.getReader();
   let offset = 0;
   try {
@@ -119,7 +125,6 @@ async function readInto(url: string, target: Uint8Array, signal: AbortSignal) {
   }
 }
 
-const PACK_VERTEX_BYTES = 76;
 // Spans requested at once, and chunks in the longest span. Behind a reverse proxy or
 // an ingress a request costs a fixed delay whatever its size, so the count of requests is what costs.
 const PARALLEL_SPANS = 4;
@@ -133,22 +138,17 @@ export async function unpackChunk(body: Uint8Array, target: Uint8Array) {
     ).arrayBuffer(),
   );
   if (planes.length !== target.length) throw new Error('Corrupt toolpath chunk.');
-  const rows = Math.floor(target.length / PACK_VERTEX_BYTES);
-  for (let c = 0; c < PACK_VERTEX_BYTES; c++) {
+  const rows = Math.floor(target.length / VERTEX_BYTES);
+  for (let c = 0; c < VERTEX_BYTES; c++) {
     const plane = c * rows;
-    for (let r = 0, at = c; r < rows; r++, at += PACK_VERTEX_BYTES) target[at] = planes[plane + r]!;
+    for (let r = 0, at = c; r < rows; r++, at += VERTEX_BYTES) target[at] = planes[plane + r]!;
   }
-  target.set(planes.subarray(rows * PACK_VERTEX_BYTES), rows * PACK_VERTEX_BYTES);
+  target.set(planes.subarray(rows * VERTEX_BYTES), rows * VERTEX_BYTES);
 }
 
 async function readPacked(url: string, target: Uint8Array, signal: AbortSignal) {
   const response = await fetch(url, { signal });
-  if (!response.ok)
-    throw new Error(
-      response.status === 409
-        ? 'Slice replaced while loading the preview.'
-        : 'Cannot download toolpaths (HTTP ' + response.status + ').',
-    );
+  checkResponse(response);
   const body = new Uint8Array(await response.arrayBuffer());
   // A body as long as the chunk is the chunk itself: the server did not pack it (it was not smaller).
   // Anything longer is wrong, anything shorter is packed. The client is served by the same server, so one
@@ -198,10 +198,12 @@ export async function downloadToolpaths(
   // Chunks are asked for in spans, a few spans ahead, and shown in order. The first spans are short so the
   // first picture comes quickly; later ones are long because each request costs a round trip. A failure or
   // an abort stops the rest.
+  // Packed chunks need DecompressionStream; older browsers ask for one chunk at a time, compressed for HTTP.
+  const packed = !!ends && typeof DecompressionStream !== 'undefined';
   const spans: { first: number; count: number; begin: number; end: number }[] = [];
   for (let i = 0; i < chunks.length;) {
     let count = 1;
-    if (ends) {
+    if (packed) {
       const want = Math.min(MAX_SPAN_CHUNKS, 2 ** spans.length);
       while (count < want && i + count < chunks.length && chunks[i + count]! <= limit) count++;
     }
@@ -212,25 +214,20 @@ export async function downloadToolpaths(
   const stop = () => inner.abort();
   signal.addEventListener('abort', stop);
   const jobs = new Map<number, Promise<void>>();
+  let failure: unknown;
   const fetchAhead = (from: number) => {
     for (let i = from; i < Math.min(spans.length, from + PARALLEL_SPANS); i++) {
       const span = spans[i]!;
       if (jobs.has(i) || span.end > limit) continue;
       const part = buffer.subarray(span.begin, span.end);
-      const job = ends
-        ? readPacked(
-            url +
-              '/' +
-              encodeURIComponent(token!) +
-              '/' +
-              span.first +
-              '?pack=1' +
-              (span.count > 1 ? '&count=' + span.count : ''),
-            part,
-            inner.signal,
-          )
-        : readInto(url, part, inner.signal);
-      job.catch(() => undefined);
+      const chunk = url + '/' + encodeURIComponent(token!) + '/' + span.first;
+      const job = packed
+        ? readPacked(chunk + '?pack=1' + (span.count > 1 ? '&count=' + span.count : ''), part, inner.signal)
+        : readInto(ends ? chunk + '?deflate=1' : url, part, inner.signal);
+      job.catch((error: unknown) => {
+        failure ??= error;
+        inner.abort();
+      });
       jobs.set(i, job);
     }
   };
@@ -262,7 +259,7 @@ export async function downloadToolpaths(
     }
   } catch (error) {
     stop();
-    throw error;
+    throw failure ?? error;
   } finally {
     signal.removeEventListener('abort', stop);
   }

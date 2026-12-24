@@ -163,3 +163,39 @@ it('asks for packed chunks in growing spans and accepts packed and plain ones', 
   ]);
   expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ complete: true, bytes: data }));
 });
+
+it('asks for single compressed chunks when the browser cannot unpack', async () => {
+  const data = fixture();
+  const ends = [40 + 76, 40 + 76 * 3, 40 + 76 * 4, data.length];
+  vi.stubGlobal('DecompressionStream', undefined);
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    urls.push(url);
+    const first = Number(/\/(\d)\?deflate=1$/.exec(url)![1]);
+    return new Response(data.slice(ends[first - 1] ?? 0, ends[first]));
+  });
+  const show = vi.fn();
+  await downloadToolpaths('/preview', data.length, 'abc', ends, new AbortController().signal, show);
+  expect(urls.sort()).toEqual([0, 1, 2, 3].map((i) => '/preview/abc/' + i + '?deflate=1'));
+  expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ complete: true, bytes: data }));
+  vi.unstubAllGlobals();
+});
+
+it('reports the first failed span and stops asking for the rest', async () => {
+  const data = fixture();
+  const ends = [40 + 76, 40 + 76 * 3, 40 + 76 * 4, data.length];
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    signals.push(init.signal!);
+    if (url.includes('/1?')) return new Response('gone', { status: 409 });
+    // Never answers by itself: it ends only if the download is aborted.
+    return new Promise<Response>((_, reject) =>
+      init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
+    );
+  });
+  await expect(
+    downloadToolpaths('/preview', data.length, 'abc', ends, new AbortController().signal, vi.fn()),
+  ).rejects.toThrow('Slice replaced while loading the preview.');
+  expect(signals.every((s) => s.aborted)).toBe(true);
+  vi.unstubAllGlobals();
+});

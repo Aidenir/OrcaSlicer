@@ -37,4 +37,47 @@ inline bool pack_preview(std::string& bytes)
     return true;
 }
 
+/// The query of a toolpath chunk request: `deflate=1` compresses it for HTTP, `pack=1` packs it, and
+/// `count=N` (1 to 16, only with `pack=1`) sends the N chunks from the requested one in one body. The
+/// pairs may come in any order; others are ignored.
+struct PreviewQuery
+{
+    bool   valid    = true;
+    bool   compress = false;
+    bool   pack     = false;
+    size_t count    = 1;
+};
+
+inline PreviewQuery parse_preview_query(const std::string& query)
+{
+    PreviewQuery out;
+    bool has_count = false;
+    for (size_t at = 0; at <= query.size();) {
+        size_t end = query.find('&', at);
+        if (end == std::string::npos)
+            end = query.size();
+        const std::string pair = query.substr(at, end - at);
+        const size_t equals = pair.find('=');
+        const std::string key = pair.substr(0, equals);
+        const std::string value = equals == std::string::npos ? std::string() : pair.substr(equals + 1);
+        if (key == "pack")
+            out.pack = value == "1";
+        else if (key == "deflate")
+            out.compress = value == "1";
+        else if (key == "count") {
+            has_count = true;
+            if (value.empty() || value.size() > 2 || value.find_first_not_of("0123456789") != std::string::npos)
+                out.valid = false;
+            else
+                out.count = std::stoul(value);
+        }
+        at = end + 1;
+    }
+    if (has_count && !out.pack)
+        out.valid = false;
+    if (out.count < 1 || out.count > 16)
+        out.valid = false;
+    return out;
+}
+
 }} // namespace Slic3r::Web

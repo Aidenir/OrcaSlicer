@@ -237,9 +237,14 @@ export function PreviewArea({
   }, [pages, token, overview]);
   const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined, section, recover, maxBytes);
   const risky = full && !!token && total > MAX_PREVIEW_BYTES;
-  const loaded = !!toolpaths?.complete;
+  // Loaded once the viewer holds it: the file is decoded into memory after the download, and that can kill the tab too.
+  const loaded = !!toolpaths?.complete && !!view?.hasToolpaths;
   useEffect(() => {
-    if (!risky || loaded) return;
+    if (!risky) return;
+    if (loaded) {
+      fullAttempt.loaded();
+      return;
+    }
     fullAttempt.started(token);
     // Leaving or reloading the page, or leaving the section, is not a crash: only a killed tab skips these.
     addEventListener('pagehide', fullAttempt.finished);

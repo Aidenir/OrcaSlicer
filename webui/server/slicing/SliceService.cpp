@@ -1261,20 +1261,13 @@ void SliceService::add_routes(HttpServer& server)
                      const size_t i = std::stoul(text);
                      if (i >= result->chunk_ends.size())
                          return HttpResponse::error(404, "not_found", "No such preview chunk.");
-                     // pack=1 sends the chunk as packed data; &count=N (2 to 16) adds the N-1 chunks after it, in one
-                     // request, because every request costs a round trip through Home Assistant's ingress.
-                     bool pack = req.query == "pack=1";
-                     size_t count = 1;
-                     if (req.query.rfind("pack=1&count=", 0) == 0) {
-                         const auto digits = req.query.substr(13);
-                         if (digits.empty() || digits.size() > 2 || digits.find_first_not_of("0123456789") != std::string::npos)
-                             return HttpResponse::error(400, "bad_count", "Expected 1 to 16 chunks.");
-                         pack = true;
-                         count = std::stoul(digits);
-                     }
-                     if (count < 1 || count > 16 || i + count > result->chunk_ends.size())
-                         return HttpResponse::error(400, "bad_count", "Expected 1 to 16 chunks that exist.");
-                     return read_preview(*result, i ? result->chunk_ends[i - 1] : 0, result->chunk_ends[i + count - 1], req.query == "deflate=1", pack);
+                     // See parse_preview_query: pack=1 sends the chunk as packed data, &count=N the N chunks from it
+                     // in one request, because every request through a proxy costs a round trip.
+                     const auto query = parse_preview_query(req.query);
+                     if (!query.valid || i + query.count > result->chunk_ends.size())
+                         return HttpResponse::error(400, "bad_count", "Expected pack=1 with 1 to 16 chunks that exist.");
+                     return read_preview(*result, i ? result->chunk_ends[i - 1] : 0, result->chunk_ends[i + query.count - 1],
+                                         query.compress, query.pack);
                  }));
 
     server.route("GET", "/api/v1/projects/{id}/plates/{plate}/toolpaths", plate_route([this](const std::string& project, int plate) {

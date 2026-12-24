@@ -87,3 +87,22 @@ TEST_CASE("A span of several chunks packs as one chunk", "[preview-pack]")
     REQUIRE(pack_preview(bytes));
     REQUIRE(bytes.size() * 5 < original.size());
 }
+
+TEST_CASE("A chunk request's query is read in any order and refuses a bad count", "[preview-pack]")
+{
+    auto q = parse_preview_query("");
+    REQUIRE((q.valid && !q.pack && !q.compress && q.count == 1));
+    q = parse_preview_query("deflate=1");
+    REQUIRE((q.valid && q.compress && !q.pack));
+    q = parse_preview_query("pack=1");
+    REQUIRE((q.valid && q.pack && q.count == 1));
+    q = parse_preview_query("pack=1&count=16");
+    REQUIRE((q.valid && q.pack && q.count == 16));
+    q = parse_preview_query("count=4&pack=1");
+    REQUIRE((q.valid && q.pack && q.count == 4));
+    q = parse_preview_query("pack=1&deflate=1&other=x");
+    REQUIRE((q.valid && q.pack && q.compress));
+    for (const char* bad : {"count=2", "pack=1&count=0", "pack=1&count=17", "pack=1&count=", "pack=1&count=1x", "pack=1&count=100"})
+        REQUIRE_FALSE(parse_preview_query(bad).valid);
+    REQUIRE_FALSE(parse_preview_query("pack=0&count=2").valid);
+}
