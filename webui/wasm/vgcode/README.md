@@ -114,5 +114,6 @@ WASM heap. Load excludes the transfer and first frame. Software rendering
 was too slow to establish an interactive frame rate for the full model.
 
 To repeat, join the plate's toolpath chunks in index order and open that
-binary in the demo. The main client limits the transfer to 192 MiB and
-shows only complete layers within that budget for a slice this large.
+binary in the demo. The main client limits the transfer to 192 MiB on phones, tablets and
+low-memory browsers (256 or 512 MiB elsewhere) and shows only complete layers within that budget
+for a slice this large.

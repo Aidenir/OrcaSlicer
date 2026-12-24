@@ -548,8 +548,10 @@ test('renders complete layers while the final preview block is still in flight',
   const wait = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/toolpaths/abc/0', (route) => route.fulfill({ body: CUBE_TOOLPATHS.subarray(0, end) }));
-  await page.route('**/toolpaths/abc/1', async (route) => {
+  await page.route('**/toolpaths/abc/0*', (route) =>
+    route.fulfill({ body: CUBE_TOOLPATHS.subarray(0, end) }),
+  );
+  await page.route('**/toolpaths/abc/1*', async (route) => {
     await wait;
     await route.fulfill({ body: CUBE_TOOLPATHS.subarray(end) });
   });
@@ -984,6 +986,67 @@ test.describe('Preview rendering on touch devices', () => {
   });
 });
 
+test.describe('Large previews on a desktop browser in a narrow panel', () => {
+  test.use({ viewport: { width: 560, height: 900 } });
+
+  test('open in full detail and offer it, as a wide window would', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'deviceMemory', { value: 8 }));
+    const server = await fakePreviewServer(page);
+    Object.assign(server.state.result, {
+      slice_id: 'big',
+      toolpaths_size: 300 * 1024 * 1024,
+      preview_overview_size: CUBE_TOOLPATHS.length,
+      preview_pages: [{ first: 0, last: 99, begin: 0, size: CUBE_TOOLPATHS.length }],
+    });
+    await page.route('**/plates/1/preview/big/*', (route) =>
+      route.fulfill({ body: CUBE_TOOLPATHS, contentType: 'application/octet-stream' }),
+    );
+    await page.goto('/preview');
+    const detail = page.getByRole('combobox', { name: 'Preview detail' });
+    await expect(detail).toHaveValue('full');
+    await expect(detail.locator('option[value=full]')).toHaveCount(1);
+  });
+
+  test('open a slice in the overview after a full-detail load was cut short', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'deviceMemory', { value: 8 });
+      sessionStorage.setItem('orca-full-detail-attempt', 'big');
+    });
+    const server = await fakePreviewServer(page);
+    Object.assign(server.state.result, {
+      slice_id: 'big',
+      toolpaths_size: 300 * 1024 * 1024,
+      preview_overview_size: CUBE_TOOLPATHS.length,
+      preview_pages: [{ first: 0, last: 99, begin: 0, size: CUBE_TOOLPATHS.length }],
+    });
+    await page.route('**/plates/1/preview/big/*', (route) =>
+      route.fulfill({ body: CUBE_TOOLPATHS, contentType: 'application/octet-stream' }),
+    );
+    await page.goto('/preview');
+    const detail = page.getByRole('combobox', { name: 'Preview detail' });
+    await expect(detail).toHaveValue('overview');
+    await expect(detail.locator('option[value=full]')).toHaveCount(1);
+  });
+
+  test('keep the overview above the 512 MiB limit', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'deviceMemory', { value: 8 }));
+    const server = await fakePreviewServer(page);
+    Object.assign(server.state.result, {
+      slice_id: 'huge',
+      toolpaths_size: 600 * 1024 * 1024,
+      preview_overview_size: CUBE_TOOLPATHS.length,
+      preview_pages: [{ first: 0, last: 99, begin: 0, size: CUBE_TOOLPATHS.length }],
+    });
+    await page.route('**/plates/1/preview/huge/*', (route) =>
+      route.fulfill({ body: CUBE_TOOLPATHS, contentType: 'application/octet-stream' }),
+    );
+    await page.goto('/preview');
+    const detail = page.getByRole('combobox', { name: 'Preview detail' });
+    await expect(detail).toHaveValue('overview');
+    await expect(detail.locator('option[value=full]')).toHaveCount(0);
+  });
+});
+
 test.describe('Large touch previews', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 
@@ -1026,7 +1089,7 @@ test('scrubs across the entire print without downloading the full file', async (
   const server = await fakePreviewServer(page);
   Object.assign(server.state.result, {
     slice_id: 'paged',
-    toolpaths_size: 300 * 1024 * 1024,
+    toolpaths_size: 600 * 1024 * 1024,
     preview_overview_size: CUBE_TOOLPATHS.length,
     preview_pages: [0, 1, 2].map((i) => ({
       first: i * 100,

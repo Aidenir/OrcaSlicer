@@ -65,9 +65,12 @@ of metadata. Concatenation reproduces the original file. HTTP 409 means the slic
 The single-file endpoint remains available for clients downloading up to 192 MiB.
 
 The browser renders provisional files by dropping the final potentially incomplete layer and
-adjusting the vertex count on a copy. Editing waits for the full file. Downloads stop at a
-192 MiB input budget and report a partial view for larger files. The renderer also uses memory
-for decoded vertices and GPU buffers. Export and print always use the full server-side G-code.
+adjusting the vertex count on a copy. Editing waits for the full file. Downloads stop at an input
+budget and report a partial view for larger files. The client chooses the budget: 192 MiB on phones,
+tablets and browsers reporting under 4 GB of memory, otherwise 256 MiB, or 512 MiB when the browser
+reports 8 GB. Sizes above 192 MiB must use the chunk endpoint, as the single-file one refuses them.
+The renderer also uses memory for decoded vertices and GPU buffers, about four times the file. Export
+and print always use the full server-side G-code.
 
 ### Independent preview sections
 
@@ -76,6 +79,14 @@ When the slice includes `preview_pages`, request
 The section is `overview` or a zero-based page index. Each response is a standalone
 OVGC stream. Both section and chunk routes support `?deflate=1` for HTTP deflate
 compression when smaller. Sizes and offsets always refer to decoded bytes.
+
+A chunk also supports `?pack=1`, for paths where a proxy undoes HTTP compression (Home Assistant's
+ingress inflates it, so the whole preview would cross the network unpacked). When smaller, the body
+is a zlib stream and the `X-Orca-Pack: shuffle76-zlib` header is set, with no `Content-Encoding`.
+Inflated, it holds the byte planes of the whole 76-byte vertices (byte 0 of every vertex, then byte 1,
+and so on) followed by the remaining bytes. A body as long as the chunk is the chunk itself.
+`?pack=1&count=N` (2 to 16) sends chunks `i` to `i+N-1` as one such body, because every request through a
+proxy costs a round trip. The client asks for 1, 2, 4, 8 and then 16 chunks at a time.
 
 The sampled overview has `preview_overview_size` bytes and one synthetic layer.
 A page has `size` bytes including `preview_header_size` bytes of metadata. Its

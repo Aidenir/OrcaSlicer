@@ -820,16 +820,23 @@ at up to 1.5 device pixels per CSS pixel and disables multisample antialiasing.
 This reduces graphics memory use on high-density screens. Fine edges may look
 less smooth. Layer data, G-code and the resolution of the controls stay unchanged.
 
-On phones and touch devices, sliced previews larger than 12 MiB start in
-**Overview (sampled)**. Drag **Layer** to jump to a layer anywhere in the print.
+On phones, tablets and browsers that report under 4 GB of memory, sliced previews larger than
+12 MiB start in **Overview (sampled)**. Other devices open the full preview, in a narrow panel as
+well as a wide window: up to 512 MiB when the browser reports 8 GB of memory, otherwise up to 256 MiB.
+Drag **Layer** to jump to a layer anywhere in the print.
 The viewer waits briefly for your finger to stop, then requests the section containing
 that layer. Use **Preview detail** to load a specific range or return to the overview.
 The numbers on the slider refer to the whole print. A very dense layer can
 span several ranges. The overview skips segments, so use a range to inspect
 walls and gaps. **Full detail** loads the entire preview for layer-code editing,
-the legend and OBJ export. It is available for previews up to 192 MiB and can
-use considerably more memory than the download. If the viewer runs out of
+the legend and OBJ export. It is available for previews up to 192 MiB on those devices and up to
+256 or 512 MiB on others. The download is packed on the server (about 7 times smaller) and fetched in spans of up to 16 chunks per
+request, so it crosses the network at about a seventh of its size, even behind a proxy that undoes HTTP
+compression and is slow per request. It needs about four times the
+unpacked size in browser memory. If the viewer runs out of
 memory or loses its graphics context in detail mode it retries in Overview.
+If the tab dies, or the viewer runs out of memory, while loading a preview over 192 MiB, the next visit to
+that slice in the same browser session starts in the overview.
 Printing and G-code downloads always use the complete slice.
 
 The server keeps up to 2 GiB of recent slice results under `projects/slices`

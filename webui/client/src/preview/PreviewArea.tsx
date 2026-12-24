@@ -4,7 +4,7 @@ import { UndoRedo } from '../app/UndoRedo';
 import { useCompact } from '../app/useCompact';
 import { CameraButtons } from '../scene/CameraButtons';
 import { useIsMutating } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   SLICE_PLATE,
@@ -15,7 +15,13 @@ import {
   useSlicePlate,
   useSliceResult,
 } from '../api/projects';
-import { MAX_PREVIEW_BYTES, useToolpaths, type PreviewSection } from '../api/toolpathStream';
+import {
+  MAX_PREVIEW_BYTES,
+  devicePreviewLimits,
+  fullAttempt,
+  useToolpaths,
+  type PreviewSection,
+} from '../api/toolpathStream';
 import { useT } from '../i18n/store';
 import { PlateList } from '../prepare/PlateList';
 import { useSliceJob } from '../prepare/slicing';
@@ -210,21 +216,44 @@ export function PreviewArea({
   const [choice, setChoice] = useState<{ token: string | undefined; section: PreviewSection }>();
   const [seek, setSeek] = useState<{ token: string; layer: number }>();
   const [retries, setRetries] = useState(0);
-  const allowFull = total <= MAX_PREVIEW_BYTES;
-  const lightweight =
-    !allowFull || ((compact || matchMedia('(pointer: coarse)').matches) && total > 12 * 1024 * 1024);
+  // Read once: a pointer change mid-session must not restart the download or drop the Full detail entry.
+  const [{ maxBytes, overviewAbove }] = useState(devicePreviewLimits);
+  const allowFull = total <= maxBytes;
+  // Asked once per slice, before this view starts its own attempt: the attempt's marker would otherwise
+  // read as a crash on the next render and flip the view to the overview and back.
+  const crashed = useMemo(() => fullAttempt.interrupted(token), [token]);
+  const lightweight = !allowFull || total > overviewAbove || (total > MAX_PREVIEW_BYTES && crashed);
   const initial = lightweight && pages?.length ? 'overview' : 'full';
   const section = token && choice?.token === token ? choice.section : initial;
   const full = section === 'full';
   const overview = section === 'overview';
   const recover = useCallback(() => {
     if (!pages?.length || overview) return;
+    fullAttempt.failed(token);
     setSeek(undefined);
     resetVGCode();
     setChoice({ token, section: 'overview' });
     setRetries((n) => n + 1);
   }, [pages, token, overview]);
-  const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined, section, recover);
+  const toolpaths = useToolpaths(id, plate, sliced ? result.data : undefined, section, recover, maxBytes);
+  const risky = full && !!token && total > MAX_PREVIEW_BYTES;
+  // Loaded once the viewer holds it: the file is decoded into memory after the download, and that can kill the
+  // tab too. A tab killed while drawing the first frame is not covered.
+  const loaded = !!toolpaths?.complete && !!view?.hasToolpaths;
+  useEffect(() => {
+    if (!risky) return;
+    if (loaded) {
+      fullAttempt.loaded(token);
+      return;
+    }
+    fullAttempt.started(token);
+    // Leaving or reloading the page, or leaving the section, is not a crash: only a killed tab skips these.
+    addEventListener('pagehide', fullAttempt.finished);
+    return () => {
+      removeEventListener('pagehide', fullAttempt.finished);
+      fullAttempt.finished();
+    };
+  }, [risky, loaded, token]);
   const shellObjects = shells && sliced && full ? project.data?.objects : undefined;
   useEffect(() => {
     view?.setShells(shellObjects ?? [], plate, colors, () => setShellError(shellKey));
